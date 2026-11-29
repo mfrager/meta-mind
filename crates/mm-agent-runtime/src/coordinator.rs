@@ -29,7 +29,7 @@ use tracing::{info, warn};
 use crate::budgets::run_bounded;
 use crate::completion::{run_checks, settle_environment, CheckOutcome, CompletionCheck};
 use crate::errors::{empty_result, outcome_for_loop_error, CoordinatorError, LoopFailure};
-use crate::events::drain_events;
+use crate::events::drain_events_with_tap;
 use crate::observability::{build_record, RunRecord};
 use crate::prompt_ctx::assemble_prompt;
 use crate::resolve::EnvironmentRegistry;
@@ -125,6 +125,18 @@ impl RunCoordinator {
         spec: RunSpec,
         cancel: CancellationToken,
     ) -> Result<RunOutcome, CoordinatorError> {
+        self.run_with_tap(spec, cancel, None).await
+    }
+
+    /// Drive one [`RunSpec`], forwarding each loop event to `tap` live (in
+    /// arrival order) while still collecting the full outcome. The serve
+    /// layer uses this to persist `run.tool_*` interleaved with `llm.*`.
+    pub async fn run_with_tap(
+        &self,
+        spec: RunSpec,
+        cancel: CancellationToken,
+        tap: Option<std::sync::Arc<dyn Fn(&mm_agent::AgentEvent) + Send + Sync>>,
+    ) -> Result<RunOutcome, CoordinatorError> {
         let started = Instant::now();
         // 1. Resolve loop + environment independently.
         let implementation = self
@@ -155,11 +167,15 @@ impl RunCoordinator {
         );
 
         // 5. Build the request and services; the loop drives model↔tool.
+        // History first: prior turns as a normal user/assistant conversation,
+        // then the current task as the closing user message.
+        let mut messages = spec.history.clone();
+        messages.push(mm_agent::AgentMessage::user(&spec.task));
         let request = AgentRunRequest {
             run_id: spec.run_id.clone(),
             session_id: spec.session_id.clone(),
             turn_id: spec.turn_id.clone(),
-            messages: vec![mm_agent::AgentMessage::user(&spec.task)],
+            messages,
             model: spec.model.clone(),
             system_prompt: prompt.system_prompt.clone(),
             prompt_ref: Some(prompt.prompt_ref.clone()),
@@ -190,8 +206,10 @@ impl RunCoordinator {
         };
 
         // 6. Run under the wall-clock budget with the event drain attached.
+        // The optional tap forwards each loop event live so the caller can
+        // persist tool verdicts interleaved with the gateway's `llm.*` rows.
         let (sink, receiver) = AgentEventSink::new(1024);
-        let drain = tokio::spawn(drain_events(receiver));
+        let drain = tokio::spawn(drain_events_with_tap(receiver, tap));
         let run_cancel = cancel.clone();
         let run_future = async move {
             let result = implementation

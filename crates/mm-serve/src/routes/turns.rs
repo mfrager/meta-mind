@@ -3,8 +3,10 @@
 //! The `202 Accepted + {session_id, turn_id, seq}` contract: `start` builds a
 //! [`RunSpec`][mm_agent_runtime::RunSpec] from server configuration and runs
 //! it through the coordinator, returning before its first event is written.
-//! Cancellation is supervisor-driven: deleting a live turn fires the run
-//! token, which the loop and environment observe at their next boundary.
+//! The turn boundary and user text travel in the background task's
+//! `run.started` (normalized lifecycle only: no `turn.*` / `user.message`
+//! rows). Cancellation is supervisor-driven: deleting a live turn fires the
+//! run token, which the loop and environment observe at their next boundary.
 
 use std::sync::Arc;
 

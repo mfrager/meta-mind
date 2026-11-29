@@ -7,8 +7,8 @@
 //!   the environment (deny-by-default network, virtual FS), not per-call
 //!   approvals — there is no out-of-band approver, so `RequireApproval`
 //!   would only deadlock. Denials stay structured and model-visible.
-//! - [`ServeContext`]: per-request `[STATE]` facts (session, run, time).
-//!   Rendered per model request, never once per turn.
+//! - [`ServeContext`]: per-request context hook (currently emits nothing —
+//!   `[STATE]` facts are kept out of user turns by policy).
 //! - [`InMemoryArtifacts`]: run-scoped artifact bytes.
 //! - [`UnsupportedModel`]: explicit stub for `services.model`. The yoagent
 //!   loop owns its gateway-backed provider; no loop in the new path
@@ -43,7 +43,12 @@ impl PolicyGate for ServePolicy {
     }
 }
 
-/// Per-request context: session/run/time facts for `[STATE]` refresh.
+/// Per-request context for coordinated runs.
+///
+/// Currently empty: the hook renders every message here as a note appended
+/// to the latest user turn, so anything emitted lands in the user prompt.
+/// `[STATE]` facts stay out of user turns by policy; the capability remains
+/// so a future system-prompt channel can carry them without a contract break.
 #[derive(Debug, Default)]
 pub struct ServeContext;
 
@@ -51,18 +56,9 @@ pub struct ServeContext;
 impl ContextService for ServeContext {
     async fn refresh_before_request(
         &self,
-        run_id: &RunId,
+        _run_id: &RunId,
     ) -> Result<ContextUpdate, AgentLoopError> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or(0);
-        Ok(ContextUpdate {
-            messages: vec![mm_agent::AgentMessage::system(format!(
-                "[STATE] run={} epoch_s={now}",
-                run_id.as_str()
-            ))],
-        })
+        Ok(ContextUpdate { messages: vec![] })
     }
 }
 
@@ -98,6 +94,22 @@ impl ArtifactStore for InMemoryArtifacts {
             .unwrap_or_else(|error| error.into_inner())
             .get(id)
             .map(|(bytes, _)| bytes.clone()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn context_refresh_emits_no_user_turn_notes() {
+        // The hook renders every message here into the latest user turn, so
+        // any content would land in the user prompt. It must stay empty.
+        let update = ServeContext
+            .refresh_before_request(&RunId::new("r1"))
+            .await
+            .unwrap();
+        assert!(update.messages.is_empty());
     }
 }
 

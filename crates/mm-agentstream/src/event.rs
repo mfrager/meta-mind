@@ -873,6 +873,154 @@ pub fn agent_message(
     )
 }
 
+/// A run started: the first row of a turn's run trace.
+///
+/// Emitted before the coordinator runs so it sorts before every `llm.*` row.
+/// Only spec-known fields are available here; the terminal row repeats the
+/// resolved audit fields.
+pub fn run_started(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    run_id: &str,
+    loop_id: &str,
+    backend: &str,
+    agent_profile: &str,
+    model_profile: &str,
+    text: &str,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunStarted,
+        "agent.runtime",
+        None,
+        json!({
+            "runId": run_id,
+            "loop": loop_id,
+            "backend": backend,
+            "agentProfile": agent_profile,
+            "modelProfile": model_profile,
+            "text": text,
+        }),
+    )
+}
+
+/// A live tool-call verdict: one per `ToolCallRequested`.
+///
+/// Emitted through the coordinator tap as the loop emits it, so it sorts
+/// between the `llm.response` that requested it and whatever follows.
+pub fn run_tool_call(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    run_id: &str,
+    tool_call_id: Option<String>,
+    model_request_id: Option<String>,
+    detail: &Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunToolCall,
+        "agent.runtime",
+        None,
+        json!({
+            "runId": run_id,
+            "toolCallId": tool_call_id,
+            "modelRequestId": model_request_id,
+            "detail": detail,
+        }),
+    )
+}
+
+/// A live tool-result verdict: one per `Completed | Failed | Denied`.
+pub fn run_tool_result(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    run_id: &str,
+    tool_call_id: Option<String>,
+    model_request_id: Option<String>,
+    detail: &Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunToolResult,
+        "agent.runtime",
+        None,
+        json!({
+            "runId": run_id,
+            "toolCallId": tool_call_id,
+            "modelRequestId": model_request_id,
+            "detail": detail,
+        }),
+    )
+}
+
+/// A terminal run row. The caller builds `data` (audit summary + reply);
+/// this wrapper only pins the type/source envelope.
+pub fn run_completed(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunCompleted,
+        "agent.runtime",
+        None,
+        data,
+    )
+}
+
+/// A terminal run failure row (run-level termination, not setup).
+pub fn run_failed(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunFailed,
+        "agent.runtime",
+        None,
+        data,
+    )
+}
+
+/// A terminal run cancellation row.
+pub fn run_cancelled(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunCancelled,
+        "agent.runtime",
+        None,
+        data,
+    )
+}
+
+/// A coordinator-level failure (the run never started).
+pub fn run_setup_failed(
+    session_id: impl Into<String>,
+    turn_id: impl Into<String>,
+    error: &str,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        Some(turn_id.into()),
+        EventType::RunFailed,
+        "agent.runtime",
+        None,
+        json!({ "error": error }),
+    )
+}
+
 /// A session start.
 pub fn session_started(
     session_id: impl Into<String>,

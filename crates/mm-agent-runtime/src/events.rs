@@ -24,11 +24,23 @@ use tracing::debug;
 /// releases its own sink). Emitting loops never observe this task: a closed
 /// receiver would already have failed their `emit`, which is a harness bug,
 /// not a run outcome.
-pub async fn drain_events(
+pub async fn drain_events(receiver: tokio::sync::mpsc::Receiver<AgentEvent>) -> Vec<AgentEvent> {
+    drain_events_with_tap(receiver, None).await
+}
+
+/// Drain the loop's event stream, forwarding each event to `tap` live (in
+/// arrival order) before collecting it. The tap lets the serve layer persist
+/// `run.tool_call` / `run.tool_result` interleaved with the gateway's
+/// `llm.*` events instead of bursting them after the run.
+pub async fn drain_events_with_tap(
     mut receiver: tokio::sync::mpsc::Receiver<AgentEvent>,
+    tap: Option<std::sync::Arc<dyn Fn(&AgentEvent) + Send + Sync>>,
 ) -> Vec<AgentEvent> {
     let mut log = Vec::new();
     while let Some(event) = receiver.recv().await {
+        if let Some(tap) = &tap {
+            tap(&event);
+        }
         log.push(event);
     }
     debug!(events = log.len(), "event drain finished");

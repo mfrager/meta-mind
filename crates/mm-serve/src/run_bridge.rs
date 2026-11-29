@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use mm_agent::{EnvRetention, ModelHandle, RunId};
 use mm_agent_runtime::{RunCoordinator, RunOutcome, RunSpec};
-use mm_agentstream::{EventStore, EventType, NewEvent};
+use mm_agentstream::{EventStore, EventType};
 use mm_core::{Config, SessionId, TurnId};
 use tokio_util::sync::CancellationToken;
 
@@ -154,9 +154,15 @@ fn parse_retention(value: &str) -> Result<EnvRetention, AppError> {
 /// failures, which become `run.failed` with the setup error attached.
 /// `run.started` carries the user text so the transcript can render the user
 /// bubble from the normalized vocabulary alone (no `turn.started`).
+///
+/// Ordering: `run.started` is appended before the coordinator runs so it
+/// sorts first; the gateway's `llm.*` rows land during the run; tool
+/// verdicts are forwarded live through the coordinator tap so each
+/// `run.tool_call` / `run.tool_result` sorts between the `llm.response` that
+/// requested it and whatever follows; the terminal `run.*` row lands last.
 pub async fn run_and_record(
     state: Arc<AppState>,
-    spec: RunSpec,
+    mut spec: RunSpec,
     session_id: String,
     turn_id: String,
     cancel: CancellationToken,
@@ -164,11 +170,30 @@ pub async fn run_and_record(
     state.metrics.run_started();
     state.metrics.turn_started();
     let text = spec.task.clone();
-    let outcome = state.coordinator.run(spec, cancel).await;
+    // History first: prior turns of this session as a normal user/assistant
+    // conversation, so every turn builds on the last. Read before
+    // `run.started` is appended so the current turn can never leak into its
+    // own history. A stale read only narrows the context, never fails the run.
+    spec.history = load_history(&state.store, &session_id, &turn_id);
+    // `run.started` opens the run trace here so the persisted order mirrors
+    // the control flow: run → llm.* ⇄ tool_* → run terminal. The turn
+    // boundary and user text travel in `run.started` itself (normalized
+    // lifecycle only: no `turn.*` / `user.message` rows).
+    append_started(&state.store, &session_id, &turn_id, &spec, &text);
+    let tap = live_tool_tap(
+        Arc::clone(&state.store),
+        session_id.clone(),
+        turn_id.clone(),
+        spec.run_id.to_string(),
+    );
+    let outcome = state
+        .coordinator
+        .run_with_tap(spec, cancel, Some(tap))
+        .await;
     match outcome {
         Ok(outcome) => {
             let terminal = outcome.result.termination;
-            append_trace(&state.store, &session_id, &turn_id, &outcome, &text);
+            append_terminal(&state.store, &session_id, &turn_id, &outcome);
             state.metrics.run_completed(terminal);
             state.metrics.turn_completed();
         }
@@ -182,70 +207,143 @@ pub async fn run_and_record(
     state.runs.lock().await.remove(&turn_id);
 }
 
-/// Persist the normalized trace: one `run.started`, one event per tool
-/// verdict, and the terminal event.
-fn append_trace(
+/// Prior turns of one session as a normal conversation, oldest first.
+///
+/// Folds the normalized lifecycle the store already keeps: each earlier
+/// turn's `run.started{text}` becomes a `user` message and its
+/// `run.completed{reply}` the matching `assistant` message. The current
+/// turn is excluded, empty texts are skipped, and the whole log is bounded
+/// so a long session cannot blow the prompt budget.
+fn load_history(
     store: &EventStore,
     session_id: &str,
-    turn_id: &str,
-    outcome: &RunOutcome,
-    text: &str,
-) {
-    use mm_agent::AgentEventKind as Kind;
-    let record = &outcome.record;
-    let turn = Some(turn_id.to_owned());
-    let append = |event_type: EventType, data: serde_json::Value| {
-        if let Err(error) = store.append(NewEvent::new(
-            session_id,
-            turn.clone(),
-            event_type,
-            "agent.runtime",
-            None,
-            data,
-        )) {
-            tracing::warn!(%error, "run trace append failed");
+    current_turn_id: &str,
+) -> Vec<mm_agent::AgentMessage> {
+    const MAX_CHARS: usize = 16_000;
+    let events = store.events(session_id, 1, None).unwrap_or_default();
+    let mut history = Vec::new();
+    for event in &events {
+        if event.turn_id.as_deref() == Some(current_turn_id) {
+            continue;
         }
-    };
-    append(
-        EventType::RunStarted,
-        serde_json::json!({
-            "runId": record.run_id,
-            "loop": record.loop_id,
-            "backend": record.env_backend,
-            "envInstance": record.env_instance,
-            "agentProfile": record.agent_profile,
-            "modelProfile": record.model_profile,
-            "promptRef": record.prompt_ref,
-            "toolRegistry": record.tool_registry_revision,
-            "text": text,
-        }),
-    );
-    for event in &outcome.events {
-        match event.kind {
-            Kind::ToolCallRequested => append(
-                EventType::RunToolCall,
-                serde_json::json!({
-                    "runId": record.run_id,
-                    "toolCallId": event.tool_call_id,
-                    "modelRequestId": event.model_request_id,
-                    "detail": event.detail,
-                }),
-            ),
-            Kind::ToolCallCompleted | Kind::ToolCallFailed | Kind::ToolCallDenied => append(
-                EventType::RunToolResult,
-                serde_json::json!({
-                    "runId": record.run_id,
-                    "toolCallId": event.tool_call_id,
-                    "modelRequestId": event.model_request_id,
-                    "detail": event.detail,
-                }),
-            ),
+        match event.event_type {
+            EventType::RunStarted => {
+                if let Some(text) = event.data.get("text").and_then(|value| value.as_str()) {
+                    let text = text.trim();
+                    if !text.is_empty() {
+                        history.push(mm_agent::AgentMessage::user(text.to_owned()));
+                    }
+                }
+            }
+            EventType::RunCompleted => {
+                if let Some(reply) = event.data.get("reply").and_then(|value| value.as_str()) {
+                    let reply = reply.trim();
+                    if !reply.is_empty() {
+                        history.push(mm_agent::AgentMessage::assistant_text(reply.to_owned()));
+                    }
+                }
+            }
             _ => {}
         }
     }
+    // Bound from the front: keep the newest turns that fit.
+    let mut total = 0usize;
+    let mut keep_from = history.len();
+    for (index, message) in history.iter().enumerate().rev() {
+        let size = message.text_content(false).chars().count() + 16;
+        if total + size > MAX_CHARS {
+            break;
+        }
+        total += size;
+        keep_from = index;
+    }
+    if keep_from > 0 {
+        history.drain(..keep_from);
+    }
+    history
+}
+
+/// Append `run.started` before the run so it sorts before every `llm.*` row.
+/// Only spec-known fields are available here; the terminal row carries the
+/// full audit record (usage, artifacts, checks).
+fn append_started(store: &EventStore, session_id: &str, turn_id: &str, spec: &RunSpec, text: &str) {
+    let model_profile = spec.model.profile_name().unwrap_or("agentstream-handle");
+    if let Err(error) = store.append(mm_agentstream::run_started(
+        session_id,
+        turn_id,
+        &spec.run_id.to_string(),
+        &spec.loop_sel.loop_id,
+        &spec.env_sel.backend,
+        &spec.agent_profile,
+        model_profile,
+        text,
+    )) {
+        tracing::warn!(%error, "run start append failed");
+    }
+}
+
+/// Forward each loop tool verdict to the store live, preserving the
+/// request → tool_call → tool_result → next-request interleave.
+fn live_tool_tap(
+    store: Arc<EventStore>,
+    session_id: String,
+    turn_id: String,
+    run_id: String,
+) -> std::sync::Arc<dyn Fn(&mm_agent::AgentEvent) + Send + Sync> {
+    use mm_agent::AgentEventKind as Kind;
+    std::sync::Arc::new(move |event: &mm_agent::AgentEvent| {
+        let tool_call_id = event.tool_call_id.clone();
+        let model_request_id = event.model_request_id.clone();
+        let appended = match event.kind {
+            Kind::ToolCallRequested => store.append(mm_agentstream::run_tool_call(
+                session_id.clone(),
+                turn_id.clone(),
+                &run_id,
+                tool_call_id,
+                model_request_id,
+                &event.detail,
+            )),
+            Kind::ToolCallCompleted | Kind::ToolCallFailed | Kind::ToolCallDenied => {
+                store.append(mm_agentstream::run_tool_result(
+                    session_id.clone(),
+                    turn_id.clone(),
+                    &run_id,
+                    tool_call_id,
+                    model_request_id,
+                    &event.detail,
+                ))
+            }
+            _ => return,
+        };
+        if let Err(error) = appended {
+            tracing::warn!(%error, "run tool trace append failed");
+        }
+    })
+}
+
+/// Persist the terminal `run.*` row. `run.started` was already appended
+/// before the run and tool verdicts were forwarded live, so this row sorts
+/// last by construction.
+fn append_terminal(store: &EventStore, session_id: &str, turn_id: &str, outcome: &RunOutcome) {
+    let record = &outcome.record;
+    let append = |event: mm_agentstream::NewEvent| {
+        if let Err(error) = store.append(event) {
+            tracing::warn!(%error, "run trace append failed");
+        }
+    };
     let terminal = record.termination.to_string();
+    // The pre-run `run.started` carries only spec-known fields; repeat the
+    // resolved audit fields here so nothing from the old started payload is
+    // lost (additive: readers keep working, auditors keep env/prompt data).
     let summary = serde_json::json!({
         "runId": record.run_id,
+        "loop": record.loop_id,
+        "backend": record.env_backend,
+        "envInstance": record.env_instance,
+        "agentProfile": record.agent_profile,
+        "modelProfile": record.model_profile,
+        "promptRef": record.prompt_ref,
+        "toolRegistry": record.tool_registry_revision,
         "termination": terminal,
         "usage": record.usage,
         "toolSummary": record.tool_summary,
@@ -272,25 +370,22 @@ fn append_trace(
                 .unwrap_or_default();
             let mut completed = summary.clone();
             completed["reply"] = serde_json::Value::String(reply);
-            append(EventType::RunCompleted, completed);
+            append(mm_agentstream::run_completed(
+                session_id, turn_id, completed,
+            ));
         }
         mm_agent::TerminationReason::Cancelled => {
-            append(EventType::RunCancelled, summary);
+            append(mm_agentstream::run_cancelled(session_id, turn_id, summary));
         }
-        _ => append(EventType::RunFailed, summary),
+        _ => append(mm_agentstream::run_failed(session_id, turn_id, summary)),
     }
 }
 
 /// Persist a coordinator-level failure (the run never started).
 fn append_failure(store: &EventStore, session_id: &str, turn_id: &str, error: &str) {
-    if let Err(append_error) = store.append(NewEvent::new(
-        session_id,
-        Some(turn_id.to_owned()),
-        EventType::RunFailed,
-        "agent.runtime",
-        None,
-        serde_json::json!({ "error": error }),
-    )) {
+    if let Err(append_error) =
+        store.append(mm_agentstream::run_setup_failed(session_id, turn_id, error))
+    {
         tracing::warn!(%append_error, "run failure append failed");
     }
 }
@@ -350,6 +445,96 @@ mod tests {
         let mut bad = cfg();
         bad.runtime_environment.retention = "forever".into();
         assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+    }
+
+    #[test]
+    fn started_tools_and_terminal_sort_in_run_order() {
+        use mm_agent::{AgentEvent, AgentEventKind, RunId};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(EventStore::new(dir.path()).unwrap());
+        store.ensure_session("s", "u", None).unwrap();
+        let spec = build_spec(&cfg(), &SessionId::new("s"), &TurnId::new("t"), "hello").unwrap();
+        let run_id = spec.run_id.to_string();
+        append_started(&store, "s", "t", &spec, "hello");
+        let tap = live_tool_tap(Arc::clone(&store), "s".into(), "t".into(), run_id.clone());
+        let tool_event = |kind: AgentEventKind| AgentEvent {
+            run_id: RunId::new(&run_id),
+            session_id: SessionId::new("s"),
+            turn_id: Some(TurnId::new("t")),
+            seq: 0,
+            iteration: 0,
+            kind,
+            parent_seq: None,
+            model_request_id: Some("m1".into()),
+            tool_call_id: Some("tc1".into()),
+            detail: serde_json::Value::Null,
+        };
+        tap(&tool_event(AgentEventKind::ToolCallRequested));
+        tap(&tool_event(AgentEventKind::ToolCallCompleted));
+        // Non-tool loop events never become store rows.
+        tap(&tool_event(AgentEventKind::LoopContinued));
+        append_failure(&store, "s", "t", "boom");
+        let types: Vec<EventType> = store
+            .events("s", 1, None)
+            .unwrap()
+            .iter()
+            .map(|event| event.event_type)
+            .collect();
+        assert_eq!(
+            types,
+            vec![
+                EventType::SessionStarted,
+                EventType::RunStarted,
+                EventType::RunToolCall,
+                EventType::RunToolResult,
+                EventType::RunFailed,
+            ]
+        );
+    }
+
+    #[test]
+    fn history_folds_prior_turns_and_skips_the_current_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = EventStore::new(dir.path()).unwrap();
+        store.ensure_session("s", "u", None).unwrap();
+        store
+            .append(mm_agentstream::run_started(
+                "s",
+                "prev",
+                "r-prev",
+                "yoagent",
+                "bashkit",
+                "default",
+                "m",
+                "first question",
+            ))
+            .unwrap();
+        store
+            .append(mm_agentstream::run_completed(
+                "s",
+                "prev",
+                serde_json::json!({ "reply": "first answer" }),
+            ))
+            .unwrap();
+        // The current turn must never leak into its own history.
+        store
+            .append(mm_agentstream::run_started(
+                "s",
+                "t",
+                "r-cur",
+                "yoagent",
+                "bashkit",
+                "default",
+                "m",
+                "follow-up",
+            ))
+            .unwrap();
+        let history = load_history(&store, "s", "t");
+        assert_eq!(history.len(), 2);
+        assert!(matches!(history[0].role, mm_agent::AgentRole::User));
+        assert_eq!(history[0].text_content(false), "first question");
+        assert!(matches!(history[1].role, mm_agent::AgentRole::Assistant));
+        assert_eq!(history[1].text_content(false), "first answer");
     }
 
     #[test]

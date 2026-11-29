@@ -65,8 +65,13 @@ pub struct RunSpec {
     pub tenant: String,
     /// Owning project (must match the environment manager's scope).
     pub project: String,
-    /// The operator's task, as the opening user message.
+    /// The operator's task, as the closing user message.
     pub task: String,
+    /// Prior turns as a normal conversation, oldest first (`user` for each
+    /// earlier task, `assistant` for each earlier reply). The coordinator
+    /// prepends these before the current task so every turn builds on the
+    /// last; empty for the first turn of a session.
+    pub history: Vec<mm_agent::AgentMessage>,
     /// Agent profile name (recorded in the run record; the preamble below
     /// carries its rendered text).
     pub agent_profile: String,
@@ -120,6 +125,7 @@ impl RunSpec {
             tenant,
             project,
             task,
+            history: Vec::new(),
             agent_profile: "default".into(),
             system_prompt_base: "You are a careful agent operating a virtual shell.".into(),
             model: ModelHandle::Profile("default".into()),
