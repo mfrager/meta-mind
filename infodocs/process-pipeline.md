@@ -1,141 +1,98 @@
-# Durable process pipeline (Phase 5)
+# Process pipeline
 
-Phase 5 adds a second execution path beside a chat turn: a **process** is a
-reviewable template with ordered, dependency-aware steps that survives restarts,
-waits for people and backends, and reports what happened. The feature is behind
-`MM_PROCESS_V1` and is off by default. Chat turns still run through the Phase 4
-three-pass runner.
+Durable, template-driven multi-step work. A process is a template: an ordered
+list of steps that the engine executes through the same turn pipeline every
+chat turn uses, with history, leases, and queues persisted as JSON.
 
-## What is real
+The pipeline is **off by default**. Enable it with `[process] enabled = true`
+in `config/process.toml` or `MM_PROCESS_V1=1`. Enabling it only accepts new
+work; disabling it stops new starts while running instances pause.
 
-- `crates/mm-process`: template validation, PROCESS.md injection, strict
-  `{{inputs.x}}` / `{{steps.id.output}}` bindings, an `mm-sm` state machine per
-  template, queue ordering with leases and priority aging, the supervisor,
-  waits, sub-processes, recovery, version pinning, analytics and export.
-- `crates/mm-data/src/process.rs`: templates, frozen template versions,
-  instances and step-execution projections in the `process` graph. Every write
-  is revision-checked.
-- `crates/mm-cme`: `ThreePassRunner::run_step` runs Process → Verify with no
-  Interpret pass. The reviewer runs under the Verify scope; it can never write.
-- `crates/mm-serve`: lazy supervisor construction after boot, a production step
-  runner, additive `metamind.plan`/`metamind.act` fields, inspector routes, and
-  a process section in the Plan tab.
-- Plan expiry: `expire_due` marks non-durable plans `Expired`; the server sweep
-  runs from the process supervisor loop.
+## Core types
 
-## What is deliberately not real
+- **ProcessTemplate** — the recipe. Steps are `llm_tool_loop` (one turn),
+  `wait_condition`, `subprocess`, `backend_call`, or `user_input`, with
+  declared `toolsAllowed`, `outputBindings`, dependencies, and optional
+  parallel groups. Saved templates are versioned and immutable; instances pin
+  the version they started on.
+- **ProcessInstance** — one run. Created → Running → Waiting → Paused →
+  Completed or Failed. An optimistic-concurrency revision guards every write.
+- **ProcessQueue** — durable per-instance inbox. FIFO with priority, leases,
+  batches, and at-most-once completion keyed by journaled step executions.
+- **Plan** — a goal plus markdown that compiles to an ephemeral template.
+  Plans expire (default 24h); expired plans hide from listings and archive a
+  day later. Ephemeral templates are deleted 7 days after their last linked
+  instance finishes.
 
-- **Backend service runtime.** `BackendRegistry` is empty. A `backend` step
-  returns `backend_unavailable`; it never fakes success.
-- **Typed `data.*` CRUD for `process_template`/`process_instance`.** The
-  documents are ordinary RDF payloads in the `process` graph and are readable by
-  the inspector, `mm-cli data verify` and the process tools. There is no
-  `data.create`/`data.update` mapping for process types. Use
-  `metamind.act`/`metamind.plan` for writes.
-- **A dedicated Process tab.** The Plan tab now shows a plan's process runs,
-  expiry/durable chips and pause/resume/cancel. Templates and queue depth are in
-  `GET /api/cme/processes`, not a separate tab.
-- **Instance inactivity expiry and queue-depth `QUEUE_FULL`.** Plan expiry and
-  live-instance caps exist; per-instance inactivity sweeps do not.
-- **Output bindings from data writes.** A step's stored reply is its output;
-  `{{steps.<id>.output}}` is the binding surface.
+## Running a process
 
-## Turn on
+1. Save a template with `ProcessStore::save_template`.
+2. `registry.start(template_uri, version, data, author, config)` binds
+   `{{data.*}}` variables and opens a `process/<template>/<instance>`
+   agentstream session.
+3. `registry.run(uri)` drives steps until the instance waits, pauses, or
+   terminates. One supervisor owns an instance at a time; a second one gets
+   `SUPERVISOR_BUSY`.
+4. Waits park the instance: `resume_input` delivers the operator's message,
+   `signal` delivers an external key, `retry_step` re-runs a failed step,
+   `pause`/`resume_instance`/`cancel` do the obvious things.
 
-```bash
-MM_PROCESS_V1=true MM_THREE_PASS_V2=true mm-serve
+Step executions are journaled by execution id before they advance, so a
+crash between completion and advance replays from the journal instead of
+double-running the step. `recover` reclaims expired leases and replays
+journaled successes.
+
+## Sub-processes
+
+A `subprocess` step names another template and runs it inline. Depth is
+capped (default 5); cycles fail the parent with `PLAN_STRUCTURE_INVALID`
+when the child is spawned (templates arrive in any order, so the check
+runs at spawn time rather than at template-save time). A waiting child
+parks the parent with a `child:<uri>` marker; resume and signal calls
+forward to the child first. A failed child fails the parent (fail_fast is
+the only policy).
+
+## Queues, batches, and parallel groups
+
+- Steps with the same `parallelGroup` run together under a semaphore (default
+  4); merges happen in declaration order, so earlier members' bindings are
+  visible to later ones.
+- Templates with a `batch` policy consume their queue in batches instead of
+  running the template loop; `pump_queue` leases, executes, journals, and
+  completes each item. The synchronous pump consumes what is available
+  immediately; `default_batch_timeout_ms` is parsed and validated for a
+  future background driver that waits for batches to fill.
+- Operators watch queue depth and the oldest item age through `analytics`.
+
+## Plans and the plan builder
+
+`PlanBuilder` (classify → generate → decode → judge) builds flat and tree
+plans from markdown; the markdown path stops after generate. A failing pass
+retries with the validator error appended (default 5 attempts), then the
+build fails instead of silently downgrading. `compile_to_template` turns a
+plan into an ephemeral template: flat plans get sequential guard steps, tree
+plans get depth-first steps with parallel sibling groups, markdown plans get
+one step per `##` section plus a report step.
+
+## Storage layout
+
+JSON is authoritative for this pipeline:
+
+```
+<root>/process/
+  templates/<safe-uri>.v<version>.json
+  instances/<safe-uri>.json
+  queues/<safe-uri>.json
+  steps/<safe-instance>/<safe-execution>.json
+  plans/<safe-id>.json
 ```
 
-`MM_THREE_PASS_V2` supplies the runner the steps use. With the process flag on,
-boot validates `config/process.toml`, the `cm.step.v1` strategy and the
-`step_check` fragment before serving. A missing model is a boot error, not a
-silent tool-less process.
+## Limits to know
 
-## Configuration
-
-`config/process.toml` (unknown keys rejected):
-
-- `engine`: tick, lease, batch size, live-instance cap, step timeout, priority
-  aging.
-- `limits`: steps per template, nesting depth, PROCESS.md characters, instruction
-  and output caps, parallel fan-out.
-- `plan`: default expiry hours (24), builder step cap, decode/review retries.
-
-A plan without `never_expires` disappears from listings after a day; the
-record is retained, never deleted.
-
-## Tools
-
-`metamind.plan` keeps its existing actions and adds:
-
-| Field | Meaning |
-|---|---|
-| `structure` | `auto`, `flat`, `tree`, `markdown` |
-| `persist` / `never_expires` | Exempt from expiry |
-| `run` | Compile and start a process after creating the plan |
-| `limit` | List cap |
-| `last` | Return only the most recently updated non-expired plan |
-| `include_expired` | Include expired plans in `list` |
-
-When the pipeline is enabled and `content` is absent, plan creation goes through
-the four-pass builder: classify, generate, decode with bounded repair, and a
-separate review with one regeneration. Markdown plans take the two-pass path.
-The compiled template is saved and linked to the plan.
-
-`metamind.act` adds `process_start`, `process_pause`, `process_resume`,
-`process_cancel`, `process_retry_step`, with `template`, `process_id`, `data` and
-`step_id`. With the flag off, these return `PROCESS_DISABLED` rather than
-silently doing nothing.
-
-## Execution model
-
-- One supervisor per instance. The queue lease is persisted; an expired lease is
-  reclaimable. `queue` orders by priority plus one point per aging window.
-- Consecutive steps sharing a `parallel_group` run concurrently. Dependencies may
-  only point at an earlier group; validation refuses anything else.
-- A `human` step waits for `process_resume`; `user_input` waits for the user's
-  next input; a backend handle waits as `external`; a future `wake_at` waits as
-  `timer`. A child process that waits makes its parent wait.
-- Each step has its own request and timeout. Its tool list is the template's
-  scope intersected with the Process pass; control tools are rejected at
-  validation.
-- A failed or timed-out step fails the instance with the provider error text.
-  `process_retry_step` resets that step and resumes its group.
-- Restart recovery resets `running` steps to `pending`, restores the pinned
-  template version and machine snapshot, and starts the instance again. `waiting`
-  and `paused` survive untouched.
-- Version pinning: an instance keeps the template version it started with even
-  after a newer version is saved.
-
-## Observability
-
-- `GET /api/cme/processes?session_id=` returns `{enabled, processes, templates,
-  analytics}` (camel-cased). With the flag off it returns `enabled: false`.
-- `GET /api/cme/processes/{id}` returns the instance and its pinned template.
-- `POST /api/cme/processes/{id}/{pause|resume|cancel|retry}` controls one run.
-- Instance events are bounded (200) and monotonically sequenced.
-- `POST /api/cme/processes/{id}/{retry}` takes `{step_id}`.
-- `mm-cli data verify` now also checks process templates, frozen versions,
-  instance template references and step-state completeness.
-
-## Tests
-
-- `crates/mm-process/tests/phase5.rs`: linear and parallel execution, wait/resume,
-  queue (25 instances, cap 4), dedupe, leases, timeout, backend stub, recovery,
-  sub-process cycle refusal, plan builder repair, expiry, version pinning and the
-  machine.
-- `crates/mm-cme/tests/phase5_step.rs`: a step runs Process → Verify and a
-  rejected step is a typed error.
-- `crates/mm-serve/tests/phase5_process.rs`: the inspector's flag-off response and
-  strict `metamind.plan`/`act` schema fields.
-- `crates/mm-data` unit tests cover template versions and instance projections.
-
-## Known limitations
-
-- The live Phase 4 dual-run and a live Phase 5 plan→process soak are not recorded;
-  tests use scripted models and the in-memory graph store.
-- Plan creation still uses the legacy planner when the process flag is off, and
-  the builder path has no `(session, request_hash)` idempotency cache.
-- The state machine is rebuilt from the template layout on recovery; a template
-  whose layout changed without a version bump is rejected by validation rather
-  than migrated.
+- `backend_call` steps always fail with `backend_unavailable`: no backend
+  service runtime exists in this workspace, and the engine says so instead of
+  pretending.
+- `user_input` steps may not be parallel-group members.
+- Template instructions are capped at 8 KiB rendered context per step.
+- Sweep deletes ephemeral templates only when every linked instance is
+  terminal; active links keep them alive.

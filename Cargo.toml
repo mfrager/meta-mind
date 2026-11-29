@@ -7,6 +7,7 @@ members = [
     "crates/mm-llm",
     "crates/mm-agentstream",
     "crates/mm-cme",
+    "crates/mm-process",
     "crates/mm-serve",
 ]
 
@@ -45,6 +46,7 @@ mm-prompt = { path = "crates/mm-prompt" }
 mm-llm = { path = "crates/mm-llm" }
 mm-agentstream = { path = "crates/mm-agentstream" }
 mm-cme = { path = "crates/mm-cme" }
+mm-process = { path = "crates/mm-process" }
 
 # --- dev ---
 proptest = "1"

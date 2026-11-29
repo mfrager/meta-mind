@@ -111,7 +111,7 @@ pub struct VerifyConfig {
     pub max_retries: u32,
     /// Per-check timeout.
     pub check_timeout_ms: u64,
-    /// Parallel checks (the retained implementation runs them sequentially).
+    /// Parallel checks (bounded; declaration order is preserved).
     pub max_parallel_checks: usize,
     /// Allow approving a turn whose checks failed.
     pub allow_override: bool,

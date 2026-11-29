@@ -39,6 +39,8 @@ pub struct ScriptedResponse {
     pub error: Option<String>,
     /// Tool calls to return with the text.
     pub tool_calls: Vec<crate::client::ProviderToolCall>,
+    /// Thinking text to report alongside the answer, kept separate from `text`.
+    pub reasoning_text: String,
 }
 
 impl ScriptedResponse {
@@ -55,7 +57,14 @@ impl ScriptedResponse {
             schema_valid: true,
             error: None,
             tool_calls: Vec::new(),
+            reasoning_text: String::new(),
         }
+    }
+
+    /// Attach thinking text to a scripted answer.
+    pub fn with_reasoning(mut self, reasoning: impl Into<String>) -> Self {
+        self.reasoning_text = reasoning.into();
+        self
     }
 
     /// Attach tool calls to a scripted answer.
@@ -75,6 +84,7 @@ impl ScriptedResponse {
             schema_valid: false,
             error: Some(message.into()),
             tool_calls: Vec::new(),
+            reasoning_text: String::new(),
         }
     }
 
@@ -222,7 +232,8 @@ impl LlmClient for MockClient {
         Ok(LlmResponse {
             call_id: crate::accounting::new_call_id(),
             text: next.text,
-            reasoning_chars: 0,
+            reasoning_chars: next.reasoning_text.chars().count() as u32,
+            reasoning_text: next.reasoning_text,
             model: if next.model.is_empty() {
                 req.model.clone().unwrap_or_else(|| "mock-small".into())
             } else {
@@ -250,6 +261,9 @@ impl LlmClient for MockClient {
         sink: &mut dyn crate::client::DeltaSink,
     ) -> Result<LlmResponse> {
         let mut response = self.complete(req).await?;
+        if !response.reasoning_text.is_empty() {
+            sink.reasoning_delta(&response.reasoning_text);
+        }
         if !response.text.is_empty() {
             sink.delta(&response.text);
         }

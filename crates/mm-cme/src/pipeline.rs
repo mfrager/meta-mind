@@ -383,7 +383,8 @@ impl TurnPipeline {
             }
             InterpretOutcome::Action { checks, process } => {
                 let mut checks = checks;
-                if checks.is_empty() {
+                let implicit = checks.is_empty();
+                if implicit {
                     let prompt = self
                         .prompts
                         .store()
@@ -399,7 +400,7 @@ impl TurnPipeline {
                 self.backends
                     .validate_checks(&checks)
                     .map_err(CmeError::from)?;
-                let check_json = serde_json::to_value(&checks)?;
+                let check_json = serde_json::json!({ "checks": checks, "implicit": implicit });
                 self.store
                     .append(mm_agentstream::event::verification_registered(
                         session, turn, check_json,
@@ -415,6 +416,15 @@ impl TurnPipeline {
                 );
 
                 for attempt in 1..=max_attempts {
+                    // A retry reserves a full Process+Verify budget pair up front;
+                    // without it the turn ends BUDGET instead of a half-retry.
+                    if retry.is_some() && envelope.exhausted() {
+                        let error = CmeError::Budget(
+                            "the turn envelope cannot cover another verify retry".into(),
+                        );
+                        self.fail(&request, "process", attempt, &error);
+                        return Err(error);
+                    }
                     let processed = match self
                         .run_process(
                             &request,
@@ -564,7 +574,56 @@ impl TurnPipeline {
         before: &SessionState,
         patch: &StatePatch,
     ) -> Result<()> {
-        let mut after = before.clone();
+        // D4: staged writes commit only on approval, against the revision
+        // observed at staging time. A concurrent writer triggers exactly one
+        // rebase against fresh state; a second mismatch fails with
+        // VERIFY_COMMIT_FAILED and retains the journal in the error.
+        let current = mm_agentstream::projection::session_state(&self.store.events(
+            request.session_id.as_str(),
+            1,
+            None,
+        )?);
+        let base = if current.revision != before.revision {
+            self.record_internal(
+                request,
+                "turn.pipeline",
+                "state.rebase",
+                true,
+                0,
+                json!({ "fromRevision": before.revision, "currentRevision": current.revision }),
+                json!({ "retried": true }),
+                None,
+            );
+            let fresh = mm_agentstream::projection::session_state(&self.store.events(
+                request.session_id.as_str(),
+                1,
+                None,
+            )?);
+            if fresh.revision != current.revision {
+                self.record_internal(
+                    request,
+                    "turn.pipeline",
+                    "state.commit_failed",
+                    false,
+                    0,
+                    json!({ "revision": fresh.revision, "patch": patch }),
+                    json!({ "changed": false }),
+                    Some("revision conflict"),
+                );
+                return Err(CmeError::VerifyCommitFailed {
+                    intent: format!(
+                        "revision {} vs {}: {}",
+                        before.revision,
+                        fresh.revision,
+                        serde_json::to_value(patch).unwrap_or_default()
+                    ),
+                });
+            }
+            fresh
+        } else {
+            current
+        };
+        let mut after = base.clone();
         if patch.apply(&mut after) {
             self.record_internal(
                 request,
@@ -572,7 +631,7 @@ impl TurnPipeline {
                 "state.commit",
                 true,
                 0,
-                json!({ "fromRevision": before.revision }),
+                json!({ "fromRevision": base.revision }),
                 json!({ "toRevision": after.revision, "changed": true }),
                 None,
             );
@@ -580,7 +639,7 @@ impl TurnPipeline {
                 request.session_id.as_str(),
                 request.turn_id.as_str(),
                 after.revision,
-                serde_json::to_value(before)?,
+                serde_json::to_value(&base)?,
                 serde_json::to_value(&after)?,
             ))?;
         } else {

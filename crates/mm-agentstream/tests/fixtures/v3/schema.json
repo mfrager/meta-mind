@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://metamind.dev/schemas/agentstream/v3/schema.json",
+  "title": "agentstream v3 event envelope (fixture-local contract)",
+  "description": "Phase 1 freeze of the simple-core v3 shape. This file is the contract that Phase 2 implements against. It intentionally differs from the current Rust SCHEMA_VERSION=2 and generated wire file, which stay untouched in Phase 1.",
+  "type": "object",
+  "required": ["v", "seq", "id", "sessionId", "at", "type", "source", "actor", "data"],
+  "properties": {
+    "v": { "const": 3, "description": "v3 envelope version" },
+    "seq": { "type": "integer", "minimum": 1, "description": "per-session cursor, starting at 1, monotonic" },
+    "id": { "type": "string", "minLength": 26, "maxLength": 26, "description": "Crockford ULID" },
+    "sessionId": { "type": "string", "minLength": 1 },
+    "turnId": { "type": ["string", "null"], "description": "present for turn-scoped events" },
+    "at": { "type": "integer", "minimum": 0, "description": "epoch milliseconds" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "session.started",
+        "session.ended",
+        "user.message",
+        "agent.message",
+        "mm.turn.submitted",
+        "mm.turn.finished",
+        "mm.turn.failed",
+        "mm.prompt.rendered",
+        "llm.request",
+        "llm.delta",
+        "llm.response",
+        "llm.error",
+        "llm.tool.call",
+        "mm.tool.result",
+        "mm.context.loaded",
+        "mm.context.written",
+        "mm.app.started",
+        "mm.view.changed",
+        "mm.error"
+      ]
+    },
+    "source": { "type": "string", "minLength": 1, "description": "emitting component, e.g. agentstream, turn.runner" },
+    "actor": { "type": "string", "enum": ["mm", "llm", "user"], "description": "row colour and filter key in the console" },
+    "model": { "type": ["string", "null"], "description": "model involved, when applicable" },
+    "context": {
+      "type": ["object", "null"],
+      "properties": {
+        "app": { "type": "string" },
+        "view": { "type": "string" },
+        "fn": { "type": "string" }
+      },
+      "additionalProperties": false,
+      "description": "app context of the turn; every LLM record carries it"
+    },
+    "data": { "type": "object", "description": "type-specific payload" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "llm.delta" } } },
+      "then": { "properties": { "v": { "const": 3 } }, "description": "deltas are live-only and never appended to the JSONL file" }
+    }
+  ]
+}

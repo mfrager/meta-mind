@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub(crate) mod bool_lenient;
 pub mod budget;
 pub mod config;
 pub mod error;

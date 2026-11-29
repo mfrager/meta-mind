@@ -1,5 +1,12 @@
 //! The Verify pass.
+//!
+//! Phase 4: Phase A runs every check concurrently (bounded, with timeouts,
+//! declaration order preserved); Phase B reviews with staged writes and ends
+//! with exactly one `metamind.approve`. A reviewer that never approves fails
+//! with `VERIFY_PROTOCOL`; a staged commit that cannot converge fails with
+//! `VERIFY_COMMIT_FAILED`.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use mm_llm::{Message, Purpose};
@@ -65,7 +72,9 @@ impl TurnPipeline {
 
         for round in 1..=3u32 {
             if !budget.reserve_round() || envelope.exhausted() {
-                return Err(CmeError::Protocol("Verify ran out of budget".into()));
+                return Err(CmeError::Budget(
+                    "Verify exhausted its budget before producing a verdict".into(),
+                ));
             }
             let mut variables = base.clone();
             variables.set("tools_summary", tools::tools_summary(scope));
@@ -118,7 +127,46 @@ impl TurnPipeline {
                 .iter()
                 .find(|call| call.name == "metamind.approve")
             {
-                let approval = tools::parse_approve(&call.arguments)?;
+                if response.tool_calls.len() != 1 {
+                    self.record_tool(request, pass, attempt, round, call, false)?;
+                    if round == 1 {
+                        history.push(Message::assistant_calls(
+                            response.text.clone(),
+                            response.tool_calls.clone(),
+                        ));
+                        history.push(Message::tool(
+                            call.id.clone(),
+                            call.name.clone(),
+                            json!({ "ok": false, "code": "VERIFY_PROTOCOL", "error": "approve must be the only call" })
+                                .to_string(),
+                        ));
+                        history.push(Message::user(repair_text.clone()));
+                        continue;
+                    }
+                    return Err(CmeError::VerifyProtocol(
+                        "approve must be the only call".into(),
+                    ));
+                }
+                let approval = match tools::parse_approve(&call.arguments) {
+                    Ok(approval) => approval,
+                    Err(error) => {
+                        self.record_tool(request, pass, attempt, round, call, false)?;
+                        if round == 1 {
+                            history.push(Message::assistant_calls(
+                                response.text.clone(),
+                                response.tool_calls.clone(),
+                            ));
+                            history.push(Message::tool(
+                                call.id.clone(),
+                                call.name.clone(),
+                                json!({ "ok": false, "error": error.to_string() }).to_string(),
+                            ));
+                            history.push(Message::user(repair_text.clone()));
+                            continue;
+                        }
+                        return Err(CmeError::VerifyProtocol(error.to_string()));
+                    }
+                };
                 self.store.append(mm_agentstream::event::tool_call(
                     session,
                     turn,
@@ -144,7 +192,7 @@ impl TurnPipeline {
                     let failed = results.iter().filter(|result| !result.pass).count();
                     if failed > 0 && !self.config.verify.allow_override {
                         let reason = format!(
-                            "{} verification check(s) failed: {}",
+                            "VERIFICATION_OVERRIDE_DENIED: {} verification check(s) failed: {}",
                             failed,
                             render_failures(&results)
                         );
@@ -208,6 +256,42 @@ impl TurnPipeline {
                 });
             }
 
+            // Out-of-scope tools are denied before argument parsing, so prompt
+            // drift is observable instead of silently ignored.
+            let saw_calls = !response.tool_calls.is_empty();
+            if saw_calls {
+                history.push(Message::assistant_calls(
+                    response.text.clone(),
+                    response.tool_calls.clone(),
+                ));
+            }
+            for call in &response.tool_calls {
+                if scope.allows(&call.name) {
+                    continue;
+                }
+                let output = json!({
+                    "ok": false,
+                    "code": "TOOL_NOT_AVAILABLE",
+                    "tool": call.name,
+                    "pass": pass,
+                })
+                .to_string();
+                self.store.append(mm_agentstream::event::tool_call(
+                    session,
+                    turn,
+                    &call.id,
+                    &call.name,
+                    &call.arguments,
+                    pass,
+                    attempt,
+                    round,
+                ))?;
+                self.store.append(mm_agentstream::event::tool_result(
+                    session, turn, &call.id, &call.name, false, &output, 0, false,
+                ))?;
+                history.push(Message::tool(call.id.clone(), call.name.clone(), output));
+            }
+
             let conversation_calls = response
                 .tool_calls
                 .iter()
@@ -215,10 +299,6 @@ impl TurnPipeline {
                 .cloned()
                 .collect::<Vec<_>>();
             if !conversation_calls.is_empty() {
-                history.push(Message::assistant_calls(
-                    response.text.clone(),
-                    response.tool_calls.clone(),
-                ));
                 for call in &conversation_calls {
                     let tool_started = Instant::now();
                     let (ok, output) = match tools::parse_conversation(&call.name, &call.arguments)
@@ -255,38 +335,37 @@ impl TurnPipeline {
                     ))?;
                     history.push(Message::tool(call.id.clone(), call.name.clone(), output));
                 }
+            }
+
+            if saw_calls {
+                if round == 1 {
+                    history.push(Message::user(repair_text.clone()));
+                }
                 continue;
             }
 
             if round == 1 {
+                if !response.text.trim().is_empty() {
+                    history.push(Message::assistant(response.text.clone()));
+                }
                 history.push(Message::user(repair_text.clone()));
                 continue;
             }
-            let reason = "the reviewer did not call metamind.approve".to_owned();
-            self.store.append(mm_agentstream::pass_completed(
-                session,
-                turn,
-                pass,
-                attempt,
-                "protocol_error",
-                None,
-                checks.iter().map(|check| check.label.clone()).collect(),
-                tokens_in,
-                tokens_out,
-                started.elapsed().as_millis() as u64,
-            ))?;
-            return Ok(VerifyOutcome {
-                verdict: Verdict::Reject { reason },
-                results,
-                patch,
-            });
+            return Err(CmeError::VerifyProtocol(
+                "the reviewer did not call metamind.approve".into(),
+            ));
         }
 
-        Err(CmeError::Protocol(
+        Err(CmeError::VerifyProtocol(
             "Verify did not produce an approval".into(),
         ))
     }
 
+    /// Run Phase A checks concurrently, preserving declaration order.
+    ///
+    /// A timeout, a backend error, or a missing backend becomes a failed
+    /// result with `error` set. A failed check never aborts the other checks
+    /// and never passes.
     async fn run_checks(
         &self,
         request: &TurnRequest,
@@ -296,66 +375,99 @@ impl TurnPipeline {
         processed: &ProcessOutcome,
         attempt: u32,
     ) -> Result<Vec<VerificationResult>> {
+        if checks.is_empty() {
+            return Ok(Vec::new());
+        }
         let process_result = self.process_result(processed);
         let context = self.verify_context(request, clean_log, state_block, checks);
-        let call_context = mm_llm::CallContext::new("turn.pipeline")
-            .with_session(request.session_id.as_str())
-            .with_run(request.turn_id.as_str())
-            .with_pass("verify", Some(1))
-            .with_step(format!("attempt={attempt}"))
-            .with_origin(&self.config.verify.strategy);
-        let mut results = Vec::with_capacity(checks.len());
-        for check in checks {
-            let dispatch_started = Instant::now();
+        let max_parallel = self.config.verify.max_parallel_checks.max(1);
+        let timeout_ms = self.config.verify.check_timeout_ms;
+        let semaphore = Arc::new(tokio::sync::Semaphore::new(max_parallel));
+        let mut handles = Vec::with_capacity(checks.len());
+        for (index, check) in checks.iter().enumerate() {
+            let backend = self.backends.get(&check.backend);
+            let check = check.clone();
+            let process_result = process_result.clone();
+            let context = context.clone();
+            let call_context = mm_llm::CallContext::new("turn.pipeline")
+                .with_session(request.session_id.as_str())
+                .with_run(request.turn_id.as_str())
+                .with_pass("verify", Some(1))
+                .with_step(format!("attempt={attempt}"))
+                .with_origin(self.config.verify.strategy.clone());
+            let semaphore = Arc::clone(&semaphore);
+            handles.push((
+                index,
+                tokio::spawn(async move {
+                    let _permit = semaphore.acquire_owned().await;
+                    let started = Instant::now();
+                    let Some(backend) = backend else {
+                        return VerificationResult::failed(
+                            &check,
+                            format!("unknown verification backend `{}`", check.backend),
+                            started.elapsed().as_millis() as u64,
+                        );
+                    };
+                    let timeout = std::time::Duration::from_millis(timeout_ms);
+                    match tokio::time::timeout(
+                        timeout,
+                        mm_llm::scope(
+                            call_context,
+                            backend.verify(&check, &process_result, &context),
+                        ),
+                    )
+                    .await
+                    {
+                        Ok(Ok(result)) => result,
+                        Ok(Err(error)) => VerificationResult::failed(
+                            &check,
+                            error.to_string(),
+                            started.elapsed().as_millis() as u64,
+                        ),
+                        Err(_) => VerificationResult::failed(
+                            &check,
+                            format!("verification timed out after {timeout_ms} ms"),
+                            started.elapsed().as_millis() as u64,
+                        ),
+                    }
+                }),
+            ));
+        }
+        let mut ordered: Vec<Option<VerificationResult>> =
+            (0..checks.len()).map(|_| None).collect();
+        for (index, handle) in handles {
+            match handle.await {
+                Ok(result) => ordered[index] = Some(result),
+                Err(error) => {
+                    ordered[index] = Some(VerificationResult::failed(
+                        &checks[index],
+                        format!("verification task failed: {error}"),
+                        0,
+                    ));
+                }
+            }
+        }
+        let results: Vec<VerificationResult> = ordered.into_iter().flatten().collect();
+        for result in &results {
             self.record_internal(
                 request,
                 "verification",
                 "dispatch",
                 true,
                 0,
-                json!({ "label": check.label, "backend": check.backend, "attempt": attempt }),
+                json!({ "label": result.check_label, "backend": result.backend, "attempt": attempt }),
                 json!({ "dispatched": true }),
                 None,
             );
-            let result = match self.backends.get(&check.backend) {
-                Some(backend) => match mm_llm::scope(
-                    call_context.clone(),
-                    backend.verify(check, &process_result, &context),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(error) => {
-                        self.record_internal_error(
-                            request,
-                            "verification",
-                            "check",
-                            &error.to_string(),
-                            Some(&check.label),
-                        );
-                        VerificationResult::failed(
-                            check,
-                            error.to_string(),
-                            dispatch_started.elapsed().as_millis() as u64,
-                        )
-                    }
-                },
-                None => {
-                    let message = format!("unknown verification backend `{}`", check.backend);
-                    self.record_internal_error(
-                        request,
-                        "verification",
-                        "check",
-                        &message,
-                        Some(&check.label),
-                    );
-                    VerificationResult::failed(
-                        check,
-                        message,
-                        dispatch_started.elapsed().as_millis() as u64,
-                    )
-                }
-            };
+            if let Some(error) = result.error.as_deref() {
+                self.record_internal_error(
+                    request,
+                    "verification",
+                    "check",
+                    error,
+                    Some(&result.check_label),
+                );
+            }
             self.store
                 .append(mm_agentstream::event::verification_result(
                     request.session_id.as_str(),
@@ -369,7 +481,6 @@ impl TurnPipeline {
                     attempt,
                     result.error.as_deref(),
                 ))?;
-            results.push(result);
         }
         Ok(results)
     }

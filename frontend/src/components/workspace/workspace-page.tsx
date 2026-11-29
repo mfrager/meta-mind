@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import { AgentstreamPane } from "@/components/agentstream/agentstream-pane.tsx";
 import { ChatPane } from "@/components/chat/chat-pane.tsx";
+import { AppSidebar } from "@/components/shell/app-sidebar.tsx";
+import { PaneLayout } from "@/components/shell/pane-layout.tsx";
+import { TopBar } from "@/components/shell/top-bar.tsx";
+import { useAgentstream } from "@/hooks/use-agentstream.ts";
 import { fetchSessions } from "@/lib/api/agentstream.ts";
+import { useLayoutStore } from "@/lib/store/layout.ts";
 import type { SessionIndexRecord } from "@/lib/wire/agentstream.ts";
 
 /**
- * One route: session picker, transcript, composer, and the Agentstream dock.
+ * App shell: left menu, then a content section with one or two panes.
+ * Chat lives in the left pane, agentstream logs in the right pane.
  */
 export function WorkspacePage() {
   const params = useParams();
@@ -16,6 +23,12 @@ export function WorkspacePage() {
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const sidebarCollapsed = useLayoutStore((state) => state.sidebarCollapsed);
+  const toggleSidebar = useLayoutStore((state) => state.toggleSidebar);
+
+  useAgentstream(sessionId);
 
   const refresh = useCallback(async () => {
     try {
@@ -38,77 +51,137 @@ export function WorkspacePage() {
     navigate(`/chat/${sessions[0]?.sessionId ?? ""}`, { replace: true });
   }, [creating, sessionId, sessions, navigate]);
 
+  // Agentgui-style shortcuts: ⌘B sidebar, ⌘\ split, ⌘J logs focus, ⌘N new.
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const store = useLayoutStore.getState();
+      switch (event.key.toLowerCase()) {
+        case "b":
+          event.preventDefault();
+          store.toggleSidebar();
+          break;
+        case "\\":
+          event.preventDefault();
+          store.setPaneLayout(store.paneLayout === "two" ? "chat" : "two");
+          break;
+        case "j":
+          event.preventDefault();
+          store.setPaneLayout(store.paneLayout === "logs" ? "two" : "logs");
+          break;
+        case "n":
+          event.preventDefault();
+          setCreating(true);
+          navigate("/");
+          break;
+        case "k":
+          event.preventDefault();
+          document.querySelector<HTMLTextAreaElement>("#composer")?.focus();
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [navigate]);
+
+  const newSession = useCallback(() => {
+    setCreating(true);
+    setMobileNavOpen(false);
+    navigate("/");
+  }, [navigate]);
+
+  const selectSession = useCallback(
+    (next: string | null) => {
+      setCreating(false);
+      setMobileNavOpen(false);
+      if (next) navigate(`/chat/${next}`);
+      else {
+        setCreating(true);
+        navigate("/");
+      }
+    },
+    [navigate],
+  );
+
   const title =
     (sessionId ? titles[sessionId] : undefined) ??
     sessions.find((session) => session.sessionId === sessionId)?.title ??
     (sessionId ? `Session ${sessionId.slice(0, 8)}` : "New session");
 
   return (
-    <div className="bg-background flex h-dvh flex-col" data-workspace>
-      <header className="border-border flex h-11 shrink-0 items-center gap-2 border-b px-3">
-        <strong className="text-sm">Metamind</strong>
-        <select
-          aria-label="Session"
-          data-session-picker
-          className="border-input bg-background text-small h-7 max-w-64 rounded-md border px-2"
-          value={sessionId ?? ""}
-          onChange={(event) => {
-            const next = event.target.value;
-            setCreating(false);
-            if (next) navigate(`/chat/${next}`);
-            else {
-              setCreating(true);
-              navigate("/");
-            }
-          }}
-        >
-          <option value="">New session</option>
-          {sessions.map((session) => (
-            <option key={session.sessionId} value={session.sessionId}>
-              {(session.title ?? titles[session.sessionId] ?? `Session ${session.sessionId.slice(0, 8)}`).slice(0, 60)}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          data-new-session
-          className="border-input text-small hover:bg-muted h-7 rounded-md border px-2"
-          onClick={() => {
-            setCreating(true);
-            navigate("/");
-          }}
-        >
-          New
-        </button>
-        {error ? <span className="text-small text-red-700">{error}</span> : null}
-      </header>
-      <main className="min-h-0 flex-1">
-        <ChatPane
-          sessionId={sessionId}
-          title={title}
-          onStarted={(id, text) => {
-            setCreating(false);
-            setTitles((current) => ({ ...current, [id]: text.slice(0, 60) }));
-            setSessions((current) =>
-              current.some((session) => session.sessionId === id)
-                ? current
-                : [
-                    {
-                      sessionId: id,
-                      userId: "operator",
-                      title: null,
-                      createdAt: Date.now(),
-                      lastSeq: 0,
-                      updatedAt: Date.now(),
-                    },
-                    ...current,
-                  ],
-            );
-            navigate(`/chat/${id}`);
-            void refresh();
-          }}
+    <div className="bg-background flex h-dvh w-full overflow-hidden" data-workspace>
+      <div className="hidden lg:flex lg:min-h-0 lg:shrink-0">
+        <AppSidebar
+          sessions={sessions}
+          titles={titles}
+          activeId={sessionId}
+          collapsed={sidebarCollapsed}
+          onToggle={toggleSidebar}
+          onSelect={selectSession}
+          onNew={newSession}
         />
-      </main>
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar sessionTitle={title} onNew={newSession} onOpenSessions={() => setMobileNavOpen(true)} />
+        {error ? <p className="text-small px-3 pb-1 text-red-700">{error}</p> : null}
+        <main className="min-h-0 flex-1 px-2 pb-2 lg:px-3 lg:pb-3">
+          <PaneLayout
+            chat={
+              <ChatPane
+                sessionId={sessionId}
+                title={title}
+                onStarted={(id, text) => {
+                  setCreating(false);
+                  setTitles((current) => ({ ...current, [id]: text.slice(0, 60) }));
+                  setSessions((current) =>
+                    current.some((session) => session.sessionId === id)
+                      ? current
+                      : [
+                          {
+                            sessionId: id,
+                            userId: "operator",
+                            title: null,
+                            createdAt: Date.now(),
+                            lastSeq: 0,
+                            updatedAt: Date.now(),
+                          },
+                          ...current,
+                        ],
+                  );
+                  navigate(`/chat/${id}`);
+                  void refresh();
+                }}
+              />
+            }
+            logs={<AgentstreamPane />}
+          />
+        </main>
+      </div>
+
+      {mobileNavOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="mm-overlay"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <div className="bg-sidebar absolute inset-y-0 left-0 w-72 shadow-elev-2" data-sidebar-sheet>
+            <AppSidebar
+              sessions={sessions}
+              titles={titles}
+              activeId={sessionId}
+              collapsed={false}
+              onToggle={() => setMobileNavOpen(false)}
+              onSelect={selectSession}
+              onNew={newSession}
+            />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -621,13 +621,12 @@ impl PromptStore {
             Some(block) => format!("{fragment_text}\n\n{block}"),
             None => fragment_text.clone(),
         };
-        let mut messages: Vec<PromptMessage> = fragments
-            .iter()
-            .map(|fragment| PromptMessage {
-                role: "system".into(),
-                content: fragment.text.clone(),
-            })
-            .collect();
+        // All static fragments coalesce into one system message; the dynamic
+        // `[STATE]` block travels as the second system message only.
+        let mut messages = vec![PromptMessage {
+            role: "system".into(),
+            content: fragment_text.clone(),
+        }];
         if let Some(block) = state_block {
             messages.push(PromptMessage {
                 role: "system".into(),

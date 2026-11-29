@@ -705,6 +705,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-process"
+version = "0.1.0"
+dependencies = [
+ "mm-agentstream",
+ "mm-cme",
+ "mm-core",
+ "mm-llm",
+ "mm-prompt",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+ "ulid",
+]
+
+[[package]]
 name = "mm-prompt"
 version = "0.1.0"
 dependencies = [

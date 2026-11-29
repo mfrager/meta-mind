@@ -9,6 +9,13 @@ test("a mock action turn shows the transcript, full prompt, tools, and judge res
   const transcript = page.getByRole("log", { name: "Transcript" });
   await expect(transcript.getByText("The topic is now incident.")).toBeVisible();
 
+  // A prompt loaded by reference hides its full text until the row is expanded.
+  const promptRow = page.locator('[data-dock-row][data-event-type="llm.prompt"]').first();
+  await expect(promptRow.locator("[data-prompt-view]")).toHaveCount(0);
+  await promptRow.getByRole("button").first().click();
+  await expect(promptRow.locator("[data-prompt-view]")).toHaveAttribute("data-prompt-source", "reference");
+  await expect(promptRow.locator("[data-prompt-text]")).toContainText("You are Metamind. FULL SYSTEM PROMPT for process.");
+
   const processCall = page.locator('[data-dock-row][data-event-type="llm.request"]').nth(1);
   await processCall.getByRole("button").first().click();
 

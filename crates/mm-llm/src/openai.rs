@@ -504,6 +504,7 @@ struct StreamAccumulator<'a> {
     /// caller receives visible text only, but a reasoning-only stream has to be
     /// diagnosable rather than looking like an empty answer.
     reasoning_chars: &'a mut u32,
+    reasoning_text: &'a mut String,
     tool_calls: &'a mut BTreeMap<usize, (String, String, String)>,
     tokens_in: &'a mut u32,
     tokens_out: &'a mut u32,
@@ -562,7 +563,9 @@ impl SseHandler for StreamAccumulator<'_> {
             .or_else(|| delta.get("reasoning"))
             .and_then(Value::as_str)
         {
+            self.reasoning_text.push_str(reasoning);
             *self.reasoning_chars += reasoning.chars().count() as u32;
+            self.sink.reasoning_delta(reasoning);
         }
         if let Some(content) = delta.get("content").and_then(Value::as_str) {
             if !content.is_empty() {
@@ -873,15 +876,15 @@ impl OpenAiClient {
             Some(other) => other.to_string(),
         };
         let tool_calls = parse_tool_calls(message);
-        // Counted for both paths: a successful answer may still have reasoned,
-        // and the terminal event has to explain that cost.
-        let reasoning_chars = message
+        // Kept separate for both paths: a successful answer may still have reasoned,
+        // and the terminal event has to carry that thinking text apart from `text`.
+        let reasoning_text = message
             .get("reasoning_content")
             .or_else(|| message.get("reasoning"))
             .and_then(Value::as_str)
-            .map(str::chars)
-            .map(|chars| chars.count() as u32)
-            .unwrap_or(0);
+            .unwrap_or("")
+            .to_owned();
+        let reasoning_chars = reasoning_text.chars().count() as u32;
         if text.trim().is_empty() && tool_calls.is_empty() {
             let finish = choice
                 .get("finish_reason")
@@ -926,6 +929,7 @@ impl OpenAiClient {
             call_id: crate::accounting::new_call_id(),
             text,
             reasoning_chars,
+            reasoning_text,
             model,
             usage: Usage {
                 tokens_in,
@@ -1100,6 +1104,7 @@ impl LlmClient for OpenAiClient {
 
         let mut text = String::new();
         let mut reasoning_chars = 0u32;
+        let mut reasoning_text = String::new();
         let mut tool_calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
         let mut tokens_in = 0u32;
         let mut tokens_out = 0u32;
@@ -1113,6 +1118,7 @@ impl LlmClient for OpenAiClient {
                 sink,
                 text: &mut text,
                 reasoning_chars: &mut reasoning_chars,
+                reasoning_text: &mut reasoning_text,
                 tool_calls: &mut tool_calls,
                 tokens_in: &mut tokens_in,
                 tokens_out: &mut tokens_out,
@@ -1180,6 +1186,7 @@ impl LlmClient for OpenAiClient {
             call_id: crate::accounting::new_call_id(),
             text,
             reasoning_chars,
+            reasoning_text,
             model: answered_model,
             usage: Usage {
                 tokens_in,

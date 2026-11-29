@@ -4,7 +4,7 @@ application = "cm.interpret"
 version = 1
 description = "Interpret pass: classify the request, register checks, or fast-path pure conversation."
 budget = "quick"
-required_variables = ["state_block", "tools_summary", "budget_class", "user_input"]
+required_variables = ["state_block", "tools_summary", "user_input"]
 fragments = [
   "identity",
   "character",
@@ -12,7 +12,6 @@ fragments = [
   "interpret_contract",
   "verification_guide",
   "fast_path_criteria",
-  "budget_contract",
   "honesty_contract",
   "output_character",
 ]
@@ -26,9 +25,5 @@ slots = [
   "depth",
   "user_input",
   "tools_summary",
-  "budget_class",
-  "budget_rounds",
-  "budget_tokens",
-  "budget_wall_ms",
   "tone",
 ]

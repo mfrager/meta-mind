@@ -54,11 +54,8 @@ fn tool(id: &str, name: &str, arguments: Value) -> ProviderToolCall {
     }
 }
 
-fn approve(success: bool, reply: Option<&str>, error: Option<&str>) -> ProviderToolCall {
+fn approve(success: bool, error: Option<&str>) -> ProviderToolCall {
     let mut arguments = json!({ "success": success });
-    if let Some(reply) = reply {
-        arguments["reply"] = json!(reply);
-    }
     if let Some(error) = error {
         arguments["error"] = json!(error);
     }
@@ -119,7 +116,7 @@ fn events(harness: &Harness) -> Vec<mm_agentstream::Event> {
 #[tokio::test]
 async fn a_fast_path_turn_answers_in_interpret_and_logs_the_reply() {
     let harness = harness(
-        vec![ScriptedResponse::text("").with_tool_calls(vec![approve(true, Some("Paris."), None)])],
+        vec![ScriptedResponse::text("Paris.").with_tool_calls(vec![approve(true, None)])],
         ThreePassConfig::default(),
     );
     let result = harness
@@ -167,7 +164,7 @@ async fn an_action_turn_logs_a_verified_reply_and_a_committed_state_update() {
             )]),
             ScriptedResponse::text("The deploy finished at 14:02."),
             verdict(true, 0.9, "the reply answers the request"),
-            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None, None)]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
         ],
         ThreePassConfig::default(),
     );
@@ -244,14 +241,10 @@ async fn a_rejection_retries_process_and_then_approves() {
             ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
             ScriptedResponse::text("First answer."),
             verdict(false, 0.1, "no source is named"),
-            ScriptedResponse::text("").with_tool_calls(vec![approve(
-                false,
-                None,
-                Some("missing source"),
-            )]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(false, Some("missing source"))]),
             ScriptedResponse::text("Second answer, with a source."),
             verdict(true, 0.9, "the source is named"),
-            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None, None)]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
         ],
         ThreePassConfig::default(),
     );
@@ -300,11 +293,7 @@ async fn exhaustion_fails_closed_instead_of_silently_succeeding() {
             ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
             ScriptedResponse::text("First answer."),
             verdict(false, 0.1, "no source is named"),
-            ScriptedResponse::text("").with_tool_calls(vec![approve(
-                false,
-                None,
-                Some("missing source"),
-            )]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(false, Some("missing source"))]),
         ],
         config,
     );
@@ -330,7 +319,7 @@ async fn every_recorded_request_carries_the_same_messages_and_tools_the_client_s
             ScriptedResponse::text("").with_tool_calls(vec![verify(json!([]))]),
             ScriptedResponse::text("answer"),
             verdict(true, 0.9, "ok"),
-            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None, None)]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
         ],
         ThreePassConfig::default(),
     );
@@ -411,4 +400,330 @@ fn the_state_projection_round_trips_through_json() {
     let encoded = serde_json::to_value(&state).unwrap();
     let decoded: SessionState = serde_json::from_value(encoded).unwrap();
     assert_eq!(decoded, state);
+}
+
+#[tokio::test]
+async fn interpret_rejects_an_approve_with_extra_calls() {
+    let harness = harness(
+        vec![ScriptedResponse::text("")
+            .with_tool_calls(vec![approve(true, None), verify(json!([]))])],
+        ThreePassConfig::default(),
+    );
+    let error = harness.pipeline.run(request("hello")).await.unwrap_err();
+    assert_eq!(error.code(), "INTERPRET_PROTOCOL");
+    let events = events(&harness);
+    assert!(events
+        .iter()
+        .any(|event| event.event_type == EventType::TurnFailed));
+    assert!(!events
+        .iter()
+        .any(|event| event.event_type == EventType::AgentMessage));
+}
+
+#[tokio::test]
+async fn interpret_rejects_an_oversized_fast_path_reply() {
+    let long = "x".repeat(9_000);
+    let harness = harness(
+        vec![ScriptedResponse::text(long.clone()).with_tool_calls(vec![approve(true, None)])],
+        ThreePassConfig::default(),
+    );
+    let error = harness.pipeline.run(request("hello")).await.unwrap_err();
+    assert_eq!(error.code(), "INTERPRET_PROTOCOL");
+}
+
+#[tokio::test]
+async fn interpret_text_twice_is_a_protocol_failure() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("thinking out loud"),
+            ScriptedResponse::text("still no tool call"),
+        ],
+        ThreePassConfig::default(),
+    );
+    let error = harness.pipeline.run(request("hello")).await.unwrap_err();
+    assert_eq!(error.code(), "INTERPRET_PROTOCOL");
+    let events = events(&harness);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.event_type == EventType::LlmRequest
+                && event.data["pass"] == "interpret")
+            .count(),
+        2,
+        "one repair round, then failure"
+    );
+}
+
+#[tokio::test]
+async fn process_denies_control_tools_with_tool_not_available() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([]))]),
+            ScriptedResponse::text("").with_tool_calls(vec![tool(
+                "call-bad",
+                "metamind.approve",
+                json!({ "success": true }),
+            )]),
+            ScriptedResponse::text("The real reply."),
+            verdict(true, 0.9, "the reply answers the request"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    let result = harness
+        .pipeline
+        .run(request("answer the question"))
+        .await
+        .unwrap();
+    assert_eq!(result.reply, "The real reply.");
+    let events = events(&harness);
+    let denied_call = events
+        .iter()
+        .find(|event| {
+            event.event_type == EventType::ToolCall
+                && event.data["name"] == "metamind.approve"
+                && event.data["pass"] == "process"
+        })
+        .expect("process denial is logged");
+    let call_id = denied_call.data["callId"].as_str().unwrap();
+    let denied = events
+        .iter()
+        .find(|event| event.event_type == EventType::ToolResult && event.data["callId"] == call_id)
+        .expect("process denial result is logged");
+    assert_eq!(denied.data["ok"], false);
+    let output: serde_json::Value =
+        serde_json::from_str(denied.data["output"].as_str().unwrap()).unwrap();
+    assert_eq!(output["code"], "TOOL_NOT_AVAILABLE");
+}
+
+#[tokio::test]
+async fn process_empty_reply_is_an_honest_incomplete_failure() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([]))]),
+            ScriptedResponse::text("   "),
+        ],
+        ThreePassConfig::default(),
+    );
+    let error = harness
+        .pipeline
+        .run(request("answer the question"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), "PROCESS_INCOMPLETE");
+    let events = events(&harness);
+    assert!(!events
+        .iter()
+        .any(|event| event.event_type == EventType::AgentMessage));
+}
+
+#[tokio::test]
+async fn retry_context_reaches_process_only_on_the_second_attempt() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
+            ScriptedResponse::text("First answer."),
+            verdict(false, 0.1, "no source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(false, Some("missing source"))]),
+            ScriptedResponse::text("Second answer, with a source."),
+            verdict(true, 0.9, "the source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    harness
+        .pipeline
+        .run(request("Summarise the incident and cite the source."))
+        .await
+        .unwrap();
+    let events = events(&harness);
+    let process_requests: Vec<_> = events
+        .iter()
+        .filter(|event| {
+            event.event_type == EventType::LlmRequest && event.data["pass"] == "process"
+        })
+        .collect();
+    assert_eq!(process_requests.len(), 2);
+    let first = serde_json::to_string(&process_requests[0].data["messages"]).unwrap();
+    let second = serde_json::to_string(&process_requests[1].data["messages"]).unwrap();
+    assert!(!first.contains("RETRY_CONTEXT"), "{first}");
+    assert!(second.contains("RETRY_CONTEXT"), "{second}");
+    assert!(second.contains("missing source"), "{second}");
+}
+
+#[tokio::test]
+async fn verify_text_twice_is_a_protocol_failure() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
+            ScriptedResponse::text("First answer."),
+            verdict(false, 0.1, "no source is named"),
+            ScriptedResponse::text("let me think about this"),
+            ScriptedResponse::text("still thinking"),
+        ],
+        ThreePassConfig::default(),
+    );
+    let error = harness
+        .pipeline
+        .run(request("Summarise the incident and cite the source."))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), "VERIFY_PROTOCOL");
+    let events = events(&harness);
+    assert!(events
+        .iter()
+        .any(|event| event.event_type == EventType::TurnFailed));
+    assert!(!events
+        .iter()
+        .any(|event| event.event_type == EventType::AgentMessage));
+}
+
+#[tokio::test]
+async fn verify_override_of_a_failed_check_is_denied_and_retried() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
+            ScriptedResponse::text("First answer."),
+            verdict(false, 0.1, "no source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+            ScriptedResponse::text("Second answer, with a source."),
+            verdict(true, 0.9, "the source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    let result = harness
+        .pipeline
+        .run(request("Summarise the incident and cite the source."))
+        .await
+        .unwrap();
+    assert_eq!(result.reply, "Second answer, with a source.");
+    assert_eq!(result.attempts, 2);
+    let events = events(&harness);
+    let retry = events
+        .iter()
+        .find(|event| event.event_type == EventType::PassRetry)
+        .expect("an override attempt schedules a retry");
+    assert!(
+        retry.data["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("VERIFICATION_OVERRIDE_DENIED"),
+        "{}",
+        retry.data["reason"]
+    );
+}
+
+#[tokio::test]
+async fn verify_repairs_an_unexplained_rejection_once() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([]))]),
+            ScriptedResponse::text("an answer"),
+            verdict(true, 0.9, "the reply answers the request"),
+            ScriptedResponse::text("").with_tool_calls(vec![tool(
+                "call-bad",
+                "metamind.approve",
+                json!({ "success": false }),
+            )]),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(false, Some("needs a source"))]),
+            ScriptedResponse::text("an answer with a source"),
+            verdict(true, 0.9, "the source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    let result = harness
+        .pipeline
+        .run(request("answer the question"))
+        .await
+        .unwrap();
+    assert_eq!(result.reply, "an answer with a source");
+    assert_eq!(result.attempts, 2);
+}
+
+#[tokio::test]
+async fn rejected_verify_stages_are_discarded_and_committed_once() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("").with_tool_calls(vec![verify(json!([check("cites")]))]),
+            ScriptedResponse::text("").with_tool_calls(vec![tool(
+                "call-topic-1",
+                "conversation.topic",
+                json!({ "topic": "incident summary" }),
+            )]),
+            ScriptedResponse::text("First answer."),
+            verdict(false, 0.1, "no source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(false, Some("missing source"))]),
+            ScriptedResponse::text("").with_tool_calls(vec![tool(
+                "call-topic-2",
+                "conversation.topic",
+                json!({ "topic": "incident summary" }),
+            )]),
+            ScriptedResponse::text("Second answer, with a source."),
+            verdict(true, 0.9, "the source is named"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    let result = harness
+        .pipeline
+        .run(request("Summarise the incident and cite the source."))
+        .await
+        .unwrap();
+    assert_eq!(result.reply, "Second answer, with a source.");
+    assert_eq!(result.attempts, 2);
+    let events = events(&harness);
+    let commits = events
+        .iter()
+        .filter(|event| event.event_type == EventType::StateUpdated)
+        .count();
+    assert_eq!(commits, 1, "the rejected attempt stages but never commits");
+    let state = mm_agentstream::projection::session_state(&events);
+    assert_eq!(state.topic.as_deref(), Some("incident summary"));
+    assert_eq!(state.revision, 1);
+}
+
+#[tokio::test]
+async fn parallel_checks_keep_declaration_order() {
+    let harness = harness(
+        vec![
+            ScriptedResponse::text("")
+                .with_tool_calls(vec![verify(json!([check("b"), check("a")]))]),
+            ScriptedResponse::text("an answer"),
+            verdict(true, 0.9, "second check passes"),
+            verdict(true, 0.9, "first check passes"),
+            ScriptedResponse::text("").with_tool_calls(vec![approve(true, None)]),
+        ],
+        ThreePassConfig::default(),
+    );
+    harness
+        .pipeline
+        .run(request("answer the question"))
+        .await
+        .unwrap();
+    let events = events(&harness);
+    let order: Vec<_> = events
+        .iter()
+        .filter(|event| event.event_type == EventType::VerificationResult)
+        .map(|event| event.data["label"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(order, vec!["b".to_owned(), "a".to_owned()]);
+}
+
+#[test]
+fn verify_error_codes_are_stable() {
+    assert_eq!(
+        mm_cme::CmeError::VerifyProtocol("x".into()).code(),
+        "VERIFY_PROTOCOL"
+    );
+    assert_eq!(
+        mm_cme::CmeError::VerifyCommitFailed { intent: "x".into() }.code(),
+        "VERIFY_COMMIT_FAILED"
+    );
+    assert_eq!(mm_cme::CmeError::Budget("x".into()).code(), "BUDGET");
+    assert_eq!(
+        mm_cme::CmeError::ProcessIncomplete("x".into()).code(),
+        "PROCESS_INCOMPLETE"
+    );
 }

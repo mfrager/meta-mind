@@ -419,6 +419,10 @@ pub struct LlmResponse {
     /// provider that keeps its reasoning private.
     #[serde(default)]
     pub reasoning_chars: u32,
+    /// The provider's thinking text, kept separate from `text`. Empty when
+    /// the provider keeps its reasoning private or reports none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reasoning_text: String,
     /// The model that actually answered.
     pub model: String,
     /// What it cost.
@@ -453,6 +457,9 @@ pub struct LlmResponse {
 pub trait DeltaSink: Send {
     /// Accept one fragment of completion text, in order.
     fn delta(&mut self, delta: &str);
+    /// Accept one fragment of reasoning text, in order. Display-only like
+    /// `delta`, but never mixed into the visible answer.
+    fn reasoning_delta(&mut self, _delta: &str) {}
 }
 
 /// Collects deltas into a string. Useful for a caller that wants a streamed call
@@ -488,6 +495,9 @@ pub trait LlmClient: Send + Sync {
         sink: &mut dyn DeltaSink,
     ) -> Result<LlmResponse> {
         let response = self.complete(req).await?;
+        if !response.reasoning_text.is_empty() {
+            sink.reasoning_delta(&response.reasoning_text);
+        }
         if !response.text.is_empty() {
             sink.delta(&response.text);
         }
@@ -604,6 +614,7 @@ mod tests {
             call_id: Ulid::from_parts(1, 2),
             text: "ok".into(),
             reasoning_chars: 0,
+            reasoning_text: String::new(),
             model: "small".into(),
             usage: Usage::default(),
             cached: false,

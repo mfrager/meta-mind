@@ -2,7 +2,9 @@
 //!
 //! Four conversation-state tools stage a [`StatePatch`]; two control tools end
 //! Interpret or Verify. Argument parsing is strict: an unknown field or a wrong
-//! type is a tool error, never a coerced value.
+//! type is a tool error, never a coerced value — except that every `bool`
+//! field also accepts the strings `"True"`/`"true"`/`"1"` and
+//! `"False"`/`"false"`/`"0"` (see [`crate::bool_lenient`]).
 
 use mm_agentstream::{Frame, FrameCommand, StatePatch};
 use mm_llm::ToolSchema;
@@ -23,12 +25,11 @@ pub struct InterpretResult {
 }
 
 /// The parsed result of `metamind.approve`.
+/// Text replies travel as regular model output, never as tool arguments.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Approval {
     /// Whether the turn ends successfully.
     pub success: bool,
-    /// The final reply, on a fast path.
-    pub reply: Option<String>,
     /// The rejection reason.
     pub error: Option<String>,
 }
@@ -140,7 +141,6 @@ pub fn all_schemas() -> Vec<ToolSchema> {
                 "additionalProperties": false,
                 "properties": {
                     "success": { "type": "boolean" },
-                    "reply": { "type": "string" },
                     "error": { "type": "string" }
                 },
                 "required": ["success"]
@@ -298,9 +298,8 @@ pub fn parse_verify(arguments: &str) -> Result<InterpretResult> {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ApproveArgs {
+    #[serde(deserialize_with = "crate::bool_lenient::deserialize")]
     success: bool,
-    #[serde(default)]
-    reply: Option<String>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -308,24 +307,21 @@ struct ApproveArgs {
 /// Parse `metamind.approve`.
 pub fn parse_approve(arguments: &str) -> Result<Approval> {
     let args: ApproveArgs = parse(arguments, "metamind.approve")?;
-    if args.success {
-        if args
-            .reply
-            .as_deref()
-            .is_some_and(|reply| reply.chars().count() > 16_000)
-        {
+    if !args.success {
+        let error = args.error.as_deref().unwrap_or("").trim();
+        if error.is_empty() {
             return Err(CmeError::Tool(
-                "metamind.approve reply is longer than 16000 characters".into(),
+                "metamind.approve(false) requires a non-empty error".into(),
             ));
         }
-    } else if args.error.as_deref().unwrap_or("").trim().is_empty() {
-        return Err(CmeError::Tool(
-            "metamind.approve(false) requires a non-empty error".into(),
-        ));
+        if error.chars().count() > 2_000 {
+            return Err(CmeError::Tool(
+                "metamind.approve error is longer than 2000 characters".into(),
+            ));
+        }
     }
     Ok(Approval {
         success: args.success,
-        reply: args.reply,
         error: args.error,
     })
 }
@@ -409,11 +405,31 @@ mod tests {
         assert!(result.checks.is_empty());
         assert_eq!(result.process.unwrap().task, "answer");
 
-        let approval = parse_approve(r#"{"success":true,"reply":"Paris."}"#).unwrap();
+        let approval = parse_approve(r#"{"success":true}"#).unwrap();
         assert!(approval.success);
-        assert_eq!(approval.reply.as_deref(), Some("Paris."));
+
+        for text in ["true", "True", "1"] {
+            let approval =
+                parse_approve(&format!(r#"{{"success":"{text}"}}"#)).unwrap();
+            assert!(approval.success, "{text}");
+        }
+        for text in ["false", "False", "0"] {
+            let approval = parse_approve(&format!(
+                r#"{{"success":"{text}","error":"wrong turn"}}"#
+            ))
+            .unwrap();
+            assert!(!approval.success, "{text}");
+        }
+        assert!(parse_approve(r#"{"success":"yes","error":"wrong turn"}"#).is_err());
+        assert!(parse_approve(r#"{"success":1}"#).is_err());
+        assert!(parse_approve(r#"{"success":true,"reply":"Paris."}"#).is_err());
 
         assert!(parse_approve(r#"{"success":false}"#).is_err());
         assert!(parse_verify(r#"{"checks":[],"bogus":1}"#).is_err());
+        let long = "e".repeat(2_001);
+        assert!(
+            parse_approve(&serde_json::json!({ "success": false, "error": long }).to_string())
+                .is_err()
+        );
     }
 }

@@ -272,6 +272,25 @@ pub fn llm_delta(
     )
 }
 
+/// A live-only reasoning delta event. Same wire type as text deltas so older
+/// readers ignore it; the payload carries `reasoning` instead of `text`.
+pub fn llm_reasoning_delta(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    call_id: &str,
+    index: u32,
+    reasoning: &str,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::LlmDelta,
+        "llm.gateway",
+        None,
+        json!({ "callId": call_id, "index": index, "reasoning": reasoning }),
+    )
+}
+
 /// A user message.
 pub fn user_message(
     session_id: impl Into<String>,
@@ -575,6 +594,7 @@ pub fn llm_response(
     latency_ms: u64,
     finish_reason: Option<&str>,
     reasoning_chars: u32,
+    reasoning_text: &str,
     cached: bool,
     streamed: bool,
 ) -> NewEvent {
@@ -594,6 +614,7 @@ pub fn llm_response(
             "latencyMs": latency_ms,
             "finishReason": finish_reason,
             "reasoningChars": reasoning_chars,
+            "reasoningText": reasoning_text,
             "cached": cached,
             "streamed": streamed,
         }),

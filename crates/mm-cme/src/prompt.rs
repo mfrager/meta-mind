@@ -82,11 +82,13 @@ impl PromptVariables {
     }
 
     /// The base variables every pass shares.
+    /// Budget snapshots are intentionally not part of the prompt: the model
+    /// never sees round/token/wall-clock ceilings.
     pub fn base(
         persona: &Persona,
         session_id: &str,
         state: &SessionState,
-        budget: &BudgetSnapshot,
+        _budget: &BudgetSnapshot,
         user_input: &str,
         tools_summary: &str,
     ) -> Self {
@@ -109,10 +111,6 @@ impl PromptVariables {
         variables.set("depth", state.depth.to_string());
         variables.set("user_input", truncate(user_input, 8_000));
         variables.set("tools_summary", tools_summary);
-        variables.set("budget_class", &budget.class);
-        variables.set("budget_rounds", budget.rounds.to_string());
-        variables.set("budget_tokens", budget.tokens.to_string());
-        variables.set("budget_wall_ms", budget.wall_ms.to_string());
         variables
     }
 }
@@ -134,10 +132,6 @@ pub const STANDARD_SLOTS: &[&str] = &[
     "tools_summary",
     "tone",
     "user_input",
-    "budget_class",
-    "budget_rounds",
-    "budget_tokens",
-    "budget_wall_ms",
     "process_task",
     "process_constraints",
     "process_suggested_tools",
@@ -204,7 +198,6 @@ mod tests {
             "state_block",
             "being_name",
             "user_input",
-            "budget_class",
             "tools_summary",
             "revision",
         ] {

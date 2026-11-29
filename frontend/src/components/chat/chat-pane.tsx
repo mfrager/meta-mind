@@ -1,9 +1,7 @@
 import { useMemo, useState } from "react";
 
-import { AgentstreamDock } from "@/components/agentstream/AgentstreamDock.tsx";
 import { Composer } from "@/components/chat/composer.tsx";
 import { TranscriptView } from "@/components/chat/transcript-view.tsx";
-import { useAgentstream } from "@/hooks/use-agentstream.ts";
 import { startTurn } from "@/lib/api/turns.ts";
 import { useAgentstreamStore } from "@/lib/store/agentstream.ts";
 import { deriveTranscript } from "@/lib/transcript/reducer.ts";
@@ -17,10 +15,13 @@ export function ChatPane({
   title: string;
   onStarted: (sessionId: string, text: string) => void;
 }) {
-  useAgentstream(sessionId);
   const records = useAgentstreamStore((state) => state.records);
   const deltas = useAgentstreamStore((state) => state.deltas);
-  const items = useMemo(() => deriveTranscript(records, deltas), [records, deltas]);
+  const reasoningDeltas = useAgentstreamStore((state) => state.reasoningDeltas);
+  const items = useMemo(
+    () => deriveTranscript(records, deltas, reasoningDeltas),
+    [records, deltas, reasoningDeltas],
+  );
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -52,7 +53,6 @@ export function ChatPane({
         <TranscriptView items={items} />
       </div>
       <Composer onSend={(text) => void send(text)} disabled={sending} />
-      <AgentstreamDock />
     </section>
   );
 }

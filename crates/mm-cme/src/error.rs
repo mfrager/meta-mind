@@ -21,6 +21,21 @@ pub enum CmeError {
     /// The model did not follow the pass protocol.
     #[error("protocol: {0}")]
     Protocol(String),
+    /// The Interpret pass did not end with exactly one control call.
+    #[error("INTERPRET_PROTOCOL: {0}")]
+    InterpretProtocol(String),
+    /// The turn exhausted its token allowance.
+    #[error("BUDGET: {0}")]
+    Budget(String),
+    /// The Process pass produced no final text.
+    #[error("PROCESS_INCOMPLETE: {0}")]
+    ProcessIncomplete(String),
+    /// The Verify reviewer did not end with exactly one approval.
+    #[error("VERIFY_PROTOCOL: {0}")]
+    VerifyProtocol(String),
+    /// A staged write could not commit after one rebase.
+    #[error("VERIFY_COMMIT_FAILED: {intent}")]
+    VerifyCommitFailed { intent: String },
     /// Verify rejected every attempt.
     #[error("VERIFY_EXHAUSTED: the reply could not be verified")]
     VerifyExhausted {
@@ -45,6 +60,11 @@ impl CmeError {
             CmeError::Tool(_) => "TOOL",
             CmeError::Verification(_) => "VERIFICATION",
             CmeError::Protocol(_) => "PROTOCOL",
+            CmeError::InterpretProtocol(_) => "INTERPRET_PROTOCOL",
+            CmeError::Budget(_) => "BUDGET",
+            CmeError::ProcessIncomplete(_) => "PROCESS_INCOMPLETE",
+            CmeError::VerifyProtocol(_) => "VERIFY_PROTOCOL",
+            CmeError::VerifyCommitFailed { .. } => "VERIFY_COMMIT_FAILED",
             CmeError::VerifyExhausted { .. } => "VERIFY_EXHAUSTED",
             CmeError::Store(_) => "EVENT_STORE",
             CmeError::Json(_) => "JSON",

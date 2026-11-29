@@ -1,7 +1,7 @@
 import type { Event, EventType } from "@/lib/wire/agentstream.ts";
 
 /** The persisted event names, duplicated from the generated union for runtime use. */
-export const EVENT_TYPES = [
+const KNOWN_EVENT_TYPES = [
   "session.started",
   "session.ended",
   "turn.started",
@@ -27,6 +27,20 @@ export const EVENT_TYPES = [
   "agent.message",
   "user.message",
 ] as const satisfies readonly EventType[];
+
+/**
+ * Prompt rows. `prompt.rendered` is the current name; `llm.prompt` is the
+ * prompt event the log also renders, and the stream is subscribed to both.
+ */
+export const PROMPT_EVENT_TYPES = ["prompt.rendered", "llm.prompt"] as const;
+
+/** Wire names the stream may carry, including ones newer than the union. */
+export const EVENT_TYPES: readonly string[] = [...new Set<string>([...KNOWN_EVENT_TYPES, ...PROMPT_EVENT_TYPES])];
+
+/** Whether a record carries prompt text or a prompt reference. */
+export function isPromptEvent(event: Event): boolean {
+  return (PROMPT_EVENT_TYPES as readonly string[]).includes(event.type);
+}
 
 export type JsonObject = Record<string, unknown>;
 
@@ -85,6 +99,9 @@ export function isErrorEvent(event: Event): boolean {
 /** A compact one-line summary for the dock row. */
 export function recordSummary(event: Event): string {
   const data = dataOf(event);
+  if (isPromptEvent(event) && (event.type as string) !== "prompt.rendered") {
+    return `${str(data.strategy) ?? str(data.pass) ?? "prompt"}${str(data.instanceId) ? ` · ${str(data.instanceId)}` : ""}${str(data.hash) ? ` · ${str(data.hash)?.slice(0, 12)}` : ""}`;
+  }
   switch (event.type) {
     case "session.started":
       return str(data.title) ?? `session ${event.sessionId.slice(0, 8)}`;

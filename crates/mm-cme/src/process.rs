@@ -1,4 +1,9 @@
 //! The Process pass.
+//!
+//! Phase 3: one reusable model/tool loop. The final assistant text is the
+//! reply — no Verify rewrite, no summarizer, no synthesized fallback. Budget
+//! exhaustion is a hard `BUDGET` failure and a missing reply is
+//! `PROCESS_INCOMPLETE`.
 
 use std::time::Instant;
 
@@ -10,6 +15,13 @@ use crate::budget::TurnEnvelope;
 use crate::error::{CmeError, Result};
 use crate::pipeline::{ProcessOutcome, RetryContext, TurnPipeline, TurnRequest, MAX_PASS_ROUNDS};
 use crate::tools;
+
+/// Retry context is a user-role message so the model can tell it apart.
+pub const RETRY_CONTEXT_PREFIX: &str = "RETRY_CONTEXT";
+/// `ProcessContext` bounds (P3.2): at most 8 constraints, 300 chars each.
+pub const MAX_CONSTRAINTS: usize = 8;
+/// Maximum characters per constraint.
+pub const MAX_CONSTRAINT_CHARS: usize = 300;
 
 impl TurnPipeline {
     /// Run Process until the model returns a final reply.
@@ -44,6 +56,14 @@ impl TurnPipeline {
         let mut budget = self.pass_budget(self.config.process.budget_class);
         self.record_budget(request, pass, &budget);
         let mut history: Vec<Message> = Vec::new();
+        // Retry context travels as a user-role message, never as system text,
+        // and only on attempt >= 2. It carries labels, reasoning, and the
+        // model-authored error — never internal judge prompts or secrets.
+        if attempt >= 2 {
+            if let Some(retry) = retry {
+                history.push(Message::user(render_retry_message(retry)));
+            }
+        }
         let mut patch = StatePatch::default();
         let mut calls: Vec<Value> = Vec::new();
         let mut tokens_in = 0u32;
@@ -51,7 +71,9 @@ impl TurnPipeline {
 
         for round in 1..=MAX_PASS_ROUNDS {
             if !budget.reserve_round() || envelope.exhausted() {
-                return Err(CmeError::Protocol("Process ran out of budget".into()));
+                return Err(CmeError::Budget(
+                    "Process exhausted its budget before producing a reply".into(),
+                ));
             }
             let mut variables = base.clone();
             variables.set("tools_summary", tools::tools_summary(scope));
@@ -62,20 +84,10 @@ impl TurnPipeline {
                     .map(|brief| brief.task.clone())
                     .unwrap_or_else(|| request.user_input.clone()),
             );
-            variables.set(
-                "process_constraints",
-                brief
-                    .as_ref()
-                    .map(|brief| brief.constraints.join("\n"))
-                    .unwrap_or_default(),
-            );
+            variables.set("process_constraints", bounded_constraints(brief).join("\n"));
             variables.set(
                 "process_suggested_tools",
-                brief
-                    .as_ref()
-                    .and_then(|brief| brief.suggested_tools.clone())
-                    .map(|tools| tools.join(", "))
-                    .unwrap_or_else(|| tools::tools_summary(scope)),
+                advised_tools(brief, scope).unwrap_or_else(|| tools::tools_summary(scope)),
             );
             variables.set("retry_context", render_retry(retry));
             variables.set(
@@ -125,7 +137,7 @@ impl TurnPipeline {
             if response.tool_calls.is_empty() {
                 let reply = response.text.trim().to_owned();
                 if reply.is_empty() {
-                    return Err(CmeError::Protocol(
+                    return Err(CmeError::ProcessIncomplete(
                         "Process returned neither a reply nor a tool call".into(),
                     ));
                 }
@@ -157,7 +169,7 @@ impl TurnPipeline {
                 let (ok, output) = if !scope.allows(&call.name) {
                     (
                         false,
-                        json!({ "ok": false, "error": format!("tool `{}` is not visible here", call.name) })
+                        json!({ "ok": false, "code": "TOOL_NOT_AVAILABLE", "tool": call.name, "pass": pass })
                             .to_string(),
                     )
                 } else {
@@ -207,7 +219,7 @@ impl TurnPipeline {
             }
         }
 
-        Err(CmeError::Protocol(
+        Err(CmeError::ProcessIncomplete(
             "Process did not produce a final reply".into(),
         ))
     }
@@ -218,6 +230,42 @@ pub(crate) fn add_usage(usage: &mut mm_llm::Usage, next: &mm_llm::Usage) {
     usage.tokens_out = usage.tokens_out.saturating_add(next.tokens_out);
     usage.cost_micros = usage.cost_micros.saturating_add(next.cost_micros);
     usage.latency_ms = usage.latency_ms.saturating_add(next.latency_ms);
+}
+
+/// Constraints bounded to 8 items of 300 chars (P3.2).
+fn bounded_constraints(brief: &Option<crate::verification::ProcessContext>) -> Vec<String> {
+    brief
+        .as_ref()
+        .map(|brief| {
+            brief
+                .constraints
+                .iter()
+                .take(MAX_CONSTRAINTS)
+                .map(|constraint| constraint.chars().take(MAX_CONSTRAINT_CHARS).collect())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Suggested tools are advisory only and intersected with the Process scope.
+fn advised_tools(
+    brief: &Option<crate::verification::ProcessContext>,
+    scope: crate::pass_scope::PassScope,
+) -> Option<String> {
+    brief.as_ref().and_then(|brief| {
+        brief.suggested_tools.as_ref().and_then(|tools| {
+            let kept = tools
+                .iter()
+                .filter(|tool| scope.allows(tool))
+                .cloned()
+                .collect::<Vec<_>>();
+            if kept.is_empty() {
+                None
+            } else {
+                Some(kept.join(", "))
+            }
+        })
+    })
 }
 
 fn render_retry(retry: Option<&RetryContext>) -> String {
@@ -231,6 +279,19 @@ fn render_retry(retry: Option<&RetryContext>) -> String {
     };
     format!(
         "Attempt {} of {} was rejected: {}. Failed checks: {}",
+        retry.attempt, retry.max_attempts, retry.reason, failures
+    )
+}
+
+/// The retry message injected as a user-role message on attempt >= 2.
+fn render_retry_message(retry: &RetryContext) -> String {
+    let failures = if retry.failures.is_empty() {
+        "none".to_owned()
+    } else {
+        retry.failures.join("; ")
+    };
+    format!(
+        "{RETRY_CONTEXT_PREFIX} attempt {} of {} was rejected: {}. Failed checks: {}",
         retry.attempt, retry.max_attempts, retry.reason, failures
     )
 }

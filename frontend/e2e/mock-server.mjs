@@ -107,6 +107,12 @@ function turnEvents() {
     }),
     event(next(), "verification.registered", { checks: [{ label: "topic", expectation: "incident" }] }),
     event(next(), "pass.started", { pass: "process", attempt: 1, model: "mock-small" }),
+    // A prompt loaded by reference: the text lives in the llm.request below.
+    event(next(), "llm.prompt", {
+      pass: "process",
+      strategy: "cm.process.v1",
+      promptRef: "cm.process.v1@process-hash",
+    }),
     event(next(), "prompt.rendered", {
       pass: "process",
       strategy: "cm.process.v1",

@@ -1,0 +1,39 @@
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:mm="urn:mm:">
+
+  <owl:Class rdf:about="urn:mm:Self"/>
+  <owl:Class rdf:about="urn:mm:User"/>
+  <owl:Class rdf:about="urn:mm:Session"/>
+  <owl:Class rdf:about="urn:mm:Conversation"/>
+  <owl:Class rdf:about="urn:mm:Unknown"/>
+
+  <owl:AnnotationProperty rdf:about="urn:mm:name"/>
+  <owl:AnnotationProperty rdf:about="urn:mm:env"/>
+  <owl:AnnotationProperty rdf:about="urn:mm:state"/>
+  <owl:AnnotationProperty rdf:about="urn:mm:id"/>
+  <owl:AnnotationProperty rdf:about="urn:mm:topic"/>
+
+  <mm:Unknown rdf:about="urn:mm:unknown"/>
+
+  <mm:Self rdf:about="urn:mm:self">
+    <mm:name>Metamind</mm:name>
+    <mm:env>linux x86_64; host studio; cwd /srv/metamind</mm:env>
+    <mm:state rdf:resource="urn:mm:unknown"/>
+  </mm:Self>
+
+  <mm:User rdf:about="urn:mm:user">
+    <mm:name rdf:resource="urn:mm:unknown"/>
+  </mm:User>
+
+  <mm:Session rdf:about="urn:mm:session">
+    <mm:id>01JC9W4T7Q9K5S2V8M3N6P1R0X</mm:id>
+    <mm:name rdf:resource="urn:mm:unknown"/>
+  </mm:Session>
+
+  <mm:Conversation rdf:about="urn:mm:conversation">
+    <mm:topic rdf:resource="urn:mm:unknown"/>
+  </mm:Conversation>
+
+</rdf:RDF>

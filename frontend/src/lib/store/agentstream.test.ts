@@ -70,7 +70,7 @@ describe("agentstream store", () => {
     expect(useAgentstreamStore.getState().records).toHaveLength(0);
   });
 
-  it("groups Turn → Pass and filters by kind", () => {
+  it("groups by turn with rows in seq order", () => {
     const records = [
       record(1, "turn.started", {}),
       record(2, "pass.started", { pass: "interpret" }),
@@ -81,7 +81,13 @@ describe("agentstream store", () => {
 
     const groups = groupRecords(records);
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.passes.map((pass) => pass.pass)).toEqual(["", "interpret"]);
+    expect(groups[0]?.rows.map((event) => event.type)).toEqual([
+      "turn.started",
+      "pass.started",
+      "llm.request",
+      "tool.call",
+      "verification.result",
+    ]);
     expect(filterRecords(records, "calls").map((event) => event.type)).toEqual(["llm.request"]);
     expect(filterRecords(records, "tools").map((event) => event.type)).toEqual(["tool.call"]);
     expect(matchesFilter(record(6, "internal.error", {}), "errors")).toBe(true);

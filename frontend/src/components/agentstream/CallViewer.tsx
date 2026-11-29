@@ -14,6 +14,7 @@ import {
   str,
   usageOf,
 } from "@/lib/transcript/model.ts";
+import { referenceOf } from "@/lib/transcript/prompt.ts";
 import type { Event } from "@/lib/wire/agentstream.ts";
 
 const TABS = [
@@ -44,7 +45,9 @@ export function CallViewer({ request, records }: { request: Event; records: Even
         </Button>
       </div>
       <div className="p-2 text-xs">
-        {tab === "prompt" ? <Prompt messages={list(dataOf(request).messages)} /> : null}
+        {tab === "prompt" ? (
+          <Prompt messages={list(dataOf(request).messages)} reference={referenceOf(dataOf(request))} />
+        ) : null}
         {tab === "tools" ? <Tools tools={list(dataOf(request).tools)} records={related.tools} /> : null}
         {tab === "response" ? <Response related={related} /> : null}
         {tab === "internals" ? <Internals request={request} related={related} /> : null}
@@ -80,10 +83,18 @@ function relatedRecords(request: Event, records: Event[]): Related {
   };
 }
 
-function Prompt({ messages }: { messages: unknown[] }) {
+function Prompt({ messages, reference }: { messages: unknown[]; reference: string | null }) {
   if (messages.length === 0) return <p className="text-muted-foreground">No messages in this request.</p>;
   return (
-    <ol data-viewer-prompt className="space-y-2">
+    <ol data-viewer-prompt data-prompt-source={reference ? "reference" : "inline"} className="space-y-2">
+      {reference ? (
+        <li className="text-muted-foreground flex flex-wrap gap-2 font-mono">
+          <span>loaded by reference</span>
+          <span data-prompt-ref={reference} className="text-foreground">
+            {reference}
+          </span>
+        </li>
+      ) : null}
       {messages.map((value, index) => {
         const message = object(value);
         const role = str(message.role) ?? "unknown";
@@ -169,6 +180,14 @@ function Response({ related }: { related: Related }) {
         <span>{clock(related.response.at)}</span>
       </p>
       <pre className="whitespace-pre-wrap break-words font-mono">{str(response.text) ?? "(empty)"}</pre>
+      {str(response.reasoningText) ? (
+        <div>
+          <p className="text-muted-foreground">Thinking</p>
+          <pre data-viewer-thinking className="whitespace-pre-wrap break-words font-mono">
+            {str(response.reasoningText)}
+          </pre>
+        </div>
+      ) : null}
       {calls.length ? (
         <div>
           <p className="text-muted-foreground">Tool calls</p>

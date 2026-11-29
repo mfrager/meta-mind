@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 import type { Event } from "@/lib/wire/agentstream.ts";
-import { callIdOf, dataOf, isErrorEvent, passOf } from "@/lib/transcript/model.ts";
+import { callIdOf, dataOf, isErrorEvent, isPromptEvent, passOf } from "@/lib/transcript/model.ts";
 
 /** The dock's filter set. */
 export type DockFilter = "all" | "turns" | "passes" | "calls" | "tools" | "verification" | "internals" | "errors";
@@ -22,6 +22,7 @@ export type AgentstreamState = {
   sessionId: string | null;
   records: Event[];
   deltas: Record<string, string>;
+  reasoningDeltas: Record<string, string>;
   lastSeq: number;
   connection: Connection;
   error: string | null;
@@ -40,6 +41,7 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
   sessionId: null,
   records: [],
   deltas: {},
+  reasoningDeltas: {},
   lastSeq: 0,
   connection: "idle",
   error: null,
@@ -51,6 +53,7 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
       sessionId,
       records: [],
       deltas: {},
+      reasoningDeltas: {},
       lastSeq: 0,
       connection: sessionId ? "connecting" : "idle",
       error: null,
@@ -63,6 +66,7 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
       let lastSeq = state.lastSeq;
       let pending = state.pending;
       let deltas = state.deltas;
+      let reasoningDeltas = state.reasoningDeltas;
       let changed = false;
 
       for (const event of incoming) {
@@ -70,11 +74,27 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
         if (event.type === "llm.delta") {
           if (state.paused) continue;
           const callId = callIdOf(event);
-          const text = typeof dataOf(event).text === "string" ? (dataOf(event).text as string) : "";
-          if (!callId || !text) continue;
-          const next = `${deltas[callId] ?? ""}${text}`;
-          deltas = { ...deltas, [callId]: next.length > MAX_DELTA_CHARS ? next.slice(-MAX_DELTA_CHARS) : next };
-          changed = true;
+          if (!callId) continue;
+          const data = dataOf(event);
+          const text = typeof data.text === "string" ? (data.text as string) : "";
+          const reasoning = typeof data.reasoning === "string" ? (data.reasoning as string) : "";
+          if (!text && !reasoning) continue;
+          if (reasoning) {
+            const nextReasoning = `${reasoningDeltas[callId] ?? ""}${reasoning}`;
+            reasoningDeltas = {
+              ...reasoningDeltas,
+              [callId]:
+                nextReasoning.length > MAX_DELTA_CHARS
+                  ? nextReasoning.slice(-MAX_DELTA_CHARS)
+                  : nextReasoning,
+            };
+            changed = true;
+          }
+          if (text) {
+            const next = `${deltas[callId] ?? ""}${text}`;
+            deltas = { ...deltas, [callId]: next.length > MAX_DELTA_CHARS ? next.slice(-MAX_DELTA_CHARS) : next };
+            changed = true;
+          }
           continue;
         }
         if (event.seq <= lastSeq) continue;
@@ -87,7 +107,7 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
         }
       }
 
-      return changed ? { records, lastSeq, pending, deltas } : state;
+      return changed ? { records, lastSeq, pending, deltas, reasoningDeltas } : state;
     }),
   setConnection: (connection, error = null) => set({ connection, error }),
   setFilter: (filter) => set({ filter }),
@@ -97,7 +117,7 @@ export const useAgentstreamStore = create<AgentstreamState>((set) => ({
       const records = [...state.records, ...state.pending].slice(-MAX_RECORDS);
       return { paused: false, pending: [], records };
     }),
-  clear: () => set({ records: [], deltas: {}, pending: [] }),
+  clear: () => set({ records: [], deltas: {}, reasoningDeltas: {}, pending: [] }),
 }));
 
 /** Selected records for the dock. */
@@ -129,7 +149,7 @@ export function matchesFilter(event: Event, filter: DockFilter): boolean {
     case "verification":
       return event.type.startsWith("verification.");
     case "internals":
-      return event.type.startsWith("internal.") || event.type === "prompt.rendered" || event.type === "state.updated";
+      return event.type.startsWith("internal.") || isPromptEvent(event) || event.type === "state.updated";
     case "errors":
       return isErrorEvent(event);
     default:
@@ -137,30 +157,23 @@ export function matchesFilter(event: Event, filter: DockFilter): boolean {
   }
 }
 
-export type PassGroup = { pass: string; rows: Event[] };
-export type TurnGroup = { turnId: string; passes: PassGroup[] };
+export type TurnGroup = { turnId: string; rows: Event[] };
 
 /**
- * Group rows Turn → Pass, preserving first-seen order. Records without a pass
- * live under an empty pass key so a turn header can still render them.
+ * Group rows by turn, preserving first-seen turn order. A turn's rows stay in
+ * one list ordered by seq; passes are not broken out into subgroups.
  */
 export function groupRecords(records: Event[]): TurnGroup[] {
-  const turns = new Map<string, Map<string, Event[]>>();
+  const turns = new Map<string, Event[]>();
   for (const event of records) {
     const turnId = event.turnId ?? "session";
-    let passes = turns.get(turnId);
-    if (!passes) {
-      passes = new Map();
-      turns.set(turnId, passes);
-    }
-    const pass = passOf(event) ?? "";
-    const rows = passes.get(pass);
+    const rows = turns.get(turnId);
     if (rows) rows.push(event);
-    else passes.set(pass, [event]);
+    else turns.set(turnId, [event]);
   }
-  return [...turns.entries()].map(([turnId, passes]) => ({
+  return [...turns.entries()].map(([turnId, rows]) => ({
     turnId,
-    passes: [...passes.entries()].map(([pass, rows]) => ({ pass, rows })),
+    rows: [...rows].sort((a, b) => a.seq - b.seq),
   }));
 }
 

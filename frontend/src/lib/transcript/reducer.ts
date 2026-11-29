@@ -10,6 +10,8 @@ export type PassView = {
   status: PassStatus;
   text: string;
   streaming: boolean;
+  reasoning: string;
+  reasoningStreaming: boolean;
   durationMs?: number;
   tokensIn?: number;
   tokensOut?: number;
@@ -30,7 +32,11 @@ export type TranscriptItem =
  * appears only when the pipeline writes `agent.message` (or a completed turn
  * carries a reply), never before the call succeeds.
  */
-export function deriveTranscript(records: Event[], deltas: Record<string, string> = {}): TranscriptItem[] {
+export function deriveTranscript(
+  records: Event[],
+  deltas: Record<string, string> = {},
+  reasoningDeltas: Record<string, string> = {},
+): TranscriptItem[] {
   const seen = new Set<number>();
   const items: TranscriptItem[] = [];
   const passesByTurn = new Map<string, PassView[]>();
@@ -45,7 +51,16 @@ export function deriveTranscript(records: Event[], deltas: Record<string, string
     }
     let view = list.find((entry) => entry.pass === pass && entry.attempt === attempt);
     if (!view) {
-      view = { pass, attempt, model: null, status: "running", text: "", streaming: false };
+      view = {
+        pass,
+        attempt,
+        model: null,
+        status: "running",
+        text: "",
+        streaming: false,
+        reasoning: "",
+        reasoningStreaming: false,
+      };
       list.push(view);
     }
     return view;
@@ -93,14 +108,29 @@ export function deriveTranscript(records: Event[], deltas: Record<string, string
           view.text = streamed;
           view.streaming = true;
         }
+        const streamedReasoning = callId ? reasoningDeltas[callId] : undefined;
+        if (streamedReasoning) {
+          view.reasoning = streamedReasoning;
+          view.reasoningStreaming = true;
+        }
         break;
       }
       case "llm.delta": {
         const callId = callIdOf(event);
         const view = callId ? callPass.get(callId) : undefined;
         if (view) {
-          view.text = deltas[callId ?? ""] ?? `${view.text}${str(data.text) ?? ""}`;
-          view.streaming = true;
+          const reasoning = str(data.reasoning);
+          if (reasoning !== undefined) {
+            view.reasoning = reasoningDeltas[callId ?? ""] ?? `${view.reasoning}${reasoning}`;
+            view.reasoningStreaming = true;
+          }
+          const text = str(data.text);
+          if (text !== undefined) {
+            view.text = deltas[callId ?? ""] ?? `${view.text}${text}`;
+            view.streaming = true;
+          } else if (reasoning !== undefined) {
+            view.reasoningStreaming = true;
+          }
         }
         break;
       }
@@ -110,7 +140,10 @@ export function deriveTranscript(records: Event[], deltas: Record<string, string
         if (view) {
           const text = str(data.text);
           if (text !== undefined && text.length > 0) view.text = text;
+          const reasoning = str(data.reasoningText) ?? str(data.reasoning_text);
+          if (reasoning !== undefined && reasoning.length > 0) view.reasoning = reasoning;
           view.streaming = false;
+          view.reasoningStreaming = false;
           const usage = usageOf(event);
           if (usage) {
             view.tokensIn = usage.tokensIn;

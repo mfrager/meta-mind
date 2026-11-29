@@ -128,6 +128,7 @@ impl LlmGateway {
             u64::from(response.usage.latency_ms),
             response.finish_reason.as_deref(),
             response.reasoning_chars,
+            &response.reasoning_text,
             response.cached,
             response.streamed,
         ));
@@ -246,6 +247,22 @@ impl DeltaSink for PublishingSink<'_> {
             return;
         }
         let event = event::llm_delta(
+            self.session_id.clone(),
+            self.turn_id.clone(),
+            &self.call_id,
+            self.index,
+            delta,
+        );
+        self.index = self.index.saturating_add(1);
+        let _ = self.store.append(event);
+    }
+
+    fn reasoning_delta(&mut self, delta: &str) {
+        self.inner.reasoning_delta(delta);
+        if delta.is_empty() {
+            return;
+        }
+        let event = event::llm_reasoning_delta(
             self.session_id.clone(),
             self.turn_id.clone(),
             &self.call_id,

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { PassView, TranscriptItem } from "@/lib/transcript/reducer.ts";
 
@@ -59,7 +59,7 @@ function Item({ item }: { item: TranscriptItem }) {
         <p className="text-sm whitespace-pre-wrap">{item.text}</p>
         {item.verified ? (
           <span className="mt-1 inline-block rounded-pill border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">
-            verified
+            Verified
           </span>
         ) : null}
       </div>
@@ -74,22 +74,49 @@ function Item({ item }: { item: TranscriptItem }) {
 }
 
 function PassRow({ pass }: { pass: PassView }) {
+  const [expanded, setExpanded] = useState(false);
+  const reasoning = pass.reasoning.trim();
+  // The final reply lives only in the assistant bubble below; the pass row
+  // shows live text while streaming and the reasoning stream otherwise.
+  const showLiveText = pass.streaming && pass.text.trim().length > 0;
   return (
-    <div data-pass={`${pass.pass}:${pass.attempt}`} className="text-sm">
-      <p className="text-muted-foreground flex items-center gap-2 text-xs">
-        <span className="font-mono uppercase">{pass.pass}</span>
-        <span>{pass.status}</span>
-        {pass.model ? <span className="font-mono">{pass.model}</span> : null}
-        {pass.attempt > 1 ? <span>attempt {pass.attempt}</span> : null}
-        {pass.durationMs !== undefined ? <span>{pass.durationMs} ms</span> : null}
-      </p>
-      {pass.text ? (
-        <p className="whitespace-pre-wrap">
-          {pass.text}
-          {pass.streaming ? <span aria-hidden>▌</span> : null}
+    <>
+      <div data-pass={`${pass.pass}:${pass.attempt}`} className="text-sm">
+        <p className="text-muted-foreground flex items-center gap-2 text-xs">
+          <span className="font-mono uppercase">{pass.pass}</span>
+          <span className="capitalize">{pass.status}</span>
+          {pass.model ? <span className="font-mono">{pass.model}</span> : null}
+          {pass.attempt > 1 ? <span>Attempt {pass.attempt}</span> : null}
+          {pass.durationMs !== undefined ? <span>{pass.durationMs} ms</span> : null}
         </p>
+        {showLiveText ? (
+          <p className="whitespace-pre-wrap">
+            {pass.text}
+            <span aria-hidden>▌</span>
+          </p>
+        ) : null}
+        {pass.retryReason ? <p className="text-xs text-amber-700">Retry: {pass.retryReason}</p> : null}
+      </div>
+      {reasoning ? (
+        <div data-reasoning className="bg-muted/60 mt-1 rounded-xs border border-dashed p-1.5">
+          <button
+            type="button"
+            className="text-muted-foreground flex items-center gap-1 font-mono text-xs"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            <span aria-hidden>{expanded ? "▾" : "▸"}</span>
+            <span>Thinking</span>
+            {pass.reasoningStreaming ? <span aria-hidden>▌</span> : null}
+          </button>
+          <p
+            data-reasoning-text
+            className={`text-muted-foreground mt-0.5 text-xs whitespace-pre-wrap break-words ${expanded ? "" : "line-clamp-3 overflow-hidden"}`}
+          >
+            {reasoning}
+          </p>
+        </div>
       ) : null}
-      {pass.retryReason ? <p className="text-xs text-amber-700">retry: {pass.retryReason}</p> : null}
-    </div>
+    </>
   );
 }
