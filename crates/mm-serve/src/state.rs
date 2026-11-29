@@ -1,32 +1,33 @@
 //! Server boot and the shared application state.
 //!
-//! One process owns `data/core/server.lock`, one JSONL store, one pipeline, and
-//! one gateway-wrapped client. No call can bypass the log.
+//! One process owns `data/core/server.lock`, one JSONL store, one run
+//! coordinator, and one gateway-wrapped client. No call can bypass the log.
+//! There is exactly one execution path: the coordinator (Phase 6 removed the
+//! three-pass pipeline, its flag, and its configuration).
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
+use mm_agent::{AgentLoopRegistry, AgentModelStream, ArtifactStore, ContextService, PolicyGate};
+use mm_agent_runtime::resolve::EnvironmentRegistry;
+use mm_agent_runtime::RunCoordinator;
+use mm_agent_yoagent::YoagentLoop;
 use mm_agentstream::{EventStore, LlmGateway};
-use mm_cme::{Persona, ThreePassConfig, TurnPipeline};
 use mm_core::Config;
 use mm_llm::{LlmClient, LlmConfig, MockClient, OpenAiClient, ScriptedResponse};
-use mm_prompt::PromptStore;
+use mm_runtime_bashkit::{BashkitEnvironment, BashkitManager};
 
 use crate::error::AppError;
 use crate::metrics::Metrics;
 
-/// Default prompt tree.
-pub const DEFAULT_PROMPT_DIR: &str = "config/prompts";
-/// Default persona file.
-pub const DEFAULT_PERSONA_PATH: &str = "config/persona.toml";
 /// Default LLM configuration.
 pub const DEFAULT_LLM_CONFIG: &str = "config/llm.toml";
 
 /// The single-writer lock.
 pub struct ServerLock {
-    path: PathBuf,
+    path: std::path::PathBuf,
     _file: File,
 }
 
@@ -76,8 +77,11 @@ pub struct AppState {
     pub cfg: Config,
     /// The only durable event log.
     pub store: Arc<EventStore>,
-    /// The one turn pipeline.
-    pub pipeline: Arc<TurnPipeline>,
+    /// The one run coordinator.
+    pub coordinator: Arc<RunCoordinator>,
+    /// Live run cancellations by turn id.
+    pub runs:
+        tokio::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     /// Minimal counters.
     pub metrics: Metrics,
     _lock: ServerLock,
@@ -113,66 +117,124 @@ impl AppState {
     /// Boot over a scripted mock. Used by the route tests and by local smoke runs.
     pub fn for_test(cfg: Config, script: Vec<ScriptedResponse>) -> Result<Self, AppError> {
         let client: Arc<dyn LlmClient> = Arc::new(MockClient::script(script));
+        // The spec builder reads the model from server config, so the test
+        // model goes there too (production boot already requires it).
+        let mut cfg = cfg;
+        cfg.model = Some("mock-small".to_owned());
         Self::build(cfg, client, "mock-small".to_owned())
     }
 
     fn build(cfg: Config, client: Arc<dyn LlmClient>, model: String) -> Result<Self, AppError> {
+        // Retired configuration never fails silently: a repo that still sets
+        // the old three-pass override, or disables the agentstream the runs
+        // are journaled through, gets a loud error pointing at the migration.
+        guard_retired_config(
+            std::env::var_os("MM_THREE_PASS_CONFIG").is_some(),
+            cfg.agentstream.enabled,
+        )?;
         let lock = ServerLock::acquire(&cfg.data_dir)?;
         let store = Arc::new(EventStore::new(&cfg.data_dir)?);
-        let prompt_dir = std::env::var_os("MM_PROMPT_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_PROMPT_DIR));
-        let prompts = Arc::new(PromptStore::load(resolve(prompt_dir))?);
-        let config_path = std::env::var_os("MM_THREE_PASS_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(mm_cme::config::DEFAULT_CONFIG_PATH));
-        let mut three_pass = ThreePassConfig::load_or_default(resolve(config_path))
-            .map_err(|error| AppError::Internal(error.to_string()))?;
-        three_pass
-            .apply_env()
-            .map_err(|error| AppError::Internal(error.to_string()))?;
-        if let Some(judge_model) = &cfg.judge_model {
-            let mut judge = three_pass.verification.llm_judge();
-            judge.model = Some(judge_model.clone());
-            three_pass
-                .verification
-                .backends
-                .insert("llm_judge".into(), judge);
-        }
-        let persona_path = std::env::var_os("MM_PERSONA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_PERSONA_PATH));
-        let persona = Persona::load_or_default(resolve(persona_path))?;
-        let gateway: Arc<dyn LlmClient> = Arc::new(LlmGateway::new(client, store.clone()));
-        let pipeline = Arc::new(TurnPipeline::new(
-            store.clone(),
-            gateway,
-            prompts,
-            three_pass,
-            model,
-            persona,
-        )?);
+        // The concrete gateway feeds the yoagent loop. One journal, one consumer.
+        let gateway = Arc::new(LlmGateway::new(client, store.clone()));
+        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir));
+        let _ = model;
         Ok(Self {
             cfg,
             store,
-            pipeline,
+            coordinator,
+            runs: tokio::sync::Mutex::new(std::collections::HashMap::new()),
             metrics: Metrics::default(),
             _lock: lock,
         })
     }
 }
 
-/// Resolve a repository-relative path even when the process cwd is a crate.
-fn resolve(path: PathBuf) -> PathBuf {
-    if path.is_absolute() || path.exists() {
-        return path;
+/// Loud errors for retired configuration: never fail silently, never fall
+/// back to a direct provider. Pure for testability; the env read stays at
+/// the call site.
+fn guard_retired_config(
+    three_pass_override: bool,
+    agentstream_enabled: bool,
+) -> Result<(), AppError> {
+    if three_pass_override {
+        return Err(AppError::Internal(
+            "MM_THREE_PASS_CONFIG is set but the three-pass pipeline is retired (Phase 6): \
+             migrate loop/env budgets to [agent] and [runtime_environment] in \
+             config/server.toml (see design/loops/phase5-migration-map.md)"
+                .into(),
+        ));
     }
-    let rooted = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(&path);
-    if rooted.exists() {
-        rooted
-    } else {
-        path
+    if !agentstream_enabled {
+        return Err(AppError::Internal(
+            "[agentstream].enabled = false: agent runs fail explicitly rather than \
+             falling back to a direct provider"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Build the single-serving coordinator: yoagent loop, bashkit + container
+/// environments, serve-owned Meta-Mind services. Backends arrive only as
+/// trait objects — adding one touches this registry and the spec builder,
+/// never the loop or coordinator core.
+fn coordinator_for(gateway: &Arc<LlmGateway>, data_dir: &std::path::Path) -> RunCoordinator {
+    use crate::services::{InMemoryArtifacts, ServeContext, ServePolicy, UnsupportedModel};
+
+    let mut loops = AgentLoopRegistry::new();
+    loops.register(Arc::new(YoagentLoop::new(Arc::clone(gateway))) as Arc<dyn mm_agent::AgentLoop>);
+    let mut envs = EnvironmentRegistry::new();
+    envs.register(
+        "bashkit",
+        Arc::new(BashkitManager::new(
+            Arc::new(BashkitEnvironment::new()),
+            "local",
+            "default",
+        )),
+    );
+    // The container backend is always registered; without a daemon its
+    // first `start` fails loudly, so mere registration changes nothing.
+    let mut container_config = mm_runtime_container::ContainerConfig::from_env();
+    // Default the workspace root under the server data dir; an explicit
+    // MM_CONTAINER_WORKSPACE_ROOT still wins (parsed in `from_env`).
+    if std::env::var_os("MM_CONTAINER_WORKSPACE_ROOT").is_none() {
+        container_config.workspace_root = data_dir.join("container-workspaces");
+    }
+    let workspace_root = container_config.workspace_root.clone();
+    let container_client: Arc<dyn mm_runtime_container::ContainerRuntime> = Arc::new(
+        mm_runtime_container::DockerCliRuntime::new(container_config.clone()),
+    );
+    envs.register(
+        "container",
+        Arc::new(mm_runtime_container::ContainerManager::new(
+            Arc::new(mm_runtime_container::ContainerEnvironment::new(
+                container_client,
+                container_config.image.clone(),
+                workspace_root,
+            )),
+            "local",
+            "default",
+        )),
+    );
+    let model: Arc<dyn AgentModelStream> = Arc::new(UnsupportedModel);
+    let policy: Arc<dyn PolicyGate> = Arc::new(ServePolicy);
+    let context: Arc<dyn ContextService> = Arc::new(ServeContext);
+    let artifacts: Arc<dyn ArtifactStore> = Arc::new(InMemoryArtifacts::default());
+    RunCoordinator::new(loops, envs, model, policy, context, artifacts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_config_fails_loudly() {
+        assert!(guard_retired_config(false, true).is_ok());
+        let error = guard_retired_config(true, true).unwrap_err().to_string();
+        assert!(error.contains("retired"), "{error}");
+        assert!(error.contains("phase5-migration-map"), "{error}");
+        let error = guard_retired_config(false, false).unwrap_err().to_string();
+        assert!(error.contains("agentstream"), "{error}");
+        assert!(error.contains("explicitly"), "{error}");
     }
 }

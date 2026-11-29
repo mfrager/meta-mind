@@ -1,17 +1,25 @@
-//! `POST /api/turns`.
+//! `POST /api/turns` and `DELETE /api/turns/{turn_id}`.
+//!
+//! The `202 Accepted + {session_id, turn_id, seq}` contract: `start` builds a
+//! [`RunSpec`][mm_agent_runtime::RunSpec] from server configuration and runs
+//! it through the coordinator, returning before its first event is written.
+//! Cancellation is supervisor-driven: deleting a live turn fires the run
+//! token, which the loop and environment observe at their next boundary.
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
 use mm_core::{SessionId, TurnId};
+use tokio_util::sync::CancellationToken;
 
 use crate::dto::{StartTurnRequest, TurnAccepted};
 use crate::error::AppError;
+use crate::run_bridge::{build_spec, run_and_record};
 use crate::state::AppState;
 
-/// Start one turn and return before its first event is written.
+/// Start one run and return before its first event is written.
 pub async fn start(
     State(state): State<Arc<AppState>>,
     Json(body): Json<StartTurnRequest>,
@@ -34,22 +42,26 @@ pub async fn start(
     let turn_id = TurnId::generate().to_string();
     let seq = state.store.last_seq(&session_id)?.saturating_add(1);
 
+    let spec = build_spec(
+        &state.cfg,
+        &SessionId::new(session_id.clone()),
+        &TurnId::new(turn_id.clone()),
+        &text,
+    )?;
+    let cancel = CancellationToken::new();
+    state
+        .runs
+        .lock()
+        .await
+        .insert(turn_id.clone(), cancel.clone());
     let state = Arc::clone(&state);
-    let request = mm_cme::TurnRequest {
-        session_id: SessionId::new(session_id.clone()),
-        turn_id: TurnId::new(turn_id.clone()),
-        user_input: text,
-    };
-    state.metrics.turn_started();
-    tokio::spawn(async move {
-        match state.pipeline.run(request).await {
-            Ok(_) => state.metrics.turn_completed(),
-            Err(error) => {
-                state.metrics.turn_failed();
-                tracing::error!(%error, "turn failed");
-            }
-        }
-    });
+    tokio::spawn(run_and_record(
+        state,
+        spec,
+        session_id.clone(),
+        turn_id.clone(),
+        cancel,
+    ));
 
     Ok((
         StatusCode::ACCEPTED,
@@ -59,4 +71,25 @@ pub async fn start(
             seq,
         }),
     ))
+}
+
+/// Cancel a live coordinated run: `DELETE /api/turns/{turn_id}`.
+///
+/// Fires the run token; the loop and environment unwind cooperatively and
+/// the trace records the cancellation. Unknown or already-finished turns
+/// are `404`.
+pub async fn cancel(
+    State(state): State<Arc<AppState>>,
+    Path(turn_id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    let token = state.runs.lock().await.remove(&turn_id);
+    match token {
+        Some(token) => {
+            token.cancel();
+            Ok(StatusCode::ACCEPTED)
+        }
+        None => Err(AppError::NotFound(format!(
+            "no live run for turn {turn_id}"
+        ))),
+    }
 }

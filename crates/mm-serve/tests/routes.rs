@@ -8,40 +8,13 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use mm_core::Config;
-use mm_llm::{ProviderToolCall, ScriptedResponse};
+use mm_llm::ScriptedResponse;
 use mm_serve::{router, AppState};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-fn tool(id: &str, name: &str, arguments: Value) -> ProviderToolCall {
-    ProviderToolCall {
-        id: id.into(),
-        name: name.into(),
-        arguments: arguments.to_string(),
-    }
-}
-
 fn script() -> Vec<ScriptedResponse> {
-    vec![
-        ScriptedResponse::text("").with_tool_calls(vec![tool(
-            "call-verify",
-            "metamind.verify",
-            json!({
-                "checks": [],
-                "process": { "task": "answer the question" }
-            }),
-        )]),
-        ScriptedResponse::text("The deploy finished at 14:02."),
-        ScriptedResponse::text(
-            json!({ "pass": true, "reasoning": "answers the request", "confidence": 0.9 })
-                .to_string(),
-        ),
-        ScriptedResponse::text("").with_tool_calls(vec![tool(
-            "call-approve",
-            "metamind.approve",
-            json!({ "success": true }),
-        )]),
-    ]
+    vec![ScriptedResponse::text("The deploy finished at 14:02.")]
 }
 
 async fn body_json(response: axum::response::Response) -> Value {
@@ -90,13 +63,13 @@ async fn start_and_wait(app: &axum::Router) -> String {
             .as_array()
             .unwrap()
             .iter()
-            .any(|event| event["type"] == "turn.completed")
+            .any(|event| event["type"] == "run.completed")
         {
             return session_id;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("turn did not complete");
+    panic!("run did not complete");
 }
 
 async fn read_sse_until(response: axum::response::Response, needle: &str) -> String {
@@ -156,7 +129,7 @@ async fn a_turn_is_accepted_and_its_jsonl_is_served() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|event| event["type"] == "turn.completed");
+            .any(|event| event["type"] == "run.completed");
         if done {
             break;
         }
@@ -164,17 +137,25 @@ async fn a_turn_is_accepted_and_its_jsonl_is_served() {
     }
 
     let events = page["events"].as_array().unwrap();
-    assert!(
-        events.iter().any(|event| event["type"] == "turn.completed"),
+    let completed = events
+        .iter()
+        .find(|event| event["type"] == "run.completed")
+        .expect("run.completed");
+    assert_eq!(
+        completed["data"]["reply"], "The deploy finished at 14:02.",
         "{page}"
     );
-    assert!(events.iter().any(|event| event["type"] == "agent.message"));
+    let started = events
+        .iter()
+        .find(|event| event["type"] == "run.started")
+        .expect("run.started");
+    assert_eq!(started["data"]["text"], "answer the question");
     let request = events
         .iter()
-        .find(|event| event["type"] == "llm.request" && event["data"]["pass"] == "process")
-        .expect("process request");
+        .find(|event| event["type"] == "llm.request")
+        .expect("gateway journals the model request");
     assert!(request["data"]["messages"].as_array().unwrap().len() > 1);
-    assert_eq!(request["data"]["tools"].as_array().unwrap().len(), 4);
+    assert!(!request["data"]["tools"].as_array().unwrap().is_empty());
     assert!(events
         .windows(2)
         .all(|pair| pair[0]["seq"].as_u64().unwrap() < pair[1]["seq"].as_u64().unwrap()));
@@ -209,7 +190,7 @@ async fn sse_replays_the_same_bytes_as_the_jsonl() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let text = read_sse_until(response, "\"turn.completed\"").await;
+    let text = read_sse_until(response, "\"run.completed\"").await;
 
     let mut seen = 0;
     for block in text.split("\n\n") {
@@ -278,7 +259,7 @@ async fn events_and_stream_return_the_same_records_from_a_cursor() {
         )
         .await
         .unwrap();
-    let text = read_sse_until(response, "\"turn.completed\"").await;
+    let text = read_sse_until(response, "\"run.completed\"").await;
     let mut actual = Vec::new();
     for block in text.split("\n\n") {
         let event = block.lines().find_map(|line| line.strip_prefix("event: "));

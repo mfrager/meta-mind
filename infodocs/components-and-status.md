@@ -13,6 +13,12 @@
 > through Phase 12 (2026-11-23); the sections added for it are marked "Phase 8–12" and the older counts
 > below remain baseline measurements. See ["How this was verified"](#how-this-was-verified) for the
 > commands that reproduce the baseline numbers.
+>
+> **Historical (Phase 6).** The three-pass pipeline (`mm-cme`), the durable
+> process pipeline (`mm-process`), and the §3.11 conversation-manager surface
+> are deleted. Every turn runs through the coordinator; see `README.md` and
+> `design/loops/agent_loops_implementation_plan.md`. This document stays for
+> audit only.
 
 ---
 

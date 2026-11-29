@@ -49,18 +49,6 @@ impl From<mm_core::MmError> for AppError {
     }
 }
 
-impl From<mm_cme::CmeError> for AppError {
-    fn from(error: mm_cme::CmeError) -> Self {
-        AppError::Internal(error.to_string())
-    }
-}
-
-impl From<mm_prompt::PromptError> for AppError {
-    fn from(error: mm_prompt::PromptError) -> Self {
-        AppError::Internal(format!("prompt: {error}"))
-    }
-}
-
 impl From<mm_llm::LlmError> for AppError {
     fn from(error: mm_llm::LlmError) -> Self {
         AppError::Internal(error.to_string())

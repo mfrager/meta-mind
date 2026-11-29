@@ -29,8 +29,8 @@ beforeEach(() => {
 describe("agentstream store", () => {
   it("drops duplicate and late seqs but advances the cursor", () => {
     const store = useAgentstreamStore.getState();
-    store.ingest([record(1, "turn.started", {}), record(2, "pass.started", { pass: "interpret" })]);
-    store.ingest([record(2, "pass.started", { pass: "interpret" }), record(3, "agent.message", { text: "hi" })]);
+    store.ingest([record(1, "run.started", { text: "hi" }), record(2, "llm.request", {})]);
+    store.ingest([record(2, "llm.request", {}), record(3, "run.completed", { reply: "hi" })]);
 
     expect(useAgentstreamStore.getState().records.map((event) => event.seq)).toEqual([1, 2, 3]);
     expect(useAgentstreamStore.getState().lastSeq).toBe(3);
@@ -39,7 +39,7 @@ describe("agentstream store", () => {
   it("buffers records while paused and flushes them on resume", () => {
     const store = useAgentstreamStore.getState();
     store.setPaused(true);
-    store.ingest([record(1, "turn.started", {}), record(2, "agent.message", { text: "hi" })]);
+    store.ingest([record(1, "run.started", { text: "hi" }), record(2, "run.completed", { reply: "hi" })]);
 
     expect(useAgentstreamStore.getState().records).toHaveLength(0);
     expect(useAgentstreamStore.getState().pending).toHaveLength(2);
@@ -52,7 +52,7 @@ describe("agentstream store", () => {
 
   it("clear empties rows without rewinding the cursor", () => {
     const store = useAgentstreamStore.getState();
-    store.ingest([record(1, "turn.started", {}), record(2, "agent.message", { text: "hi" })]);
+    store.ingest([record(1, "run.started", { text: "hi" }), record(2, "run.completed", { reply: "hi" })]);
     store.clear();
 
     expect(useAgentstreamStore.getState().records).toHaveLength(0);
@@ -72,24 +72,29 @@ describe("agentstream store", () => {
 
   it("groups by turn with rows in seq order", () => {
     const records = [
-      record(1, "turn.started", {}),
-      record(2, "pass.started", { pass: "interpret" }),
-      record(3, "llm.request", { pass: "interpret", callId: "c1" }),
-      record(4, "tool.call", { pass: "interpret", name: "conversation.set_topic" }),
-      record(5, "verification.result", { pass: true, label: "topic" }),
+      record(1, "run.started", { text: "hi" }),
+      record(2, "llm.request", { pass: "agent-loop", callId: "c1" }),
+      record(3, "run.tool_call", { toolCallId: "tc1" }),
+      record(4, "run.tool_result", { toolCallId: "tc1", ok: true }),
+      record(5, "run.completed", { termination: "model_stop", reply: "hi" }),
     ];
 
     const groups = groupRecords(records);
     expect(groups).toHaveLength(1);
     expect(groups[0]?.rows.map((event) => event.type)).toEqual([
-      "turn.started",
-      "pass.started",
+      "run.started",
       "llm.request",
-      "tool.call",
-      "verification.result",
+      "run.tool_call",
+      "run.tool_result",
+      "run.completed",
     ]);
     expect(filterRecords(records, "calls").map((event) => event.type)).toEqual(["llm.request"]);
-    expect(filterRecords(records, "tools").map((event) => event.type)).toEqual(["tool.call"]);
+    expect(filterRecords(records, "runs").map((event) => event.type)).toEqual([
+      "run.started",
+      "run.tool_call",
+      "run.tool_result",
+      "run.completed",
+    ]);
     expect(matchesFilter(record(6, "internal.error", {}), "errors")).toBe(true);
     expect(matchesFilter(record(7, "prompt.rendered", {}), "internals")).toBe(true);
   });

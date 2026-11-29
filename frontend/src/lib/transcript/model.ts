@@ -4,13 +4,6 @@ import type { Event, EventType } from "@/lib/wire/agentstream.ts";
 const KNOWN_EVENT_TYPES = [
   "session.started",
   "session.ended",
-  "turn.started",
-  "turn.completed",
-  "turn.failed",
-  "pass.started",
-  "pass.completed",
-  "pass.failed",
-  "pass.retry",
   "prompt.rendered",
   "llm.request",
   "llm.attempt",
@@ -26,6 +19,12 @@ const KNOWN_EVENT_TYPES = [
   "internal.error",
   "agent.message",
   "user.message",
+  "run.started",
+  "run.tool_call",
+  "run.tool_result",
+  "run.completed",
+  "run.failed",
+  "run.cancelled",
 ] as const satisfies readonly EventType[];
 
 /**
@@ -87,7 +86,12 @@ export function usageOf(event: Event): { tokensIn: number; tokensOut: number } |
   return { tokensIn: tokensIn ?? 0, tokensOut: tokensOut ?? 0 };
 }
 
-const ERROR_TYPES: ReadonlySet<EventType> = new Set(["turn.failed", "pass.failed", "llm.error", "internal.error"]);
+const ERROR_TYPES: ReadonlySet<EventType> = new Set([
+  "llm.error",
+  "internal.error",
+  "run.failed",
+  "run.cancelled",
+]);
 
 /** Whether the record reports a failure. */
 export function isErrorEvent(event: Event): boolean {
@@ -107,21 +111,8 @@ export function recordSummary(event: Event): string {
       return str(data.title) ?? `session ${event.sessionId.slice(0, 8)}`;
     case "session.ended":
       return str(data.reason) ?? "ended";
-    case "turn.started":
     case "user.message":
       return str(data.text) ?? str(data.userInput) ?? "";
-    case "turn.completed":
-      return str(data.reply) ?? "";
-    case "turn.failed":
-      return str(data.error) ?? "turn failed";
-    case "pass.started":
-      return `${str(data.pass) ?? "pass"} attempt ${num(data.attempt) ?? 1}${event.model ? ` · ${event.model}` : ""}`;
-    case "pass.completed":
-      return `${str(data.pass) ?? "pass"} · ${str(data.finished) ?? "done"} · ${num(data.durationMs) ?? 0} ms`;
-    case "pass.failed":
-      return `${str(data.pass) ?? "pass"} · ${str(data.error) ?? "failed"}`;
-    case "pass.retry":
-      return `${str(data.pass) ?? "pass"} · retry ${num(data.attempt) ?? 0}→${num(data.nextAttempt) ?? 0}`;
     case "prompt.rendered":
       return `${str(data.strategy) ?? "prompt"} · ${str(data.hash) ?? ""} · ${num(data.messageCount) ?? 0} msgs`;
     case "llm.request":
@@ -150,6 +141,18 @@ export function recordSummary(event: Event): string {
       return `${str(data.component) ?? ""} · ${str(data.action) ?? ""} · ${str(data.message) ?? ""}`;
     case "agent.message":
       return str(data.text) ?? "";
+    case "run.started":
+      return str(data.text) ?? `run · ${str(data.loop) ?? "?"} · ${str(data.backend) ?? "?"}`;
+    case "run.tool_call":
+      return `tool ${str(data.toolCallId) ?? "call"}`;
+    case "run.tool_result":
+      return `tool ${data.ok === false ? "failed" : data.denied === true ? "denied" : "ok"}`;
+    case "run.completed":
+      return `run · ${str(data.termination) ?? "done"} · ${num(data.durationMs) ?? 0} ms`;
+    case "run.failed":
+      return `run · ${str(data.error) ?? str(data.termination) ?? "failed"}`;
+    case "run.cancelled":
+      return `run · ${str(data.termination) ?? "cancelled"}`;
     default:
       return "";
   }

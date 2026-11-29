@@ -118,11 +118,29 @@ pub enum EventType {
     /// The operator's message.
     #[serde(rename = "user.message")]
     UserMessage,
+    /// An agent run started (normalized run vocabulary).
+    #[serde(rename = "run.started")]
+    RunStarted,
+    /// The loop issued a tool call.
+    #[serde(rename = "run.tool_call")]
+    RunToolCall,
+    /// A tool call completed or failed (distinct from denial).
+    #[serde(rename = "run.tool_result")]
+    RunToolResult,
+    /// The run reached a terminal result.
+    #[serde(rename = "run.completed")]
+    RunCompleted,
+    /// The run failed (provider, tool, policy, or internal error).
+    #[serde(rename = "run.failed")]
+    RunFailed,
+    /// The run was cancelled.
+    #[serde(rename = "run.cancelled")]
+    RunCancelled,
 }
 
 impl EventType {
     /// Every event name, in a stable order. The contract test asserts this list.
-    pub const ALL: [EventType; 24] = [
+    pub const ALL: [EventType; 30] = [
         EventType::SessionStarted,
         EventType::SessionEnded,
         EventType::TurnStarted,
@@ -147,6 +165,12 @@ impl EventType {
         EventType::InternalError,
         EventType::AgentMessage,
         EventType::UserMessage,
+        EventType::RunStarted,
+        EventType::RunToolCall,
+        EventType::RunToolResult,
+        EventType::RunCompleted,
+        EventType::RunFailed,
+        EventType::RunCancelled,
     ];
 
     /// The wire name.
@@ -176,6 +200,12 @@ impl EventType {
             EventType::InternalError => "internal.error",
             EventType::AgentMessage => "agent.message",
             EventType::UserMessage => "user.message",
+            EventType::RunStarted => "run.started",
+            EventType::RunToolCall => "run.tool_call",
+            EventType::RunToolResult => "run.tool_result",
+            EventType::RunCompleted => "run.completed",
+            EventType::RunFailed => "run.failed",
+            EventType::RunCancelled => "run.cancelled",
         }
     }
 

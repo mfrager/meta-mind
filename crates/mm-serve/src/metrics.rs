@@ -11,6 +11,9 @@ pub struct Metrics {
     turns_started: AtomicU64,
     turns_completed: AtomicU64,
     turns_failed: AtomicU64,
+    runs_started: AtomicU64,
+    runs_completed: AtomicU64,
+    runs_failed: AtomicU64,
 }
 
 impl Metrics {
@@ -42,5 +45,41 @@ impl Metrics {
     /// Turns failed.
     pub fn failed(&self) -> u64 {
         self.turns_failed.load(Ordering::Relaxed)
+    }
+
+    /// Record a started coordinated run.
+    pub fn run_started(&self) {
+        self.runs_started.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record a coordinated run by terminal reason (completed vs failed).
+    pub fn run_completed(&self, termination: mm_agent::TerminationReason) {
+        use mm_agent::TerminationReason as Reason;
+        let _ = match termination {
+            Reason::Completed | Reason::ModelStop => {
+                self.runs_completed.fetch_add(1, Ordering::Relaxed)
+            }
+            _ => self.runs_failed.fetch_add(1, Ordering::Relaxed),
+        };
+    }
+
+    /// Record a coordinated run that never produced an outcome.
+    pub fn run_failed(&self) {
+        self.runs_failed.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Coordinated runs started.
+    pub fn runs_started_count(&self) -> u64 {
+        self.runs_started.load(Ordering::Relaxed)
+    }
+
+    /// Coordinated runs completed.
+    pub fn runs_completed_count(&self) -> u64 {
+        self.runs_completed.load(Ordering::Relaxed)
+    }
+
+    /// Coordinated runs failed.
+    pub fn runs_failed_count(&self) -> u64 {
+        self.runs_failed.load(Ordering::Relaxed)
     }
 }

@@ -54,6 +54,13 @@ impl LlmGateway {
             .unwrap_or_else(|| "unattributed".into())
     }
 
+    fn turn_of(context: &CallContext) -> Option<String> {
+        // Prefer the real turn id so `llm.*` events group with the matching
+        // `run.*` events. Fall back to the legacy `run_id` stamping so older
+        // callers that only set `with_run` still attribute somewhere.
+        context.turn_id.clone().or_else(|| context.run_id.clone())
+    }
+
     fn request_append(
         &self,
         request: &LlmRequest,
@@ -62,7 +69,7 @@ impl LlmGateway {
         streamed: bool,
     ) -> Result<()> {
         let session_id = Self::session_of(context);
-        let turn_id = context.run_id.clone();
+        let turn_id = Self::turn_of(context);
         let attempt = attempt_of(context);
         let round = context.round.unwrap_or(1);
         let strategy = context.origin.clone();
@@ -103,7 +110,7 @@ impl LlmGateway {
 
     fn response_append(&self, call_id: &str, context: &CallContext, response: &LlmResponse) {
         let session_id = Self::session_of(context);
-        let turn_id = context.run_id.clone();
+        let turn_id = Self::turn_of(context);
         let tool_calls = serde_json::to_value(&response.tool_calls).unwrap_or(Value::Null);
         let _ = self.store.append(event::llm_attempt(
             session_id.clone(),
@@ -136,7 +143,7 @@ impl LlmGateway {
 
     fn error_append(&self, call_id: &str, context: &CallContext, error: &LlmError) {
         let session_id = Self::session_of(context);
-        let turn_id = context.run_id.clone();
+        let turn_id = Self::turn_of(context);
         let _ = self.store.append(event::llm_error(
             session_id,
             turn_id,
@@ -193,7 +200,7 @@ impl LlmClient for LlmGateway {
 
         self.request_append(&request, &call_id_text, &context, true)?;
         let session_id = Self::session_of(&context);
-        let turn_id = context.run_id.clone();
+        let turn_id = Self::turn_of(&context);
         let mut publishing = PublishingSink {
             inner: sink,
             store: &self.store,
@@ -320,11 +327,11 @@ mod tests {
             parameters: json!({"type": "object", "properties": {"topic": {"type": "string"}}}),
         }])
         .with_model("small");
-        let context = CallContext::new("turn.pipeline")
+        let context = CallContext::new("agent.runtime")
             .with_session("s")
             .with_run("t")
-            .with_pass("process", Some(1))
-            .with_origin("cm.process.v1");
+            .with_pass("agent-loop", Some(1))
+            .with_origin("agent.yoagent");
         scope(context, gateway.complete(&request)).await.unwrap();
 
         let events = store.events("s", 1, None).unwrap();
@@ -342,8 +349,8 @@ mod tests {
             request_event.data["tools"][0]["parameters"]["properties"]["topic"]["type"],
             "string"
         );
-        assert_eq!(request_event.data["strategy"], "cm.process.v1");
-        assert_eq!(request_event.data["pass"], "process");
+        assert_eq!(request_event.data["strategy"], "agent.yoagent");
+        assert_eq!(request_event.data["pass"], "agent-loop");
         assert_eq!(request_event.model.as_deref(), Some("small"));
         assert!(events
             .iter()
@@ -357,10 +364,10 @@ mod tests {
         let gateway = LlmGateway::new(client, store.clone());
         let request = LlmRequest::new(Purpose::Converse, vec![Message::user("hi")]);
         let mut sink = mm_llm::CollectSink::default();
-        let context = CallContext::new("turn.pipeline")
+        let context = CallContext::new("agent.runtime")
             .with_session("s")
             .with_run("t")
-            .with_pass("process", Some(1));
+            .with_pass("agent-loop", Some(1));
         scope(context, gateway.complete_stream(&request, &mut sink))
             .await
             .unwrap();
@@ -391,6 +398,25 @@ mod tests {
             .unwrap()
             .iter()
             .any(|event| event.event_type == EventType::LlmError));
+    }
+
+    #[tokio::test]
+    async fn the_turn_id_wins_over_the_run_id_for_grouping() {
+        let (_dir, store) = store();
+        let client = Arc::new(MockClient::script(vec![ScriptedResponse::text("ok")]));
+        let gateway = LlmGateway::new(client, store.clone());
+        let request = LlmRequest::new(Purpose::Converse, vec![Message::user("hi")]);
+        let context = CallContext::new("agent.yoagent")
+            .with_session("s")
+            .with_run("run-1")
+            .with_turn("turn-1");
+        scope(context, gateway.complete(&request)).await.unwrap();
+        let events = store.events("s", 1, None).unwrap();
+        let request_event = events
+            .iter()
+            .find(|event| event.event_type == EventType::LlmRequest)
+            .unwrap();
+        assert_eq!(request_event.turn_id.as_deref(), Some("turn-1"));
     }
 
     #[test]

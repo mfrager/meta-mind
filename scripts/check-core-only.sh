@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Fail when the workspace grows beyond the seven kept crates, a kept source
+# Fail when the workspace grows beyond the kept crates, a kept source
 # imports a retired crate, or the kept frontend references a retired surface.
-# Phase 5 adds mm-process (durable multi-step work); it is a kept crate, not
-# an archived one.
+# Phase 6 deleted mm-cme and mm-process (single coordinator path); the agent
+# loops track added mm-agent, mm-agent-runtime, mm-agent-yoagent,
+# mm-runtime-bashkit, and mm-runtime-environment. Phase 7 adds
+# mm-runtime-container (second environment backend).
 set -euo pipefail
 
 actual=$(cargo metadata --no-deps --format-version 1 \
   | python3 -c 'import json,sys; print("\n".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"])))')
+# LC_ALL=C keeps the ordering identical to the Python `sorted()` below.
 expected=$(printf '%s\n' \
-  mm-agentstream mm-cme mm-core mm-llm mm-process mm-prompt mm-serve | sort)
+  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-core mm-llm mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve | LC_ALL=C sort)
 
 if [ "$actual" != "$expected" ]; then
   echo "unexpected workspace members:"
@@ -16,7 +19,9 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 
-archived='mm_agent\b|mm_being|mm_cli|mm_codex|mm_data|mm_decision|mm_epistemic|mm_eventlog|mm_firewall|mm_library|mm_log|mm_memory|mm_metaanalysis|mm_metacog|mm_mistakes|mm_pi|mm_runtime|mm_search|mm_selfeng|mm_sm|mm_store_graph|mm_store_sqlite|mm_tools|mm_llm_agentstream'
+# Note: `mm-agent` is a kept crate again (agent-loop contracts); the archived
+# external-delegation crate of the same name is gone.
+archived='mm_being|mm_cli|mm_codex|mm_data|mm_decision|mm_epistemic|mm_eventlog|mm_firewall|mm_library|mm_log|mm_memory|mm_metaanalysis|mm_metacog|mm_mistakes|mm_pi|mm_runtime\b|mm_search|mm_selfeng|mm_sm|mm_store_graph|mm_store_sqlite|mm_tools|mm_llm_agentstream'
 if rg -n "($archived)" crates --glob '*.rs' --glob '!target'; then
   echo "a kept crate references an archived crate" >&2
   exit 1
@@ -59,4 +64,4 @@ if bad:
 print("v3 fixtures: envelope ok")
 PY
 
-echo "core-only guard: ok (7 crates, no archived imports, no retired frontend surfaces)"
+echo "core-only guard: ok (11 crates, no archived imports, no retired frontend surfaces)"

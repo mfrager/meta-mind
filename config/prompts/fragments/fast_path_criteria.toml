@@ -1,8 +1,0 @@
-schema = "mm.prompt.fragment.v1"
-id = "fast_path_criteria"
-version = 1
-text = """
-Use the fast path only for greetings, thanks, goodbyes, acknowledgements, or casual chat that needs
-no tool use, lookup, analysis, or verification. If any fact could be wrong or any work is requested,
-use metamind.verify instead.
-"""

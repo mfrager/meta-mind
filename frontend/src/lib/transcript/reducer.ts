@@ -28,9 +28,9 @@ export type TranscriptItem =
  * Project persisted records plus live deltas into the transcript.
  *
  * A duplicate `seq` is ignored, so replaying a page or reconnecting cannot
- * duplicate an item. Passes stay in the order they started; the assistant item
- * appears only when the pipeline writes `agent.message` (or a completed turn
- * carries a reply), never before the call succeeds.
+ * duplicate an item. The user bubble comes from `run.started`; call progress
+ * from `llm.*`; the assistant item from `run.completed{reply}`, never before
+ * the run succeeds.
  */
 export function deriveTranscript(
   records: Event[],
@@ -75,8 +75,8 @@ export function deriveTranscript(
     const turnId = event.turnId ?? "session";
 
     switch (event.type) {
-      case "turn.started": {
-        const text = str(data.userInput) ?? str(data.text) ?? "";
+      case "run.started": {
+        const text = str(data.text) ?? "";
         if (!items.some((item) => item.kind === "user" && item.id === turnId)) {
           items.push({ kind: "user", id: turnId, text });
         }
@@ -87,13 +87,6 @@ export function deriveTranscript(
         if (!items.some((item) => item.kind === "user" && item.id === turnId)) {
           items.push({ kind: "user", id: turnId, text });
         }
-        break;
-      }
-      case "pass.started": {
-        const pass = str(data.pass) ?? "pass";
-        const view = upsertPass(turnId, pass, num(data.attempt) ?? 1);
-        view.model = event.model ?? str(data.model) ?? view.model;
-        view.status = "running";
         break;
       }
       case "llm.request": {
@@ -162,34 +155,6 @@ export function deriveTranscript(
         }
         break;
       }
-      case "pass.completed": {
-        const view = upsertPass(turnId, str(data.pass) ?? "pass", num(data.attempt) ?? 1);
-        view.status = "completed";
-        view.streaming = false;
-        view.durationMs = num(data.durationMs);
-        const text = str(data.text);
-        if (text) view.text = text;
-        const usage = usageOf(event);
-        if (usage) {
-          view.tokensIn = usage.tokensIn;
-          view.tokensOut = usage.tokensOut;
-        }
-        break;
-      }
-      case "pass.failed": {
-        const view = upsertPass(turnId, str(data.pass) ?? "pass", num(data.attempt) ?? 1);
-        view.status = "failed";
-        view.streaming = false;
-        view.durationMs = num(data.durationMs);
-        break;
-      }
-      case "pass.retry": {
-        const view = upsertPass(turnId, str(data.pass) ?? "pass", num(data.attempt) ?? 1);
-        view.status = "retried";
-        view.streaming = false;
-        view.retryReason = str(data.reason);
-        break;
-      }
       case "agent.message": {
         const text = str(data.text) ?? "";
         if (!items.some((item) => item.kind === "assistant" && item.id === turnId)) {
@@ -197,27 +162,28 @@ export function deriveTranscript(
         }
         break;
       }
-      case "turn.completed": {
+      case "run.completed": {
         const existing = items.find((item) => item.kind === "assistant" && item.id === turnId);
         if (existing && existing.kind === "assistant") {
-          existing.verified = data.verified === true;
+          if (!existing.text) existing.text = str(data.reply) ?? "";
         } else {
           items.push({
             kind: "assistant",
             id: turnId,
             text: str(data.reply) ?? "",
-            verified: data.verified === true,
+            verified: false,
           });
         }
         break;
       }
-      case "turn.failed": {
+      case "run.failed":
+      case "run.cancelled": {
         if (!items.some((item) => item.kind === "error" && item.id === turnId)) {
           items.push({
             kind: "error",
             id: turnId,
-            message: str(data.error) ?? "The turn failed.",
-            detail: str(data.kind),
+            message: str(data.error) ?? `The run ${str(data.termination) ?? "failed"}.`,
+            detail: str(data.termination),
           });
         }
         break;

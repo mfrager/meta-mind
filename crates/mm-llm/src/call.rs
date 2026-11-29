@@ -22,7 +22,13 @@ pub struct CallContext {
     pub session_id: Option<String>,
     /// The chat run id, when the call belongs to one.
     pub run_id: Option<String>,
-    /// The three-pass phase (`interpret`, `process`, `verify`, `think`).
+    /// The turn that started the run, when the call belongs to one.
+    /// The gateway journals this as the event `turn_id` so `llm.*` events
+    /// group with the matching `run.*` events; `run_id` stays as the run
+    /// attribution for audit.
+    pub turn_id: Option<String>,
+    /// The agent-loop phase (`agent-loop` plus the iteration as round).
+    /// Historical turns keep their `interpret`/`process`/`verify` labels.
     pub pass: Option<String>,
     /// The model round inside the phase.
     pub round: Option<u32>,
@@ -50,6 +56,7 @@ impl CallContext {
             source: source.into(),
             session_id: None,
             run_id: None,
+            turn_id: None,
             pass: None,
             round: None,
             trigger: None,
@@ -71,6 +78,12 @@ impl CallContext {
     /// Attach the chat run.
     pub fn with_run(mut self, run_id: impl Into<String>) -> Self {
         self.run_id = Some(run_id.into());
+        self
+    }
+
+    /// Attach the turn that started the run.
+    pub fn with_turn(mut self, turn_id: impl Into<String>) -> Self {
+        self.turn_id = Some(turn_id.into());
         self
     }
 
@@ -160,7 +173,7 @@ mod tests {
         let context = CallContext::new("chat")
             .with_session("session-1")
             .with_run("run-1")
-            .with_pass("process", Some(2));
+            .with_pass("agent-loop", Some(2));
 
         let seen = scope(context.clone(), async {
             tokio::task::yield_now().await;

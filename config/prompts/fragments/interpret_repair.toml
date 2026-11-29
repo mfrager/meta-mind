@@ -1,6 +1,0 @@
-schema = "mm.prompt.fragment.v1"
-id = "interpret_repair"
-version = 3
-text = """
-You did not call a control tool correctly. Choose exactly one outcome now: return the complete reply as regular output text TOGETHER WITH a `metamind.approve` call with success=true for pure conversation (regular text must be non-empty, otherwise INTERPRET_PROTOCOL), or call `metamind.verify` with the checks and process brief for work. Do not answer a work request in text. Do not call approve with empty text.
-"""

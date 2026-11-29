@@ -1,4 +1,4 @@
-//! `mm-serve` — local HTTP surface for the three-pass turn pipeline.
+//! `mm-serve` — local HTTP surface for coordinated agent runs.
 #![forbid(unsafe_code)]
 
 use std::net::{IpAddr, SocketAddr};
@@ -16,7 +16,7 @@ use mm_serve::state::AppState;
     name = "mm-serve",
     version,
     about = "Metamind turn server",
-    long_about = "Local HTTP + SSE surface over the three-pass turn pipeline. Binds loopback only."
+    long_about = "Local HTTP + SSE surface over coordinated agent runs. Binds loopback only."
 )]
 struct Cli {
     /// Configuration file (defaults to `config/server.toml`).

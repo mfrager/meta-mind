@@ -78,4 +78,10 @@ pub struct HealthEnvelope {
     pub turns_completed: u64,
     /// Turns failed since boot.
     pub turns_failed: u64,
+    /// Coordinated runs started since boot.
+    pub runs_started: u64,
+    /// Coordinated runs completed since boot.
+    pub runs_completed: u64,
+    /// Coordinated runs failed since boot.
+    pub runs_failed: u64,
 }

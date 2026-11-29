@@ -20,9 +20,14 @@ path = "src/main.rs"
 [dependencies]
 mm-core = { workspace = true }
 mm-agentstream = { workspace = true }
-mm-cme = { workspace = true }
-mm-prompt = { workspace = true }
 mm-llm = { workspace = true }
+mm-agent = { workspace = true }
+tokio-util = { workspace = true }
+mm-agent-yoagent = { workspace = true }
+mm-agent-runtime = { workspace = true }
+mm-runtime-environment = { workspace = true }
+mm-runtime-bashkit = { workspace = true }
+mm-runtime-container = { workspace = true }
 axum = "0.8"
 tokio = { workspace = true }
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -30,10 +35,9 @@ futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-toml = { workspace = true }
+async-trait = { workspace = true }
 clap = { workspace = true, features = ["env"] }
 tracing = { workspace = true }
-ulid = { workspace = true }
 ts-rs = { workspace = true }
 
 [dev-dependencies]

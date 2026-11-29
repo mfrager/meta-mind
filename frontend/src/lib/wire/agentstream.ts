@@ -69,7 +69,7 @@ events: Array<Event>, };
 /**
  * Every event the retained core writes.
  */
-export type EventType = "session.started" | "session.ended" | "turn.started" | "turn.completed" | "turn.failed" | "pass.started" | "pass.completed" | "pass.failed" | "pass.retry" | "prompt.rendered" | "llm.request" | "llm.attempt" | "llm.delta" | "llm.response" | "llm.error" | "tool.call" | "tool.result" | "state.updated" | "verification.registered" | "verification.result" | "internal.action" | "internal.error" | "agent.message" | "user.message";
+export type EventType = "session.started" | "session.ended" | "turn.started" | "turn.completed" | "turn.failed" | "pass.started" | "pass.completed" | "pass.failed" | "pass.retry" | "prompt.rendered" | "llm.request" | "llm.attempt" | "llm.delta" | "llm.response" | "llm.error" | "tool.call" | "tool.result" | "state.updated" | "verification.registered" | "verification.result" | "internal.action" | "internal.error" | "agent.message" | "user.message" | "run.started" | "run.tool_call" | "run.tool_result" | "run.completed" | "run.failed" | "run.cancelled";
 
 /**
  * Health.
@@ -102,7 +102,19 @@ turnsCompleted: number,
 /**
  * Turns failed since boot.
  */
-turnsFailed: number, };
+turnsFailed: number, 
+/**
+ * Coordinated runs started since boot.
+ */
+runsStarted: number, 
+/**
+ * Coordinated runs completed since boot.
+ */
+runsCompleted: number, 
+/**
+ * Coordinated runs failed since boot.
+ */
+runsFailed: number, };
 
 /**
  * One record in the cross-session index.

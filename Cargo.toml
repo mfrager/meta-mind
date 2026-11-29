@@ -6,9 +6,13 @@ members = [
     "crates/mm-prompt",
     "crates/mm-llm",
     "crates/mm-agentstream",
-    "crates/mm-cme",
-    "crates/mm-process",
     "crates/mm-serve",
+    "crates/mm-agent",
+    "crates/mm-runtime-environment",
+    "crates/mm-agent-yoagent",
+    "crates/mm-runtime-bashkit",
+    "crates/mm-runtime-container",
+    "crates/mm-agent-runtime",
 ]
 
 [workspace.package]
@@ -21,6 +25,7 @@ publish = false
 [workspace.dependencies]
 # --- shared async/runtime ---
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "net", "io-util", "io-std"] }
+tokio-util = { version = "0.7" }
 futures = "0.3"
 tracing = "0.1"
 
@@ -45,8 +50,13 @@ mm-core = { path = "crates/mm-core" }
 mm-prompt = { path = "crates/mm-prompt" }
 mm-llm = { path = "crates/mm-llm" }
 mm-agentstream = { path = "crates/mm-agentstream" }
-mm-cme = { path = "crates/mm-cme" }
-mm-process = { path = "crates/mm-process" }
+mm-agent = { path = "crates/mm-agent" }
+mm-runtime-environment = { path = "crates/mm-runtime-environment" }
+mm-agent-yoagent = { path = "crates/mm-agent-yoagent" }
+mm-runtime-bashkit = { path = "crates/mm-runtime-bashkit" }
+mm-runtime-container = { path = "crates/mm-runtime-container" }
+mm-agent-runtime = { path = "crates/mm-agent-runtime" }
+yoagent = { version = "0.27.9", default-features = false }
 
 # --- dev ---
 proptest = "1"

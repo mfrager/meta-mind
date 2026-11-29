@@ -18,34 +18,31 @@ function record(seq: number, type: EventType, data: Record<string, unknown>, tur
 }
 
 describe("deriveTranscript", () => {
-  it("derives the user bubble, pass progress, and assistant bubble from records", () => {
+  it("derives the user bubble, call progress, and assistant bubble from records", () => {
     const items = deriveTranscript([
-      record(1, "turn.started", { text: "hello", userInput: "hello" }),
-      record(2, "pass.started", { pass: "interpret", attempt: 1 }),
-      record(3, "llm.request", { pass: "interpret", attempt: 1, callId: "c1" }),
-      record(4, "llm.response", { callId: "c1", text: "fast path", model: "small" }),
-      record(5, "pass.completed", { pass: "interpret", attempt: 1, finished: "fast", durationMs: 12 }),
-      record(6, "agent.message", { text: "Hi there", verified: true }),
+      record(1, "run.started", { text: "hello", loop: "yoagent", backend: "bashkit" }),
+      record(2, "llm.request", { pass: "agent-loop", attempt: 1, callId: "c1" }),
+      record(3, "llm.response", { callId: "c1", text: "fast path", model: "small" }),
+      record(4, "run.completed", { termination: "model_stop", reply: "Hi there", durationMs: 12 }),
     ]);
 
     expect(items[0]).toEqual({ kind: "user", id: "t1", text: "hello" });
     expect(items[1]).toMatchObject({ kind: "passes", id: "t1" });
     if (items[1]?.kind === "passes") {
       expect(items[1].passes[0]).toMatchObject({
-        pass: "interpret",
+        pass: "agent-loop",
         text: "fast path",
-        status: "completed",
+        status: "running",
         model: "small",
-        durationMs: 12,
       });
     }
-    expect(items[2]).toEqual({ kind: "assistant", id: "t1", text: "Hi there", verified: true });
+    expect(items[2]).toEqual({ kind: "assistant", id: "t1", text: "Hi there", verified: false });
   });
 
   it("ignores a duplicate seq", () => {
     const events = [
-      record(1, "turn.started", { text: "hello", userInput: "hello" }),
-      record(2, "agent.message", { text: "Hi", verified: false }),
+      record(1, "run.started", { text: "hello" }),
+      record(2, "run.completed", { termination: "model_stop", reply: "Hi" }),
     ];
     const once = deriveTranscript(events);
     const twice = deriveTranscript([...events, ...events]);
@@ -55,8 +52,8 @@ describe("deriveTranscript", () => {
   it("shows the live delta text for an open call", () => {
     const items = deriveTranscript(
       [
-        record(1, "turn.started", { text: "hello", userInput: "hello" }),
-        record(2, "llm.request", { pass: "process", attempt: 1, callId: "c9" }),
+        record(1, "run.started", { text: "hello" }),
+        record(2, "llm.request", { pass: "agent-loop", attempt: 1, callId: "c9" }),
       ],
       { c9: "streaming now" },
     );
@@ -65,16 +62,29 @@ describe("deriveTranscript", () => {
     expect(passes?.kind === "passes" ? passes.passes[0]?.streaming : undefined).toBe(true);
   });
 
-  it("renders a failed turn as an error item instead of a silent success", () => {
+  it("renders a failed run as an error item instead of a silent success", () => {
     const items = deriveTranscript([
-      record(1, "turn.started", { text: "do it", userInput: "do it" }),
-      record(2, "turn.failed", { error: "verification exhausted", kind: "VERIFY_EXHAUSTED" }),
+      record(1, "run.started", { text: "do it" }),
+      record(2, "run.failed", { error: "budget exhausted", termination: "budget_exhausted" }),
     ]);
     expect(items.at(-1)).toEqual({
       kind: "error",
       id: "t1",
-      message: "verification exhausted",
-      detail: "VERIFY_EXHAUSTED",
+      message: "budget exhausted",
+      detail: "budget_exhausted",
+    });
+  });
+
+  it("renders a cancelled run as an error item", () => {
+    const items = deriveTranscript([
+      record(1, "run.started", { text: "do it" }),
+      record(2, "run.cancelled", { termination: "cancelled" }),
+    ]);
+    expect(items.at(-1)).toEqual({
+      kind: "error",
+      id: "t1",
+      message: "The run cancelled.",
+      detail: "cancelled",
     });
   });
 });

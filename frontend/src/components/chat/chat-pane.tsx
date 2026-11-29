@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Composer } from "@/components/chat/composer.tsx";
 import { TranscriptView } from "@/components/chat/transcript-view.tsx";
@@ -24,19 +24,36 @@ export function ChatPane({
   );
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Optimistic user bubbles: each send appears instantly on the right and is
+  // retired once the event stream echoes the same text back as a user item.
+  const [pending, setPending] = useState<{ key: number; text: string }[]>([]);
+  const pendingKey = useRef(0);
 
   const send = async (text: string) => {
+    const key = pendingKey.current++;
+    setPending((current) => [...current, { key, text }]);
     setSending(true);
     setNotice(null);
     try {
       const accepted = await startTurn({ sessionId, text });
       onStarted(accepted.sessionId, text);
     } catch (error) {
+      setPending((current) => current.filter((entry) => entry.key !== key));
       setNotice(error instanceof Error ? error.message : "The turn could not start.");
     } finally {
       setSending(false);
     }
   };
+
+  const visiblePending = useMemo(() => {
+    const remaining = [...pending];
+    for (const item of items) {
+      if (item.kind !== "user") continue;
+      const index = remaining.findIndex((entry) => entry.text === item.text);
+      if (index >= 0) remaining.splice(index, 1);
+    }
+    return remaining;
+  }, [pending, items]);
 
   return (
     <section className="flex h-full min-h-0 flex-col" data-chat-pane>
@@ -50,7 +67,7 @@ export function ChatPane({
         </p>
       ) : null}
       <div className="min-h-0 flex-1 overflow-hidden">
-        <TranscriptView items={items} />
+        <TranscriptView items={items} pending={visiblePending} />
       </div>
       <Composer onSend={(text) => void send(text)} disabled={sending} />
     </section>

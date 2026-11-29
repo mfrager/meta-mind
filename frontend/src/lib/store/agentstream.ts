@@ -4,7 +4,7 @@ import type { Event } from "@/lib/wire/agentstream.ts";
 import { callIdOf, dataOf, isErrorEvent, isPromptEvent, passOf } from "@/lib/transcript/model.ts";
 
 /** The dock's filter set. */
-export type DockFilter = "all" | "turns" | "passes" | "calls" | "tools" | "verification" | "internals" | "errors";
+export type DockFilter = "all" | "turns" | "runs" | "calls" | "tools" | "verification" | "internals" | "errors";
 
 /** The SSE connection state. */
 export type Connection = "idle" | "connecting" | "live" | "reconnecting" | "error";
@@ -134,14 +134,11 @@ export function matchesFilter(event: Event, filter: DockFilter): boolean {
       return (
         event.type === "session.started" ||
         event.type === "session.ended" ||
-        event.type === "turn.started" ||
-        event.type === "turn.completed" ||
-        event.type === "turn.failed" ||
         event.type === "user.message" ||
         event.type === "agent.message"
       );
-    case "passes":
-      return event.type.startsWith("pass.");
+    case "runs":
+      return event.type.startsWith("run.");
     case "calls":
       return event.type.startsWith("llm.");
     case "tools":
@@ -161,7 +158,7 @@ export type TurnGroup = { turnId: string; rows: Event[] };
 
 /**
  * Group rows by turn, preserving first-seen turn order. A turn's rows stay in
- * one list ordered by seq; passes are not broken out into subgroups.
+ * one list ordered by seq; runs are not broken out into subgroups.
  */
 export function groupRecords(records: Event[]): TurnGroup[] {
   const turns = new Map<string, Event[]>();

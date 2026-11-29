@@ -878,12 +878,19 @@ mod tests {
     }
 
     #[test]
-    fn missing_variable_is_an_error() {
+    fn retired_pass_strategies_are_gone() {
+        // Phase 6 deleted the pass-specific strategies; the tree keeps only
+        // generic fragments for the future prompt migration.
         let store = tree();
-        let error = store
-            .render("cm.process.v1", &BTreeMap::new())
-            .expect_err("slots are required");
-        assert!(matches!(error, PromptError::MissingVariable(_)));
+        for retired in ["cm.interpret.v1", "cm.process.v1", "cm.verify.v1"] {
+            let error = store
+                .render(retired, &BTreeMap::new())
+                .expect_err("pass strategies are retired");
+            assert!(
+                matches!(error, PromptError::UnknownStrategy(_)),
+                "{retired}: {error:?}"
+            );
+        }
     }
 
     fn test_variables(store: &PromptStore) -> BTreeMap<String, String> {

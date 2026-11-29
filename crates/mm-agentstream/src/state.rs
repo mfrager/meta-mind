@@ -192,12 +192,12 @@ mod tests {
             frame: Some(FrameCommand::Replace(Frame {
                 id: "f1".into(),
                 kind: "work".into(),
-                step: "verify".into(),
+                step: "run".into(),
             })),
             ..StatePatch::default()
         }
         .apply(&mut state);
-        assert_eq!(state.frames[0].step, "verify");
+        assert_eq!(state.frames[0].step, "run");
         StatePatch {
             frame: Some(FrameCommand::Pop),
             ..StatePatch::default()

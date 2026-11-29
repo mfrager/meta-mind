@@ -5,4 +5,21 @@ data_dir = "data/core"
 bind = "127.0.0.1"
 port = 8899
 model = "nvidia/nemotron-3.5-lightning-30b-a3b"
-judge_model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+
+# Agent-loop and runtime-environment selection (Phase 7: two backends).
+# Bashkit (default below) is the low-friction virtual shell; `container`
+# selects OS isolation for native-build/OS-service workloads and needs a
+# reachable Docker/Podman daemon plus a mounted host workspace.
+#
+#   [agent]
+#   default_loop = "yoagent"
+#
+#   [runtime_environment]
+#   default = "container"
+#   filesystem = "mounted"
+#   network = "deny"
+#
+# Container image/binary overrides live in the environment, not here:
+# MM_CONTAINER_RUNTIME (default `docker`), MM_CONTAINER_IMAGE
+# (default `debian:stable-slim`), MM_CONTAINER_WORKSPACE_ROOT
+# (default `<data_dir>/container-workspaces`).

@@ -892,6 +892,23 @@ dialog.mm-dialog::backdrop {
     box-shadow: var(--elevation-1), inset 0 1px 0 oklch(1 0 0 / 0.8);
   }
 
+  /* Operator chat bubble: a light primary tint with a top sheen, a hairline
+   * border, and a soft drop shadow so it lifts off the transcript. */
+  .user-bubble {
+    color: var(--foreground);
+    background-color: color-mix(in oklab, var(--primary) 12%, var(--surface));
+    background-image: linear-gradient(180deg, oklch(1 0 0 / 0.35), oklch(1 0 0 / 0) 45%);
+    border: 1px solid color-mix(in oklab, var(--primary) 30%, var(--border));
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.55),
+      0 1px 2px oklch(0.25 0.02 255 / 0.1),
+      0 6px 14px -8px oklch(0.25 0.02 255 / 0.25);
+  }
+
+  .dark .user-bubble {
+    background-image: linear-gradient(180deg, oklch(1 0 0 / 0.12), oklch(1 0 0 / 0) 45%);
+  }
+
   .surface-inset {
     background: color-mix(in oklab, var(--surface-sunken) 66%, white);
     border: 1px solid color-mix(in oklab, var(--input) 72%, white);

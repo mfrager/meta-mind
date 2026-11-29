@@ -30,6 +30,12 @@ const EXPECTED: &[&str] = &[
     "internal.error",
     "agent.message",
     "user.message",
+    "run.started",
+    "run.tool_call",
+    "run.tool_result",
+    "run.completed",
+    "run.failed",
+    "run.cancelled",
 ];
 
 #[test]

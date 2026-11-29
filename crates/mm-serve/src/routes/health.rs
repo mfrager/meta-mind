@@ -19,5 +19,8 @@ pub async fn get(State(state): State<Arc<AppState>>) -> Json<HealthEnvelope> {
         turns_started: state.metrics.started(),
         turns_completed: state.metrics.completed(),
         turns_failed: state.metrics.failed(),
+        runs_started: state.metrics.runs_started_count(),
+        runs_completed: state.metrics.runs_completed_count(),
+        runs_failed: state.metrics.runs_failed_count(),
     })
 }

@@ -19,11 +19,11 @@ function record(seq: number, type: EventType, data: Record<string, unknown>): Ev
   };
 }
 
-const E1 = record(1, "turn.started", { text: "hello" });
-const E2 = record(2, "pass.started", { pass: "interpret", attempt: 1 });
-const E3 = record(3, "turn.completed", { reply: "hi", verified: true });
+const E1 = record(1, "run.started", { text: "hello", loop: "yoagent", backend: "bashkit" });
+const E2 = record(2, "llm.request", { pass: "agent-loop", callId: "c1" });
+const E3 = record(3, "run.completed", { termination: "model_stop", reply: "hi" });
 const E4 = record(4, "agent.message", { text: "hi", verified: true });
-const E5 = record(5, "pass.completed", { pass: "verify", attempt: 1 });
+const E5 = record(5, "run.tool_call", { toolCallId: "tc1" });
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -104,11 +104,11 @@ describe("useAgentstream", () => {
 
     act(() => {
       source?.open();
-      source?.emit("turn.completed", E3);
+      source?.emit("run.completed", E3);
     });
     await waitFor(() => expect(useAgentstreamStore.getState().records).toHaveLength(3));
 
-    act(() => source?.emit("turn.completed", E3));
+    act(() => source?.emit("run.completed", E3));
     expect(useAgentstreamStore.getState().records).toHaveLength(3);
     expect(useAgentstreamStore.getState().lastSeq).toBe(3);
     unmount();
@@ -126,10 +126,10 @@ describe("useAgentstream", () => {
 
     act(() => {
       FakeEventSource.instances[1]?.open();
-      FakeEventSource.instances[1]?.emit("turn.completed", E3);
+      FakeEventSource.instances[1]?.emit("run.completed", E3);
     });
     await waitFor(() => expect(useAgentstreamStore.getState().records).toHaveLength(3));
-    act(() => FakeEventSource.instances[1]?.emit("turn.completed", E3));
+    act(() => FakeEventSource.instances[1]?.emit("run.completed", E3));
     expect(useAgentstreamStore.getState().records.map((event) => event.seq)).toEqual([1, 2, 3]);
     unmount();
   });
@@ -139,7 +139,7 @@ describe("useAgentstream", () => {
     const { unmount } = renderHook(() => useAgentstream("s1"));
 
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
-    act(() => FakeEventSource.instances[0]?.emit("pass.completed", E5));
+    act(() => FakeEventSource.instances[0]?.emit("run.tool_call", E5));
 
     await waitFor(() => expect(useAgentstreamStore.getState().records).toHaveLength(4));
     expect(useAgentstreamStore.getState().records.map((event) => event.seq)).toEqual([1, 2, 3, 4]);

@@ -25,7 +25,7 @@ import type { Event } from "@/lib/wire/agentstream.ts";
 const FILTERS: Array<{ id: DockFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "turns", label: "Turns" },
-  { id: "passes", label: "Passes" },
+  { id: "runs", label: "Runs" },
   { id: "calls", label: "Calls" },
   { id: "tools", label: "Tools" },
   { id: "verification", label: "Verification" },

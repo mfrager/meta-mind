@@ -1,20 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type { PassView, TranscriptItem } from "@/lib/transcript/reducer.ts";
 
+// Split out of the entry bundle: the reply upgrades from plain text to
+// formatted markdown as soon as this chunk arrives.
+const ReplyMarkdown = lazy(() => import("@/components/chat/reply-markdown.tsx"));
+
 /**
  * The transcript is a view of the event stream: user bubbles come from
- * `turn.started`, pass progress from `pass.*`/`llm.*`, the assistant bubble from
- * `agent.message`, and failures from `turn.failed`.
+ * `run.started`, call progress from `llm.*`, the assistant bubble from
+ * `run.completed{reply}`, and failures from `run.failed`/`run.cancelled`.
+ *
+ * `pending` holds optimistic user bubbles: text the operator just sent that
+ * the stream has not echoed back yet. They render identically to confirmed
+ * user bubbles, right-aligned; the pane drops each one as soon as the
+ * transcript shows the same text.
  */
-export function TranscriptView({ items }: { items: TranscriptItem[] }) {
+export function TranscriptView({
+  items,
+  pending = [],
+}: {
+  items: TranscriptItem[];
+  pending?: { key: number; text: string }[];
+}) {
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
-  }, [items]);
+  }, [items, pending]);
 
   return (
     <div
@@ -31,6 +46,16 @@ export function TranscriptView({ items }: { items: TranscriptItem[] }) {
         {items.map((item) => (
           <Item key={`${item.kind}:${item.id}`} item={item} />
         ))}
+        {pending.map((entry) => (
+          <div key={`pending:${entry.key}`} className="flex justify-end">
+            <p
+              data-item={`user-pending:${entry.text}`}
+              className="user-bubble max-w-[80%] rounded-bubble rounded-br-xs px-3 py-1.5 text-sm whitespace-pre-wrap break-words"
+            >
+              {entry.text}
+            </p>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -39,9 +64,14 @@ export function TranscriptView({ items }: { items: TranscriptItem[] }) {
 function Item({ item }: { item: TranscriptItem }) {
   if (item.kind === "user") {
     return (
-      <p data-item={`user:${item.text}`} className="text-sm font-medium">
-        {item.text}
-      </p>
+      <div className="flex justify-end">
+        <p
+          data-item={`user:${item.text}`}
+          className="user-bubble max-w-[80%] rounded-bubble rounded-br-xs px-3 py-1.5 text-sm whitespace-pre-wrap break-words"
+        >
+          {item.text}
+        </p>
+      </div>
     );
   }
   if (item.kind === "passes") {
@@ -54,9 +84,17 @@ function Item({ item }: { item: TranscriptItem }) {
     );
   }
   if (item.kind === "assistant") {
+    // Main reply only: Streamdown renders the markdown. The thinking stream
+    // (PassRow below) stays plain text on purpose.
     return (
-      <div data-item={`assistant:${item.text}`}>
-        <p className="text-sm whitespace-pre-wrap">{item.text}</p>
+      <div data-item={`assistant:${item.text}`} className="min-w-0">
+        <div className="markdown-body text-sm">
+          <Suspense
+            fallback={<p className="text-sm whitespace-pre-wrap">{item.text}</p>}
+          >
+            <ReplyMarkdown text={item.text} />
+          </Suspense>
+        </div>
         {item.verified ? (
           <span className="mt-1 inline-block rounded-pill border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs text-emerald-800">
             Verified

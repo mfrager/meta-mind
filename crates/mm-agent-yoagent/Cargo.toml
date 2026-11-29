@@ -1,0 +1,29 @@
+[package]
+name = "mm-agent-yoagent"
+description = "Meta-Mind yoagent adapter: Agentstream-backed StreamProvider and AgentLoop implementation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-agent = { workspace = true }
+mm-agentstream = { workspace = true }
+mm-core = { workspace = true }
+mm-llm = { workspace = true }
+yoagent = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }

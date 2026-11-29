@@ -1,7 +1,10 @@
 # Metamind — streamlined core
 
-Metamind is a three-pass conversation core with one transparent event log. The
-whole runtime is six Rust crates and one React workspace:
+Metamind is a coordinated agent runtime with one transparent event log. Every
+turn runs through the coordinator: the yoagent loop drives the model, the
+bashkit environment executes tools, and serve-owned services provide policy,
+context, and artifacts. The whole runtime is ten Rust crates and one React
+workspace:
 
 | Crate | Responsibility |
 |---|---|
@@ -9,8 +12,31 @@ whole runtime is six Rust crates and one React workspace:
 | `mm-prompt` | Prompt tree rendering and hashes |
 | `mm-llm` | Provider client, request/response types, mock client |
 | `mm-agentstream` | Event envelope, JSONL store, live bus, projections, LLM gateway |
-| `mm-cme` | `TurnPipeline`: Interpret → Process → Verify, tools, budgets |
-| `mm-serve` | `POST /api/turns`, sessions, event snapshot/SSE, health |
+| `mm-agent` | Agent-loop and service contracts |
+| `mm-runtime-environment` | Environment contracts |
+| `mm-agent-yoagent` | The yoagent loop backend |
+| `mm-runtime-bashkit` | The bashkit virtual-shell environment |
+| `mm-runtime-container` | The OCI container environment (OS isolation) |
+| `mm-agent-runtime` | The run coordinator (loops × environments) |
+| `mm-serve` | `POST /api/turns`, cancel, sessions, event snapshot/SSE, health |
+
+## Environments
+
+Two backends implement the same `RuntimeEnvironment` contract; the loop never
+knows which one a run uses. Selection is per server config
+(`[runtime_environment] default = "bashkit" | "container"`):
+
+| Backend | Boundary | Filesystem | Network | Snapshots |
+|---|---|---|---|---|
+| `bashkit` | In-process virtual shell (not a sandbox) | `memory` | deny-by-default | yes |
+| `container` | OS process isolation (Docker/Podman) | `mounted` host workspace | deny-by-default (`--network none`; allowlists refused loudly) | no (fresh-env resume) |
+
+Both expose the identical frozen `bash` tool, so the run record keeps the
+same `v1:bash:1` tool revision on either backend. The container backend needs
+no daemon at boot — the first `start` fails loudly when none answers — and
+its daemon-gated tests (`MM_CONTAINER_LIVE=1`) are the only ones that need
+one. See `crates/mm-runtime-container/src/lib.rs` for the CLI-over-API
+decision and the test-double honesty rules.
 
 Everything else — the legacy kernel, controller, CME v3, data/RDF layer, agent
 runtime, inspector, and their tests — is frozen in `archive/legacy/` and
@@ -23,16 +49,20 @@ git worktree add /tmp/metamind-legacy legacy-freeze-2026-11-25
 
 ## What a turn does
 
-1. **Interpret** decides between a fast conversational reply and an action
-   turn. An action turn registers the checks Verify must satisfy.
-2. **Process** calls the model with the visible tool set, stages conversation
-   state, and stops when the model returns a final reply.
-3. **Verify** runs the registered checks, including the LLM judge. A rejection
-   retries Process with the failure context; five rejections fail the turn with
-   `VERIFY_EXHAUSTED`.
+1. `POST /api/turns` validates the text, creates the session if absent, and
+   returns `202 {sessionId, turnId, seq}` before the run starts.
+2. The coordinator runs the yoagent loop against the bashkit environment:
+   the model answers through the gateway (every call journaled as `llm.*`),
+   tool calls execute in the virtual shell, and the trace persists as
+   `run.started` → `run.tool_call`/`run.tool_result` → terminal
+   (`run.completed` / `run.failed` / `run.cancelled`).
+3. `run.completed` carries the user-visible reply. `DELETE /api/turns/{id}`
+   cancels a live run: the loop and environment unwind cooperatively and the
+   trace records the cancellation.
 
-Only Verify approval commits staged state. Every model call goes through the
-gateway, so no call can bypass the log.
+Every model call goes through the gateway, so no call can bypass the log.
+There is exactly one execution path — the three-pass pipeline, its flags, and
+its configuration were deleted in Phase 6.
 
 ## Agentstream
 
@@ -75,7 +105,7 @@ cargo fmt --all -- --check
 
 Provider credentials come from `OPENAI_BASE_URL` and `OPENAI_API_KEY`; they are
 never in `config/llm.toml`. Without them the server still boots and health
-answers, but a turn reports the provider error in `turn.failed`.
+answers, but a run reports the provider error in `run.failed`.
 
 The HTTP surface is deliberately small:
 
@@ -95,9 +125,9 @@ The transcript and the log are two views of one stream.
 
 The console is one workspace: a session picker, the transcript, the composer,
 and the Agentstream dock. The transcript is derived from events
-(`turn.started` → user, `pass.*`/`llm.*` → progress, `agent.message` →
-assistant, `turn.failed` → error). The dock groups rows Turn → Pass → Call and
-its expanded request shows **Prompt**, **Tools**, **Response**, and
+(`run.started` → user, `llm.*` → call progress, `run.completed{reply}` →
+assistant, `run.failed`/`run.cancelled` → error). The dock groups rows by turn
+and its expanded request shows **Prompt**, **Tools**, **Response**, and
 **Internals** tabs, reading `record.data` directly.
 
 ```bash
@@ -114,8 +144,9 @@ See [`frontend/README.md`](./frontend/README.md) for the frontend contract.
 ## Tests
 
 Only the kept crates and the kept frontend are tested. The matrix covers the
-event envelope and store, gateway full-prompt capture, the three passes and
-retries, staged state commit/discard, tool scope, prompt fidelity, SSE byte
+event envelope and store, gateway full-prompt capture, the coordinator
+(loop × environment matrix, budgets, cancel), the normalized `run.*`
+lifecycle, prompt fidelity, SSE byte
 equality and resync, and the frontend event reducer, store, viewer, and stream
 hook. `cargo test -p mm-serve export_agentstream_bindings` rewrites
 `frontend/src/lib/wire/agentstream.ts`; CI fails if the checked-in file differs.

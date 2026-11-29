@@ -1,5 +1,12 @@
 # Metamind operator guide — Conversation Manager v3 and Inspector
 
+> **Historical (Phase 6).** The three-pass pipeline (`mm-cme`), the durable
+> process pipeline (`mm-process`), their flags (`MM_THREE_PASS_V2`,
+> `MM_PROCESS_V1`, `MM_AGENT_RUNTIME`, `MM_THREE_PASS_CONFIG`), and their
+> config files are deleted. Every turn runs through the coordinator; see
+> `README.md` and `design/loops/agent_loops_implementation_plan.md`.
+> Everything below describes the retired system and stays for audit only.
+
 **Audience.** An operator running the console locally, or an engineer who needs to
 know exactly what the conversation manager can do without reading the phase plan.
 
