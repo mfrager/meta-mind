@@ -14,7 +14,7 @@ actual=$(cargo metadata --no-deps --format-version 1 \
   | python3 -c 'import json,sys; print("\n".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"])))')
 # LC_ALL=C keeps the ordering identical to the Python `sorted()` below.
 expected=$(printf '%s\n' \
-  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-core mm-graph mm-llm mm-plugin-abi mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve mm-sharedlib | LC_ALL=C sort)
+  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-cli mm-context mm-core mm-graph mm-llm mm-plugin-abi mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve mm-sharedlib mm-substrate | LC_ALL=C sort)
 
 if [ "$actual" != "$expected" ]; then
   echo "unexpected workspace members:"
@@ -22,9 +22,9 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 
-# Note: `mm-agent` is a kept crate again (agent-loop contracts); the archived
-# external-delegation crate of the same name is gone.
-archived='mm_being|mm_cli|mm_codex|mm_data|mm_decision|mm_epistemic|mm_eventlog|mm_firewall|mm_library|mm_log|mm_memory|mm_metaanalysis|mm_metacog|mm_mistakes|mm_pi|mm_runtime\b|mm_search|mm_selfeng|mm_sm|mm_store_graph|mm_store_sqlite|mm_tools|mm_llm_agentstream'
+# Note: `mm-agent` is a kept crate again (agent-loop contracts), as is `mm-cli`
+# (Phase 7 operator CLI); the archived crates of the same names are gone.
+archived='mm_being|mm_codex|mm_data|mm_decision|mm_epistemic|mm_eventlog|mm_firewall|mm_library|mm_log|mm_memory|mm_metaanalysis|mm_metacog|mm_mistakes|mm_pi|mm_runtime\b|mm_search|mm_selfeng|mm_sm|mm_store_graph|mm_store_sqlite|mm_tools|mm_llm_agentstream'
 if rg -n "($archived)" crates --glob '*.rs' --glob '!target'; then
   echo "a kept crate references an archived crate" >&2
   exit 1
@@ -79,4 +79,4 @@ for file in $unsafe_files; do
   esac
 done
 
-echo "core-only guard: ok (14 crates, no archived imports, no retired frontend surfaces)"
+echo "core-only guard: ok (17 crates, no archived imports, no retired frontend surfaces)"

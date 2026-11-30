@@ -11,10 +11,10 @@ Capabilities:
 - `identity.inspect` — returns the Being identity fragment (static demo data).
 - `identity.update` — validates `{"name": "..."}` (non-blank) and returns a staged update (writes go through the runtime in later phases).
 
-Build (Phase 3 script arrives next; direct cargo until then):
+Build:
 
 ```bash
-cargo build --manifest-path modules/identity/Cargo.toml --target-dir target/mm-modules/identity
+./scripts/mm-plugin.sh build identity
 ```
 
 New dependencies beyond `mm-plugin-abi` + `serde`/`serde_json` require a review comment here.

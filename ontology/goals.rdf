@@ -1,0 +1,30 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Goals graph skeleton (urn:mm:graph:goals).
+# Capabilities goals.create / goals.complete / goals.prioritize / goals.progress.
+
+<urn:mm:graph:goals> a owl:Ontology ;
+    rdfs:label "Goals graph" ;
+    rdfs:comment "Pursued, prioritized, and completed goals." .
+
+<urn:mm:Goal> a owl:Class ;
+    rdfs:label "Goal" ;
+    rdfs:comment "One pursued goal with a lifecycle state." .
+
+<urn:mm:goalState> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Goal> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "goal state" .
+
+<urn:mm:priority> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Goal> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "priority" .
+
+<urn:mm:dependsOn> a owl:ObjectProperty ;
+    rdfs:domain <urn:mm:Goal> ;
+    rdfs:range <urn:mm:Goal> ;
+    rdfs:label "depends on" .

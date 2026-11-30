@@ -1,0 +1,30 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# User graph skeleton (urn:mm:graph:user).
+# Capabilities user.inspect / user.update / user.preferences.
+
+<urn:mm:graph:user> a owl:Ontology ;
+    rdfs:label "User graph" ;
+    rdfs:comment "The primary user as a person distinct from the Being." .
+
+<urn:mm:Preference> a owl:Class ;
+    rdfs:label "Preference" ;
+    rdfs:comment "One user preference entry." .
+
+<urn:mm:preference> a owl:ObjectProperty ;
+    rdfs:domain <urn:mm:Person> ;
+    rdfs:range <urn:mm:Preference> ;
+    rdfs:label "preference" .
+
+<urn:mm:preferenceKey> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Preference> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "preference key" .
+
+<urn:mm:preferenceValue> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Preference> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "preference value" .

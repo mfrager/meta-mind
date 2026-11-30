@@ -1,0 +1,36 @@
+[package]
+name = "mm-cli"
+description = "Metamind operator CLI: remote administration for graph + plugins (Phase 7)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "mm_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mm"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true, features = ["env"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+toml = { workspace = true }
+tokio = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-manual-roots", "blocking"] }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+mm-serve = { path = "../mm-serve" }
+mm-core = { workspace = true }
+mm-llm = { workspace = true }
+tower = { version = "0.5", features = ["util"] }
+axum = "0.8"

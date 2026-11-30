@@ -1,0 +1,13 @@
+{
+  "id": "cognition",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libcognition.so",
+  "capabilities": [
+    "cognition.evaluate",
+    "cognition.principles"
+  ],
+  "graphs": [
+    "urn:mm:graph:cognition"
+  ]
+}

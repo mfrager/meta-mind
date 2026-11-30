@@ -21,6 +21,7 @@ use mm_runtime_bashkit::{BashkitEnvironment, BashkitManager};
 
 use crate::error::AppError;
 use crate::metrics::Metrics;
+use crate::middleware::{RateLimiter, RATE_LIMIT_PER_MINUTE};
 
 /// Default LLM configuration.
 pub const DEFAULT_LLM_CONFIG: &str = "config/llm.toml";
@@ -86,6 +87,10 @@ pub struct AppState {
         tokio::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     /// Minimal counters.
     pub metrics: Metrics,
+    /// Live plugin lifecycle (shares the registry the loop dispatches through).
+    pub plugins: std::sync::Arc<tokio::sync::RwLock<mm_substrate::PluginManager>>,
+    /// Fixed-window gate for the management routes.
+    pub limiter: RateLimiter,
     _lock: ServerLock,
 }
 
@@ -113,20 +118,35 @@ impl AppState {
                 )
             })?;
         let client: Arc<dyn LlmClient> = Arc::new(OpenAiClient::new(&llm_config)?);
-        Self::build(cfg, client, model)
+        Self::build(cfg, client, model, RATE_LIMIT_PER_MINUTE)
     }
 
     /// Boot over a scripted mock. Used by the route tests and by local smoke runs.
     pub fn for_test(cfg: Config, script: Vec<ScriptedResponse>) -> Result<Self, AppError> {
+        Self::for_test_with_rate_limit(cfg, script, RATE_LIMIT_PER_MINUTE)
+    }
+
+    /// Test boot with an explicit management rate limit (429-path tests
+    /// use a tiny budget without hammering the default 600/minute).
+    pub fn for_test_with_rate_limit(
+        cfg: Config,
+        script: Vec<ScriptedResponse>,
+        rate_limit: u64,
+    ) -> Result<Self, AppError> {
         let client: Arc<dyn LlmClient> = Arc::new(MockClient::script(script));
         // The spec builder reads the model from server config, so the test
         // model goes there too (production boot already requires it).
         let mut cfg = cfg;
         cfg.model = Some("mock-small".to_owned());
-        Self::build(cfg, client, "mock-small".to_owned())
+        Self::build(cfg, client, "mock-small".to_owned(), rate_limit)
     }
 
-    fn build(cfg: Config, client: Arc<dyn LlmClient>, model: String) -> Result<Self, AppError> {
+    fn build(
+        cfg: Config,
+        client: Arc<dyn LlmClient>,
+        model: String,
+        rate_limit: u64,
+    ) -> Result<Self, AppError> {
         // Retired configuration never fails silently: a repo that still sets
         // the old three-pass override, or disables the agentstream the runs
         // are journaled through, gets a loud error pointing at the migration.
@@ -149,7 +169,51 @@ impl AppState {
         );
         // The concrete gateway feeds the yoagent loop. One journal, one consumer.
         let gateway = Arc::new(LlmGateway::new(client, store.clone()));
-        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir));
+        // Phase 5 substrate: best-effort module load (empty registry when
+        // nothing is built yet) + six-tool router on the same graph/store.
+        let registry = std::sync::Arc::new(std::sync::Mutex::new(mm_sharedlib::Registry::new()));
+        // Phase 6: boot also picks up operator installs from
+        // `<data_dir>/plugins/`; build artifacts resolve through
+        // `debug/`/`release/` subdirectories (see PluginManager).
+        let install_dir = cfg.data_dir.join("plugins");
+        let warnings = registry
+            .lock()
+            .map(|mut guard| {
+                mm_substrate::load_all_dirs(
+                    &mut guard,
+                    &cfg.plugins.dir,
+                    &cfg.plugins.build_dir,
+                    Some(&install_dir),
+                )
+            })
+            .unwrap_or_default();
+        for warning in warnings {
+            tracing::warn!("{warning}");
+        }
+        let modules: std::sync::Arc<dyn mm_substrate::ModuleBackend> = std::sync::Arc::new(
+            mm_substrate::RegistryBackend::new(std::sync::Arc::clone(&registry)),
+        );
+        let router = std::sync::Arc::new(mm_substrate::ToolRouter::new(
+            Arc::clone(&graph),
+            Arc::clone(&store),
+            gateway.clone(),
+            modules,
+            &cfg.being.being_name,
+            &cfg.being.user_name,
+            cfg.graph.max_fragment_bytes,
+            cfg.graph.tail_messages,
+        ));
+        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir).with_substrate(router));
+        // The manager shares the registry handle the loop dispatches
+        // through: enable/disable is visible to the next `invoke`.
+        let plugins = Arc::new(tokio::sync::RwLock::new(mm_substrate::PluginManager::new(
+            Arc::clone(&registry),
+            Arc::clone(&store),
+            cfg.plugins.dir.clone(),
+            cfg.plugins.build_dir.clone(),
+            install_dir,
+            cfg.plugins.allow_rebuild_via_api,
+        )));
         let _ = model;
         Ok(Self {
             cfg,
@@ -158,6 +222,8 @@ impl AppState {
             graph,
             runs: tokio::sync::Mutex::new(std::collections::HashMap::new()),
             metrics: Metrics::default(),
+            plugins,
+            limiter: RateLimiter::new(rate_limit),
             _lock: lock,
         })
     }
@@ -193,7 +259,7 @@ fn guard_retired_config(
 /// trait objects — adding one touches this registry and the spec builder,
 /// never the loop or coordinator core.
 fn coordinator_for(gateway: &Arc<LlmGateway>, data_dir: &std::path::Path) -> RunCoordinator {
-    use crate::services::{InMemoryArtifacts, ServeContext, ServePolicy, UnsupportedModel};
+    use crate::services::{InMemoryArtifacts, ServeContext, UnsupportedModel};
 
     let mut loops = AgentLoopRegistry::new();
     loops.register(Arc::new(YoagentLoop::new(Arc::clone(gateway))) as Arc<dyn mm_agent::AgentLoop>);
@@ -231,7 +297,9 @@ fn coordinator_for(gateway: &Arc<LlmGateway>, data_dir: &std::path::Path) -> Run
         )),
     );
     let model: Arc<dyn AgentModelStream> = Arc::new(UnsupportedModel);
-    let policy: Arc<dyn PolicyGate> = Arc::new(ServePolicy);
+    // Phase 5: default-deny on graph writes, agent creation, and system
+    // lifecycle (confirm-gated); reads and derivations stay allowed.
+    let policy: Arc<dyn PolicyGate> = Arc::new(mm_substrate::SubstratePolicy);
     let context: Arc<dyn ContextService> = Arc::new(ServeContext);
     let artifacts: Arc<dyn ArtifactStore> = Arc::new(InMemoryArtifacts::default());
     RunCoordinator::new(loops, envs, model, policy, context, artifacts)

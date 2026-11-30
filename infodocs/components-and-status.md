@@ -771,3 +771,37 @@ Every output quoted in this document (the `conformance` refusals, the promotion 
 stages, `debt scan`'s six findings, `gc`'s refusal, the uppercase ULIDs in `action ledger --json`) came
 from runs made while writing it; the transcripts are reproducible with the commands in the
 [user guide](./user-guide.md).
+
+---
+
+## Addendum: cognitive substrate (Phases 1–8, live, 2026-11-30)
+
+The body above describes the retired twelve-phase tree (21 crates,
+`mm-cli doctor`, SQLite/RDF stores). The live tree in this repo is the
+Being substrate (17 workspace crates); the substrate's own status lives
+in [`graph-and-plugins.md`](./graph-and-plugins.md),
+[`security-audit.md`](./security-audit.md), and
+[`operator-guide.md`](./operator-guide.md) (§13–§14). This addendum maps
+the two so the old component catalogue is not mistaken for the current
+system.
+
+| Live crate | Responsibility | Since |
+|---|---|---|
+| `mm-graph` | cubecast RDF backend, seed, scoped access, RDF/XML | Phase 1 |
+| `mm-plugin-abi` | frozen C ABI (`ABI_VERSION = 1`), sole shared source with modules | Phase 2 |
+| `mm-sharedlib` | native loader/registry (sole `unsafe` owner with `mm-plugin-abi`) | Phase 2 |
+| `mm-context` | operation-scoped RDF/XML assembly, `topic.refresh` derivation | Phase 4 |
+| `mm-substrate` | six-tool dispatch, permissions, sessions, operator `PluginManager` | Phase 5–6 |
+| `mm-serve` | Axum server: turns + `/api/plugins|graph|context|topic|system` | Phase 6 |
+| `mm-cli` (`mm`) | remote operator CLI (profiles, dry-run, table output, shell) | Phase 7 |
+
+Eight native modules in `modules/` (`identity user conversation memory
+goals cognition agent capabilities`, 26 capabilities total), each an
+independent crate built by `scripts/mm-plugin.sh` and managed live via
+`mm plugin …` without restart. Ontology skeletons for all eight graphs
+plus `core` live in `ontology/` with version IRIs in
+`ontology/CHANGELOG.md`. The permission audit, bench baselines, and
+cutover gate are recorded in the docs above; `cargo test --workspace`,
+`cargo clippy --workspace --all-targets -- -D warnings`,
+`cargo fmt --all -- --check`, and `./scripts/check-core-only.sh`
+(17 crates) are green at cutover.

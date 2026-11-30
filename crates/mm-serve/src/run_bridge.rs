@@ -27,11 +27,18 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 /// Build the run spec for one turn from server configuration.
+///
+/// `substrate_header` (identity/user/topic/capability summary plus the
+/// topic-refresh rule) is prepended to the system prompt; `extra_tools` is
+/// the six frozen substrate tools. Both are computed by the caller from live
+/// state (graph topic, registry capabilities) so this builder stays pure.
 pub fn build_spec(
     cfg: &Config,
     session_id: &SessionId,
     turn_id: &TurnId,
     text: &str,
+    extra_tools: Vec<mm_agent::ResolvedTool>,
+    substrate_header: Option<&str>,
 ) -> Result<RunSpec, AppError> {
     let agent = &cfg.agent;
     let env = &cfg.runtime_environment;
@@ -83,11 +90,16 @@ pub fn build_spec(
     );
     spec.turn_id = Some(turn_id.clone());
     spec.agent_profile = "default".into();
-    spec.system_prompt_base = if env.default == "container" {
-        "You are a careful agent operating a containerized shell environment.".into()
+    let base = if env.default == "container" {
+        "You are a careful agent operating a containerized shell environment."
     } else {
-        "You are a careful agent operating a virtual-shell environment.".into()
+        "You are a careful agent operating a virtual-shell environment."
     };
+    spec.system_prompt_base = match substrate_header {
+        Some(header) => format!("{header}\n\n{base}"),
+        None => base.to_owned(),
+    };
+    spec.extra_tools = extra_tools;
     spec.model = ModelHandle::Profile(model);
     spec.limits.max_iterations = agent.max_iterations;
     spec.limits.max_model_requests = agent.max_model_requests;
@@ -410,7 +422,15 @@ mod tests {
 
     #[test]
     fn spec_build_maps_server_config() {
-        let spec = build_spec(&cfg(), &SessionId::new("s"), &TurnId::new("t"), "hello").unwrap();
+        let spec = build_spec(
+            &cfg(),
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hello",
+            vec![],
+            None,
+        )
+        .unwrap();
         assert_eq!(spec.loop_sel.loop_id, "yoagent");
         assert_eq!(spec.limits.max_iterations, 40);
         assert_eq!(spec.limits.wall_clock_secs, 900);
@@ -422,7 +442,15 @@ mod tests {
         let mut container = cfg();
         container.runtime_environment.default = "container".into();
         container.runtime_environment.filesystem = "mounted".into();
-        let spec = build_spec(&container, &SessionId::new("s"), &TurnId::new("t"), "hi").unwrap();
+        let spec = build_spec(
+            &container,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None,
+        )
+        .unwrap();
         assert_eq!(spec.env_sel.backend, "container");
         assert!(spec.system_prompt_base.contains("containerized"));
     }
@@ -432,24 +460,90 @@ mod tests {
         // Bashkit serves memory, not mounts.
         let mut bad = cfg();
         bad.runtime_environment.filesystem = "mounted".into();
-        assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+        assert!(build_spec(
+            &bad,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None
+        )
+        .is_err());
         // Container serves mounts, not memory.
         let mut bad = cfg();
         bad.runtime_environment.default = "container".into();
-        assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+        assert!(build_spec(
+            &bad,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None
+        )
+        .is_err());
     }
 
     #[test]
     fn unknown_backends_profiles_and_backings_fail_loudly() {
         let mut bad = cfg();
         bad.runtime_environment.default = "vm".into();
-        assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+        assert!(build_spec(
+            &bad,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None
+        )
+        .is_err());
         let mut bad = cfg();
         bad.runtime_environment.network = "wide-open".into();
-        assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+        assert!(build_spec(
+            &bad,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None
+        )
+        .is_err());
         let mut bad = cfg();
         bad.runtime_environment.retention = "forever".into();
-        assert!(build_spec(&bad, &SessionId::new("s"), &TurnId::new("t"), "hi").is_err());
+        assert!(build_spec(
+            &bad,
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hi",
+            vec![],
+            None
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn substrate_tools_and_header_flow_into_the_spec() {
+        let header = mm_substrate::system_prompt_header(
+            "Test Being",
+            "Test User",
+            None,
+            &["context".to_owned()],
+        );
+        let tools = mm_substrate::resolved_tools();
+        assert_eq!(tools.len(), 6);
+        let spec = build_spec(
+            &cfg(),
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hello",
+            tools,
+            Some(&header),
+        )
+        .unwrap();
+        assert_eq!(spec.extra_tools.len(), 6);
+        assert!(spec.system_prompt_base.contains("Test Being"));
+        assert!(spec.system_prompt_base.contains("<None>"));
+        assert!(spec.system_prompt_base.contains("call `topic.refresh`"));
+        assert!(spec.system_prompt_base.contains("virtual-shell"));
     }
 
     #[test]
@@ -458,7 +552,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(EventStore::new(dir.path()).unwrap());
         store.ensure_session("s", "u", None).unwrap();
-        let spec = build_spec(&cfg(), &SessionId::new("s"), &TurnId::new("t"), "hello").unwrap();
+        let spec = build_spec(
+            &cfg(),
+            &SessionId::new("s"),
+            &TurnId::new("t"),
+            "hello",
+            vec![],
+            None,
+        )
+        .unwrap();
         let run_id = spec.run_id.to_string();
         append_started(&store, "s", "t", &spec, "hello");
         let tap = live_tool_tap(Arc::clone(&store), "s".into(), "t".into(), run_id.clone());

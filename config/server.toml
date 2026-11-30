@@ -43,3 +43,18 @@ model = "nvidia/nemotron-3.5-lightning-30b-a3b"
 #   dir = "modules"
 #   build_dir = "target/mm-modules"
 #   auto_load = true
+#   # allow_rebuild_via_api = false  # Phase 6: opt in to let
+#   # POST /api/plugins/{id}/reload {"rebuild": true} shell out to
+#   # scripts/mm-plugin.sh (allowlisted ids, hard timeout). Default false:
+#   # rebuilds stay a developer/CI action.
+#
+# Phase 6: live plugin API (operator role). Management routes
+# (/api/plugins/*, /api/graph/query, /api/context/assemble, /api/topic,
+# /api/system/*) sit behind these two switches plus a 600/minute fixed
+# window (429 + Retry-After). The LLM system tool refuses lifecycle ops;
+# only this HTTP surface (or a local operator) can enable/disable modules.
+#
+# api_key = "..."  # Bearer token for the management routes. MM_API_KEY
+#                    # wins when set. Unset means open (loopback-only server,
+#                    # same posture as the turn routes).
+# plugin_api_enabled = true  # false returns 403 for every management route.

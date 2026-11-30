@@ -26,6 +26,10 @@ tokio-util = { workspace = true }
 mm-agent-yoagent = { workspace = true }
 mm-agent-runtime = { workspace = true }
 mm-graph = { workspace = true }
+mm-context = { workspace = true }
+mm-substrate = { workspace = true }
+mm-plugin-abi = { workspace = true }
+mm-sharedlib = { workspace = true }
 mm-runtime-environment = { workspace = true }
 mm-runtime-bashkit = { workspace = true }
 mm-runtime-container = { workspace = true }

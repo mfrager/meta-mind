@@ -44,11 +44,26 @@ pub async fn start(
     let turn_id = TurnId::generate().to_string();
     let seq = state.store.last_seq(&session_id)?.saturating_add(1);
 
+    // Phase 5: the model sees the six substrate tools plus the sandbox
+    // `bash` tool, with identity/topic/capability context in the prompt.
+    let topic = state.graph.topic_label().ok().flatten();
+    let tool_names: Vec<String> = mm_substrate::TOOL_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect();
+    let header = mm_substrate::system_prompt_header(
+        &state.cfg.being.being_name,
+        &state.cfg.being.user_name,
+        topic.as_deref(),
+        &tool_names,
+    );
     let spec = build_spec(
         &state.cfg,
         &SessionId::new(session_id.clone()),
         &TurnId::new(turn_id.clone()),
         &text,
+        mm_substrate::resolved_tools(),
+        Some(&header),
     )?;
     let cancel = CancellationToken::new();
     state

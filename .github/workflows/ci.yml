@@ -47,6 +47,40 @@ jobs:
           cargo test -p mm-serve export_agentstream_bindings
           git diff --exit-code frontend/src/lib/wire
 
+  plugins:
+    # Cognitive substrate Phase 3: every modules/<id>/ crate builds, passes
+    # `check`, and passes its own unit tests — independently of the host
+    # workspace (modules are excluded from it, so a broken module cannot
+    # redact host CI and vice versa). No RocksDB/libclang needed: modules
+    # link only mm-plugin-abi + serde_json and talk to the graph via host
+    # callbacks. binutils provides `nm` for the mm_plugin_entry symbol check.
+    name: plugins (${{ matrix.id }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [identity, user, conversation, memory, goals, cognition, agent, capabilities]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config clang python3 binutils
+
+      - name: Rust toolchain
+        run: rustup show
+
+      - name: Build ${{ matrix.id }}
+        run: ./scripts/mm-plugin.sh build ${{ matrix.id }}
+
+      - name: Check ${{ matrix.id }}
+        run: ./scripts/mm-plugin.sh check ${{ matrix.id }}
+
+      - name: Test ${{ matrix.id }}
+        run: cargo test --manifest-path modules/${{ matrix.id }}/Cargo.toml --target-dir target/mm-modules/${{ matrix.id }}
+
   console:
     name: console
     runs-on: ubuntu-24.04

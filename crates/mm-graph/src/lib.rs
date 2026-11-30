@@ -11,6 +11,7 @@ pub mod names;
 pub mod rdf_xml;
 pub mod seed;
 pub mod store;
+pub mod topic;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -167,6 +168,26 @@ impl GraphEngine {
     #[must_use]
     pub fn is_seeded(&self) -> bool {
         self.scoped.is_seeded()
+    }
+
+    /// Reads the current topic label, if one is stored (`None` renders as
+    /// `<None>` at the controller layer and is never persisted).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`mm_core::MmError`] when the backend fails.
+    pub fn topic_label(&self) -> mm_core::Result<Option<String>> {
+        crate::topic::read_label(self.store())
+    }
+
+    /// Replaces (`Some`) or clears (`None`) the current topic label.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`mm_core::MmError`] when the label is blank, is the `<None>`
+    /// sentinel, or the backend fails.
+    pub fn set_topic_label(&self, label: Option<&str>) -> mm_core::Result<()> {
+        crate::topic::write_label(self.store(), label)
     }
 
     /// Serializes one operation-scoped RDF/XML fragment (Phase 1 subset).

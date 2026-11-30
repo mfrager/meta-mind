@@ -37,6 +37,11 @@ const MAX_COMMAND_BYTES: usize = 256 * 1024;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 
 /// The run-scoped tool executor.
+///
+/// `bash` dispatches to the environment manager; the six substrate tools
+/// dispatch to the [`ToolRouter`][mm_substrate::ToolRouter] when one is
+/// attached (Phase 5 loop integration). Substrate calls carry the run's
+/// session/turn/run ids so the router can journal `internal.action`.
 pub struct CoordinatorToolExecutor {
     manager: Arc<dyn EnvironmentManager>,
     handle: EnvironmentHandle,
@@ -44,9 +49,28 @@ pub struct CoordinatorToolExecutor {
     artifacts: Arc<dyn mm_agent::ArtifactStore>,
     max_inline_bytes: usize,
     completed: Mutex<HashMap<String, ToolResult>>,
+    substrate: Option<Arc<mm_substrate::ToolRouter>>,
+    sub_session: String,
+    sub_turn: Option<String>,
+    sub_run: String,
 }
 
 impl CoordinatorToolExecutor {
+    /// Attach the substrate router for this run's session/turn/run.
+    pub fn with_substrate(
+        mut self,
+        router: Arc<mm_substrate::ToolRouter>,
+        session_id: &str,
+        turn_id: Option<&str>,
+        run_id: &str,
+    ) -> Self {
+        self.substrate = Some(router);
+        self.sub_session = session_id.to_owned();
+        self.sub_turn = turn_id.map(str::to_owned);
+        self.sub_run = run_id.to_owned();
+        self
+    }
+
     /// Dispatch through `manager` against `handle`, spilling past
     /// `max_inline_bytes` to `artifacts`.
     pub fn new(
@@ -63,6 +87,10 @@ impl CoordinatorToolExecutor {
             artifacts,
             max_inline_bytes,
             completed: Mutex::new(HashMap::new()),
+            substrate: None,
+            sub_session: String::new(),
+            sub_turn: None,
+            sub_run: String::new(),
         }
     }
 
@@ -176,6 +204,48 @@ impl ToolExecutor for CoordinatorToolExecutor {
             .cloned()
         {
             return Ok(cached);
+        }
+        // Phase 5: the six substrate tools dispatch to the router (when
+        // attached) with the run's session/turn/run ids for journaling.
+        // Policy is enforced here as well as in loop middleware so direct
+        // executor callers get the same default-deny axes.
+        if mm_substrate::is_substrate_tool(&call.name) {
+            let Some(router) = self.substrate.clone() else {
+                return Ok(ToolResult {
+                    tool_call_id: call.id.clone(),
+                    ok: false,
+                    payload: serde_json::json!({"tool": call.name}),
+                    error: Some(format!(
+                        "substrate tool `{}` unavailable: no router attached",
+                        call.name
+                    )),
+                });
+            };
+            match self.policy.decide(&call.name, &call.arguments).await? {
+                PolicyDecision::Allow => {}
+                PolicyDecision::Deny { reason } => {
+                    return Ok(denied(&call.id, reason));
+                }
+                PolicyDecision::RequireApproval { reason } => {
+                    return Ok(denied(
+                        &call.id,
+                        format!("requires approval (no approver in v1): {reason}"),
+                    ));
+                }
+            }
+            let ctx = mm_substrate::CallCtx {
+                session_id: self.sub_session.clone(),
+                turn_id: self.sub_turn.clone(),
+                run_id: self.sub_run.clone(),
+                tool_call_id: call.id.clone(),
+                role: mm_substrate::Role::Llm,
+            };
+            let result = router.execute(&call.name, &call.arguments, &ctx).await;
+            self.completed
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .insert(call.idempotency_key.clone(), result.clone());
+            return Ok(result);
         }
         if call.name != "bash" {
             return Ok(ToolResult {

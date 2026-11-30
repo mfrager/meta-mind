@@ -1,0 +1,15 @@
+{
+  "id": "goals",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libgoals.so",
+  "capabilities": [
+    "goals.create",
+    "goals.complete",
+    "goals.prioritize",
+    "goals.progress"
+  ],
+  "graphs": [
+    "urn:mm:graph:goals"
+  ]
+}

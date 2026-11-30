@@ -24,7 +24,9 @@ pub struct FragmentInput {
     pub memory_type: Option<String>,
 }
 
-fn escape_xml(value: &str) -> String {
+/// Escapes one XML text value. Public so `mm-context` builds operation
+/// fragments with the same escaping as the Phase 1 memory fragment.
+pub fn escape_xml(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {

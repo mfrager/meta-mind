@@ -14,6 +14,7 @@ pub struct Metrics {
     runs_started: AtomicU64,
     runs_completed: AtomicU64,
     runs_failed: AtomicU64,
+    plugin_ops: AtomicU64,
 }
 
 impl Metrics {
@@ -81,5 +82,15 @@ impl Metrics {
     /// Coordinated runs failed.
     pub fn runs_failed_count(&self) -> u64 {
         self.runs_failed.load(Ordering::Relaxed)
+    }
+
+    /// Record one operator plugin lifecycle call.
+    pub fn plugin_op(&self) {
+        self.plugin_ops.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Operator plugin lifecycle calls served.
+    pub fn plugin_ops_count(&self) -> u64 {
+        self.plugin_ops.load(Ordering::Relaxed)
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "mm-context"
+description = "Operation-scoped RDF/XML context assembly and the topic.refresh protocol (Phase 4)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-core = { workspace = true }
+mm-graph = { workspace = true }
+mm-llm = { workspace = true }
+mm-agentstream = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

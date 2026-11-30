@@ -1,0 +1,14 @@
+{
+  "id": "capabilities",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libcapabilities.so",
+  "capabilities": [
+    "capabilities.list",
+    "capabilities.resolve",
+    "capabilities.describe"
+  ],
+  "graphs": [
+    "urn:mm:graph:capabilities"
+  ]
+}

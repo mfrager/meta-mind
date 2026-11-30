@@ -59,6 +59,7 @@ pub struct RunCoordinator {
     artifacts: Arc<dyn ArtifactStore>,
     checks: Vec<CompletionCheck>,
     session_envs: Mutex<HashMap<(String, String), EnvironmentHandle>>,
+    substrate: Option<Arc<mm_substrate::ToolRouter>>,
 }
 
 impl RunCoordinator {
@@ -81,7 +82,15 @@ impl RunCoordinator {
             artifacts,
             checks: Vec::new(),
             session_envs: Mutex::new(HashMap::new()),
+            substrate: None,
         }
+    }
+
+    /// Attach the substrate router (Phase 5 six-tool dispatch). When absent,
+    /// substrate tools report unavailable instead of executing.
+    pub fn with_substrate(mut self, router: Arc<mm_substrate::ToolRouter>) -> Self {
+        self.substrate = Some(router);
+        self
     }
 
     /// Add a deterministic completion check (runs on every run).
@@ -189,13 +198,23 @@ impl RunCoordinator {
             context_refresh: spec.context_refresh,
             metadata: spec.metadata.clone(),
         };
-        let executor = Arc::new(CoordinatorToolExecutor::new(
+        let mut executor = CoordinatorToolExecutor::new(
             Arc::clone(&manager),
             handle.clone(),
             Arc::clone(&self.policy),
             Arc::clone(&self.artifacts),
             spec.limits.max_tool_output_bytes,
-        ));
+        );
+        // Phase 5: substrate dispatch carries the run's ids for journaling.
+        if let Some(router) = self.substrate.clone() {
+            executor = executor.with_substrate(
+                router,
+                spec.session_id.as_str(),
+                spec.turn_id.as_ref().map(|turn| turn.as_str()),
+                spec.run_id.as_str(),
+            );
+        }
+        let executor = Arc::new(executor);
         let services = AgentRunServices {
             model: Arc::clone(&self.model),
             tools: executor,

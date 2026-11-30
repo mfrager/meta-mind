@@ -1,0 +1,16 @@
+{
+  "id": "agent",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libagent.so",
+  "capabilities": [
+    "agent.create",
+    "agent.submit",
+    "agent.inspect",
+    "agent.steer",
+    "agent.interrupt"
+  ],
+  "graphs": [
+    "urn:mm:graph:agent"
+  ]
+}

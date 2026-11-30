@@ -18,3 +18,4 @@ Cargo.lock.orig
 /bench/regression/*/subject.sh
 
 .env
+target/

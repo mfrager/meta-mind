@@ -9,19 +9,14 @@
 use std::sync::OnceLock;
 
 use mm_plugin_abi::{
-    catch_unwind_status, parse_invoke, status, write_response, MmHostApi, MmPluginApi,
-    MmRequest, MmResponse,
+    catch_unwind_status, parse_invoke, status, write_response, MmHostApi, MmPluginApi, MmRequest,
+    MmResponse,
 };
 
 static HOST: OnceLock<MmHostApi> = OnceLock::new();
 
 fn register(host: &MmHostApi, name: &str, help: &str) -> i32 {
-    (host.register_capability)(
-        name.as_ptr(),
-        name.len(),
-        help.as_ptr(),
-        help.len(),
-    )
+    (host.register_capability)(name.as_ptr(), name.len(), help.as_ptr(), help.len())
 }
 
 extern "C" fn plugin_initialize(host: *const MmHostApi) -> i32 {
@@ -35,7 +30,11 @@ extern "C" fn plugin_initialize(host: *const MmHostApi) -> i32 {
         // the single audited `unsafe` block in the module.
         let table = unsafe { *host };
         let _ = HOST.set(table);
-        let code = register(&table, "identity.inspect", "Inspect the Being identity fragment");
+        let code = register(
+            &table,
+            "identity.inspect",
+            "Inspect the Being identity fragment",
+        );
         if code != status::OK {
             return code;
         }
@@ -57,7 +56,11 @@ extern "C" fn plugin_invoke(req: *const MmRequest, resp: *mut MmResponse) -> i32
                 "graph": "urn:mm:graph:identity",
             }),
             "identity.update" => {
-                let name = parsed.input.get("name").and_then(|value| value.as_str()).unwrap_or("");
+                let name = parsed
+                    .input
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("");
                 if name.trim().is_empty() {
                     return status::BAD_ARG;
                 }

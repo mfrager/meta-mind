@@ -1,0 +1,15 @@
+{
+  "id": "memory",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libmemory.so",
+  "capabilities": [
+    "memory.store",
+    "memory.recall",
+    "memory.consolidate",
+    "memory.associate"
+  ],
+  "graphs": [
+    "urn:mm:graph:memory"
+  ]
+}

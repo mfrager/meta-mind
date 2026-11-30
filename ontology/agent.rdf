@@ -1,0 +1,30 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Agent graph skeleton (urn:mm:graph:agent).
+# Capabilities agent.create / agent.submit / agent.inspect / agent.steer / agent.interrupt.
+
+<urn:mm:graph:agent> a owl:Ontology ;
+    rdfs:label "Agent graph" ;
+    rdfs:comment "Agent session records with purpose, handles, budget, and state." .
+
+<urn:mm:AgentSession> a owl:Class ;
+    rdfs:label "AgentSession" ;
+    rdfs:comment "One agent session lifecycle record." .
+
+<urn:mm:purpose> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:AgentSession> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "purpose" .
+
+<urn:mm:sessionState> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:AgentSession> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "session state" .
+
+<urn:mm:budget> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:AgentSession> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "budget" .

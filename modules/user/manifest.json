@@ -1,0 +1,14 @@
+{
+  "id": "user",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libuser.so",
+  "capabilities": [
+    "user.inspect",
+    "user.update",
+    "user.preferences"
+  ],
+  "graphs": [
+    "urn:mm:graph:user"
+  ]
+}

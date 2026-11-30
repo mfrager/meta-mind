@@ -1,0 +1,14 @@
+{
+  "id": "conversation",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libconversation.so",
+  "capabilities": [
+    "conversation.append",
+    "conversation.tail",
+    "conversation.topic_refresh"
+  ],
+  "graphs": [
+    "urn:mm:graph:conversation"
+  ]
+}

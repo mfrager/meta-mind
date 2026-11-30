@@ -10,6 +10,7 @@
 pub mod dto;
 pub mod error;
 pub mod metrics;
+pub mod middleware;
 pub mod routes;
 pub mod run_bridge;
 pub mod services;

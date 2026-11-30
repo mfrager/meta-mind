@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod substrate;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 

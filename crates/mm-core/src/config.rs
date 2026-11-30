@@ -180,6 +180,10 @@ pub struct PluginsConfig {
     pub build_dir: PathBuf,
     /// Load all discovered modules at boot (Phase 2 behaviour).
     pub auto_load: bool,
+    /// Allow `POST /api/plugins/{id}/reload {"rebuild": true}` to shell
+    /// out to `scripts/mm-plugin.sh`. Default `false`: rebuilds stay a
+    /// developer/CI action unless the operator opts in.
+    pub allow_rebuild_via_api: bool,
 }
 
 impl Default for PluginsConfig {
@@ -188,6 +192,7 @@ impl Default for PluginsConfig {
             dir: PathBuf::from("modules"),
             build_dir: PathBuf::from("target/mm-modules"),
             auto_load: true,
+            allow_rebuild_via_api: false,
         }
     }
 }
@@ -204,6 +209,13 @@ pub struct Config {
     pub port: u16,
     /// The model every run uses.
     pub model: Option<String>,
+    /// Bearer token gating the plugin/graph/context/system management
+    /// routes. `MM_API_KEY` wins when set. Unset means open (loopback-only
+    /// server, same posture as the turn routes).
+    pub api_key: Option<String>,
+    /// Master switch for the live plugin API (Phase 6). When false, the
+    /// management routes return `403`.
+    pub plugin_api_enabled: bool,
     /// Agent-loop selection and budgets.
     pub agent: AgentConfig,
     /// Runtime-environment selection and budgets.
@@ -225,6 +237,8 @@ impl Default for Config {
             bind: "127.0.0.1".into(),
             port: 8899,
             model: None,
+            api_key: None,
+            plugin_api_enabled: true,
             agent: AgentConfig::default(),
             runtime_environment: RuntimeEnvironmentConfig::default(),
             agentstream: AgentstreamConfig::default(),
@@ -367,6 +381,23 @@ mod tests {
             explicit.graph.storage_path(explicit.data_dir.as_path()),
             Path::new("custom/graph")
         );
+    }
+
+    #[test]
+    fn phase_6_management_keys_parse_with_secure_defaults() {
+        let config = Config::from_toml(
+            "api_key = \"secret\"\nplugin_api_enabled = false\n\
+             [plugins]\nallow_rebuild_via_api = true\n",
+        )
+        .unwrap();
+        assert_eq!(config.api_key.as_deref(), Some("secret"));
+        assert!(!config.plugin_api_enabled);
+        assert!(config.plugins.allow_rebuild_via_api);
+        // Secure-by-default: no key, API on, rebuilds off.
+        let defaults = Config::default();
+        assert_eq!(defaults.api_key, None);
+        assert!(defaults.plugin_api_enabled);
+        assert!(!defaults.plugins.allow_rebuild_via_api);
     }
 
     #[test]

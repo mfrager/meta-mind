@@ -1,0 +1,32 @@
+[package]
+name = "mm-substrate"
+description = "Being substrate runtime: six-tool dispatch, permissions, agent sessions, module backends (Phase 5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-core = { workspace = true }
+mm-agent = { workspace = true }
+mm-graph = { workspace = true }
+mm-context = { workspace = true }
+mm-llm = { workspace = true }
+mm-agentstream = { workspace = true }
+mm-sharedlib = { workspace = true }
+mm-plugin-abi = { workspace = true }
+mm-prompt = { workspace = true }
+cubecast = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

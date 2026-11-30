@@ -1,0 +1,25 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Capabilities graph skeleton (urn:mm:graph:capabilities).
+# Capabilities capabilities.list / capabilities.resolve / capabilities.describe.
+
+<urn:mm:graph:capabilities> a owl:Ontology ;
+    rdfs:label "Capabilities graph" ;
+    rdfs:comment "The registered capability inventory (static design table, Phase 5)." .
+
+<urn:mm:Capability> a owl:Class ;
+    rdfs:label "Capability" ;
+    rdfs:comment "One invokable module capability." .
+
+<urn:mm:capabilityId> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Capability> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "capability id" .
+
+<urn:mm:ownedBy> a owl:ObjectProperty ;
+    rdfs:domain <urn:mm:Capability> ;
+    rdfs:range owl:Thing ;
+    rdfs:label "owned by" .

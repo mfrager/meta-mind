@@ -16,6 +16,9 @@ members = [
     "crates/mm-graph",
     "crates/mm-plugin-abi",
     "crates/mm-sharedlib",
+    "crates/mm-context",
+    "crates/mm-substrate",
+    "crates/mm-cli",
 ]
 
 [workspace.package]
@@ -62,6 +65,9 @@ mm-agent-runtime = { path = "crates/mm-agent-runtime" }
 mm-graph = { path = "crates/mm-graph" }
 mm-plugin-abi = { path = "crates/mm-plugin-abi" }
 mm-sharedlib = { path = "crates/mm-sharedlib" }
+mm-context = { path = "crates/mm-context" }
+mm-substrate = { path = "crates/mm-substrate" }
+mm-cli = { path = "crates/mm-cli" }
 libloading = "0.8"
 # RDF backend: cubecast engine (Oxigraph + RocksDB). Phase 1 uses only the
 # `graph` feature (storage + multi-graph backend); `application` and the

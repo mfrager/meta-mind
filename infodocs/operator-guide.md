@@ -486,3 +486,87 @@ directory (`<data>/search/`), permissions, and free space; `verify` will report
 the outbox and index disagree. `data verify` is the explicit operator check; the
 startup path is the automatic one. A clean run of `data verify` is the Phase 12
 acceptance check.
+
+---
+
+## 13. `mm` CLI — live plugin/graph administration (Phase 7, live)
+
+The historical sections above describe the retired console. This section is
+live: `mm` manages a running `mm-serve` over HTTP, mirroring `onto`.
+
+```bash
+cargo build -p mm-cli
+mm --server http://127.0.0.1:8899 plugin list --output table
+mm plugin status identity
+mm plugin enable memory
+mm plugin reload memory --rebuild   # needs [plugins] allow_rebuild_via_api = true
+mm graph query --graph urn:mm:graph:identity --limit 20
+mm context assemble --area memory --operation recall --input hello
+mm topic show
+mm system status
+```
+
+Auth and profiles resolve as flags > env > profile > defaults:
+
+| Layer | Server | Key | Output |
+|---|---|---|---|
+| Flags | `--server URL` | `--api-key KEY` | `--output json\|yaml\|table` |
+| Env | `MM_SERVER` | `MM_API_KEY` | — |
+| Profile | `server = "…"` | `api_key = "…"` | `output = "…"` |
+
+`~/.config/mm/cli.toml` (`MM_CLI_CONFIG` overrides the path):
+
+```toml
+[profiles.local]
+server = "http://127.0.0.1:8899"
+output = "table"
+
+[profiles.staging]
+server = "http://127.0.0.1:8900"
+api_key = "s3cret"
+```
+
+Select with `mm --profile staging …` or `MM_PROFILE=staging`. `MM_API_KEY`
+wins over the profile key when both are set; unset means the server is open
+(loopback-only, same posture as the turn routes).
+
+Rules:
+
+- `--dry-run` prints `METHOD URL` (+ body) without sending; used by CI goldens.
+- Destructive calls (`plugin uninstall`, `plugin disable` on `capabilities` /
+  `conversation`) prompt unless `--yes`; a non-TTY stdin auto-allows with a
+  warning (matches `onto`).
+- `plugin install --url U` downloads client-side into a temp dir, then
+  installs by local path (the server rejects raw URLs in v1).
+- `topic refresh` has no HTTP endpoint in v1; the topic is derived inside the
+  loop by the `topic.refresh` tool. `topic show` reads the current label.
+- `graph` is query-only in v1 (scoped read, no SPARQL/update/import/export over
+  HTTP); `mm shell` runs one command per line for interactive use.
+
+## 14. Backup, restore, and crash recovery (live, Phase 8)
+
+RocksDB is a system store: **stop `mm-serve` first** (it holds
+`data/core/server.lock` and the graph is single-writer), then copy:
+
+```bash
+# Backup: the whole data dir (graph + agentstream + staged plugins)
+kill %1  # or Ctrl-C the server; verify the lock released
+cp -a data/core "backups/core-$(date +%F)"
+# Restore: stop the server, swap the directory back, boot
+cp -a "backups/core-<date>" data/core
+cargo run -q -p mm-serve -- --data-dir data/core  # reseeds idempotently
+```
+
+Notes:
+
+- In-memory mode (`[graph] in_memory = true`) is for tests only — there
+  is nothing to back up. Persistent mode reopens the same directory and
+  finds the seed intact (`mm-graph/tests/persistence.rs`).
+- The agentstream log (`data/core/agentstream/*.jsonl`) is append-only;
+  replays are deterministic, so a restored copy resumes exactly.
+- Operator installs live under `data/core/plugins/`; the source tree
+  (`modules/`) is never deleted by the API and needs no backup beyond git.
+- `server.lock` releases on clean shutdown (covered by
+  `mm-serve/tests/lock.rs`; the file carries the holder pid). After
+  `kill -9`, remove a stale lock **only when no server is running**, then
+  boot and confirm `graph_seeded: true` at `GET /api/system/status`.

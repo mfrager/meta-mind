@@ -379,6 +379,54 @@ impl Registry {
                     detail: error.to_string(),
                 }
             })?;
+        let library_path = module_dir.join(&manifest.library);
+        self.load_from_manifest(manifest, module_dir.to_owned(), library_path)
+    }
+
+    /// Loads one module from explicit manifest + library paths.
+    ///
+    /// Same validation and `dlopen` flow as [`Registry::load`], but the
+    /// library may live outside the module directory (e.g. a
+    /// `target/mm-modules/<id>/debug/` build artifact). `dir` is the
+    /// module directory recorded for status reporting.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PluginError`] on any validation, load, ABI, init, or
+    /// conflict failure. The live registry is untouched on failure.
+    pub fn load_with_library(
+        &mut self,
+        manifest_path: &Path,
+        library_path: &Path,
+        dir: &Path,
+    ) -> Result<Arc<LoadedModule>, PluginError> {
+        let dir_name = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "?".into());
+        let text =
+            std::fs::read_to_string(manifest_path).map_err(|error| PluginError::BadManifest {
+                id: dir_name.clone(),
+                detail: format!("cannot read {}: {error}", manifest_path.display()),
+            })?;
+        let manifest =
+            mm_plugin_abi::validate_manifest(&text, Some(&dir_name)).map_err(|error| {
+                PluginError::BadManifest {
+                    id: dir_name.clone(),
+                    detail: error.to_string(),
+                }
+            })?;
+        self.load_from_manifest(manifest, dir.to_owned(), library_path.to_owned())
+    }
+
+    /// Shared validation + `dlopen` + `initialize` flow behind [`Registry::load`]
+    /// and [`Registry::load_with_library`].
+    fn load_from_manifest(
+        &mut self,
+        manifest: PluginManifest,
+        dir: PathBuf,
+        library_path: PathBuf,
+    ) -> Result<Arc<LoadedModule>, PluginError> {
         if self.modules.contains_key(&manifest.id) {
             return Err(PluginError::AlreadyLoaded(manifest.id));
         }
@@ -391,7 +439,6 @@ impl Registry {
                 });
             }
         }
-        let library_path = module_dir.join(&manifest.library);
         if !library_path.exists() {
             return Err(PluginError::LoadFailed {
                 id: manifest.id.clone(),
@@ -476,7 +523,7 @@ impl Registry {
         let help: HashMap<String, String> = pending.into_iter().collect();
         let module = Arc::new(LoadedModule {
             manifest: manifest.clone(),
-            dir: module_dir.to_owned(),
+            dir,
             library_path,
             api,
             _library: library,
@@ -565,12 +612,41 @@ impl Registry {
         self.modules.is_empty()
     }
 
+    /// Returns the loaded module handle for `id`, if present.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<Arc<LoadedModule>> {
+        self.modules.get(id).cloned()
+    }
+
     /// Returns loaded module ids, sorted.
     #[must_use]
     pub fn module_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.modules.keys().cloned().collect();
         ids.sort();
         ids
+    }
+
+    /// Returns every registered `(capability, owner)` pair, sorted.
+    ///
+    /// Read-only snapshot for status surfaces (`system{capabilities}`).
+    #[must_use]
+    pub fn capability_owners(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .capabilities
+            .iter()
+            .map(|(capability, owner)| (capability.clone(), owner.clone()))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Returns the manifest graphs for one loaded module, if present.
+    #[must_use]
+    pub fn graphs_for(&self, id: &str) -> Vec<String> {
+        self.modules
+            .get(id)
+            .map(|module| module.manifest().graphs.clone())
+            .unwrap_or_default()
     }
 }
 

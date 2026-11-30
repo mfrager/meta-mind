@@ -1,0 +1,29 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Cognition graph skeleton (urn:mm:graph:cognition).
+# Capabilities cognition.evaluate / cognition.principles.
+
+<urn:mm:graph:cognition> a owl:Ontology ;
+    rdfs:label "Cognition graph" ;
+    rdfs:comment "Principles, evidence, assumptions, and evaluations." .
+
+<urn:mm:Principle> a owl:Class ;
+    rdfs:label "Principle" ;
+    rdfs:comment "One guiding principle used in evaluations." .
+
+<urn:mm:Evaluation> a owl:Class ;
+    rdfs:label "Evaluation" ;
+    rdfs:comment "One recorded evaluation against principles and evidence." .
+
+<urn:mm:evidence> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Evaluation> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "evidence" .
+
+<urn:mm:assumption> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Evaluation> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "assumption" .

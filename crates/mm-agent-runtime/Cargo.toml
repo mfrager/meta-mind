@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 mm-core = { workspace = true }
 mm-agent = { workspace = true }
+mm-substrate = { workspace = true }
 mm-runtime-environment = { workspace = true }
 mm-llm = { workspace = true }
 tokio = { workspace = true }

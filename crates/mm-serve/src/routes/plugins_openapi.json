@@ -1,0 +1,370 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Metamind management API (Phase 6: live plugins)",
+    "version": "0.1.0",
+    "description": "Operator role only: the LLM system tool refuses lifecycle operations. Every mutation returns the affected module plus the new registry snapshot and emits internal.action. Auth: Bearer MM_API_KEY / [server] api_key when configured. Destroy/create and busy paths use 403 / 404 / 409 (Retry-After: 1) / 429 (Retry-After) / 500 with {error, code} bodies."
+  },
+  "paths": {
+    "/api/plugins": {
+      "get": {
+        "summary": "List every known module",
+        "responses": {
+          "200": {
+            "description": "{plugins: [{id, state, version, capabilities, graphs, build}]}"
+          }
+        }
+      },
+      "post": {
+        "summary": "Stage an install, validate it, optionally enable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Directory holding manifest.json (+ library) or a lone .so file"
+                  },
+                  "manifest": {
+                    "type": "object",
+                    "description": "Manifest JSON (required for lone-file installs)"
+                  },
+                  "enable": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Load live after staging (false leaves it discovered)"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Remote package URL (reserved in v1; rejected with 400, use local path)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MutationOutcome {module, modules}"
+          },
+          "400": {
+            "description": "Bad id, manifest, conflict, or already loaded"
+          },
+          "404": {
+            "description": "Install source not found"
+          },
+          "500": {
+            "description": "Live load failed (staged files rolled back)"
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}": {
+      "get": {
+        "summary": "Full status for one module",
+        "responses": {
+          "200": {
+            "description": "ModuleDetail"
+          },
+          "404": {
+            "description": "Unknown module"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Unload and remove staged files (confirm required; source tree retained; empty body means confirm:false)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "UninstallOutcome {id, was_active, files_removed, files_retained, modules}"
+          },
+          "403": {
+            "description": "Missing confirm: true"
+          },
+          "404": {
+            "description": "Unknown module"
+          },
+          "409": {
+            "description": "Module busy (Retry-After: 1)"
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}/enable": {
+      "post": {
+        "summary": "Load one module live (installs, build outputs, then source tree)",
+        "responses": {
+          "200": {
+            "description": "MutationOutcome {module, modules}"
+          },
+          "400": {
+            "description": "Bad id, manifest, conflict, or already loaded"
+          },
+          "404": {
+            "description": "No loadable artifacts"
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}/disable": {
+      "post": {
+        "summary": "Quiesce and unload one module (core modules need confirm: true; empty body means confirm:false)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MutationOutcome {module, modules}"
+          },
+          "403": {
+            "description": "Core module without confirm: true"
+          },
+          "404": {
+            "description": "Not loaded"
+          },
+          "409": {
+            "description": "Module busy (Retry-After: 1)"
+          }
+        }
+      }
+    },
+    "/api/plugins/{id}/reload": {
+      "post": {
+        "summary": "Unload + load, optionally rebuilding first (graph data untouched; empty body means rebuild:false)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rebuild": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Run scripts/mm-plugin.sh build first (needs allow_rebuild_via_api)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MutationOutcome {module, modules}"
+          },
+          "403": {
+            "description": "Rebuilds via API are disabled"
+          },
+          "404": {
+            "description": "No loadable artifacts"
+          },
+          "409": {
+            "description": "Module busy (Retry-After: 1)"
+          },
+          "500": {
+            "description": "Rebuild failed"
+          }
+        }
+      }
+    },
+    "/api/plugins/openapi.json": {
+      "get": {
+        "summary": "This document",
+        "responses": {
+          "200": {
+            "description": "The checked-in OpenAPI snapshot"
+          }
+        }
+      }
+    },
+    "/api/graph/query": {
+      "post": {
+        "summary": "Scoped operator read of one known graph",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "graph"
+                ],
+                "properties": {
+                  "graph": {
+                    "type": "string",
+                    "example": "urn:mm:graph:identity"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "default": 50
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{graph, quads, triples, truncated}"
+          },
+          "400": {
+            "description": "Unknown graph"
+          }
+        }
+      }
+    },
+    "/api/context/assemble": {
+      "post": {
+        "summary": "Run the context assembler over the live graph",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "area",
+                  "operation"
+                ],
+                "properties": {
+                  "area": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "description": "Caller-supplied fields"
+                  },
+                  "memory_type": {
+                    "type": "string"
+                  },
+                  "related": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "goal": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{area, operation, rdf_xml}"
+          }
+        }
+      }
+    },
+    "/api/topic": {
+      "get": {
+        "summary": "Current topic label, read-only (null when unset)",
+        "responses": {
+          "200": {
+            "description": "{topic: string | null}"
+          }
+        }
+      }
+    },
+    "/api/system/status": {
+      "get": {
+        "summary": "Graph path, plugin counts, ABI, counters",
+        "responses": {
+          "200": {
+            "description": "{status, version, data_dir, graph_path, graph_seeded, sessions, plugins, plugin_ops, turns}"
+          }
+        }
+      }
+    },
+    "/api/system/capabilities": {
+      "get": {
+        "summary": "Every registered (capability, owner) pair",
+        "responses": {
+          "200": {
+            "description": "{capabilities: [{capability, owner}]}"
+          }
+        }
+      }
+    },
+    "/api/plugins/install": {
+      "post": {
+        "summary": "Alias of POST /api/plugins (plan \u00a72/\u00a74 canonical path)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "description": "Directory holding manifest.json (+ library) or a lone .so file"
+                  },
+                  "manifest": {
+                    "type": "object",
+                    "description": "Manifest JSON (required for lone-file installs)"
+                  },
+                  "enable": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Load live after staging (false leaves it discovered)"
+                  },
+                  "url": {
+                    "type": "string",
+                    "description": "Remote package URL (reserved in v1; rejected with 400, use local path)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "MutationOutcome {module, modules}"
+          },
+          "400": {
+            "description": "Bad id, manifest, conflict, or already loaded"
+          },
+          "404": {
+            "description": "Install source not found"
+          },
+          "500": {
+            "description": "Live load failed (staged files rolled back)"
+          }
+        }
+      }
+    }
+  }
+}
