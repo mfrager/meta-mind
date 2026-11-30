@@ -49,7 +49,7 @@ export function CallViewer({ request, records }: { request: Event; records: Even
           <Prompt messages={list(dataOf(request).messages)} reference={referenceOf(dataOf(request))} />
         ) : null}
         {tab === "tools" ? <Tools tools={list(dataOf(request).tools)} records={related.tools} /> : null}
-        {tab === "response" ? <Response related={related} /> : null}
+        {tab === "response" ? <Response related={related} request={request} /> : null}
         {tab === "internals" ? <Internals request={request} related={related} /> : null}
       </div>
     </section>
@@ -59,7 +59,6 @@ export function CallViewer({ request, records }: { request: Event; records: Even
 type Related = {
   response?: Event;
   error?: Event;
-  attempt?: Event;
   prompt?: Event;
   tools: Event[];
   states: Event[];
@@ -74,7 +73,6 @@ function relatedRecords(request: Event, records: Event[]): Related {
   return {
     response: records.find((event) => event.type === "llm.response" && str(dataOf(event).callId) === callId),
     error: records.find((event) => event.type === "llm.error" && str(dataOf(event).callId) === callId),
-    attempt: records.find((event) => event.type === "llm.attempt" && str(dataOf(event).callId) === callId),
     prompt: records.find((event) => event.type === "prompt.rendered" && passOf(event) === pass),
     tools: requestToolRecords(records, request),
     states: sameTurn.filter((event) => event.type === "state.updated"),
@@ -152,7 +150,7 @@ function Tools({ tools, records }: { tools: unknown[]; records: Event[] }) {
   );
 }
 
-function Response({ related }: { related: Related }) {
+function Response({ related, request }: { related: Related; request: Event }) {
   if (related.error) {
     const error = dataOf(related.error);
     return (
@@ -167,7 +165,9 @@ function Response({ related }: { related: Related }) {
   }
   const response = dataOf(related.response);
   const usage = usageOf(related.response);
-  const attempt = related.attempt ? dataOf(related.attempt) : {};
+  // The attempt number is an attribute of the request; a retry is a second
+  // request row with its own call id.
+  const attempt = num(dataOf(request).attempt) ?? 1;
   const calls = list(response.toolCalls);
   return (
     <div data-viewer-response className="space-y-2">
@@ -176,7 +176,7 @@ function Response({ related }: { related: Related }) {
         <span>finish={str(response.finishReason) ?? "unknown"}</span>
         {usage ? <span>tokens {usage.tokensIn}/{usage.tokensOut}</span> : null}
         <span>{num(response.latencyMs) ?? 0} ms</span>
-        <span>attempt {num(attempt.attemptNo) ?? 1}</span>
+        <span>attempt {attempt}</span>
         <span>{clock(related.response.at)}</span>
       </p>
       <pre className="whitespace-pre-wrap break-words font-mono">{str(response.text) ?? "(empty)"}</pre>

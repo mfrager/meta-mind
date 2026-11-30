@@ -6,7 +6,6 @@ const KNOWN_EVENT_TYPES = [
   "session.ended",
   "prompt.rendered",
   "llm.request",
-  "llm.attempt",
   "llm.delta",
   "llm.response",
   "llm.error",
@@ -115,10 +114,13 @@ export function recordSummary(event: Event): string {
       return str(data.text) ?? str(data.userInput) ?? "";
     case "prompt.rendered":
       return `${str(data.strategy) ?? "prompt"} · ${str(data.hash) ?? ""} · ${num(data.messageCount) ?? 0} msgs`;
-    case "llm.request":
-      return `${str(data.purpose) ?? "call"} · ${num(data.messageCount) ?? 0} msgs · ${num(data.toolCount) ?? 0} tools${event.model ? ` · ${event.model}` : ""}`;
-    case "llm.attempt":
-      return `attempt ${num(data.attemptNo) ?? 1} · ${str(data.status) ?? ""} · ${num(data.latencyMs) ?? 0} ms`;
+    case "llm.request": {
+      // The attempt number rides on the request itself (`data.attempt`); a
+      // retry is a second request row, not a separate attempt row.
+      const attempt = num(data.attempt) ?? 1;
+      const attemptSuffix = attempt > 1 ? ` · attempt ${attempt}` : "";
+      return `${str(data.purpose) ?? "call"} · ${num(data.messageCount) ?? 0} msgs · ${num(data.toolCount) ?? 0} tools${event.model ? ` · ${event.model}` : ""}${attemptSuffix}`;
+    }
     case "llm.delta":
       return str(data.text) ?? "";
     case "llm.response":
@@ -145,8 +147,20 @@ export function recordSummary(event: Event): string {
       return str(data.text) ?? `run · ${str(data.loop) ?? "?"} · ${str(data.backend) ?? "?"}`;
     case "run.tool_call":
       return `tool ${str(data.toolCallId) ?? "call"}`;
-    case "run.tool_result":
-      return `tool ${data.ok === false ? "failed" : data.denied === true ? "denied" : "ok"}`;
+    case "run.tool_result": {
+      // `detail` carries the drain's tool verdict (current data: tool name,
+      // denial reason) plus `output` — the exact `ToolResult.content` text
+      // the loop appends to history, i.e. what the LLM sees next request.
+      const detail = object(data.detail);
+      const failed =
+        data.ok === false || detail.is_error === true || detail.ok === false;
+      const denied = data.denied === true || detail.denied === true || detail.reason !== undefined;
+      const status = failed ? "failed" : denied ? "denied" : "ok";
+      const name = str(detail.tool) ?? str(data.name) ?? "tool";
+      const output = str(detail.output) ?? str(data.output) ?? "";
+      const snippet = output.trim().slice(0, 80);
+      return snippet ? `tool ${status} ${name} · ${snippet}` : `tool ${status} ${name}`;
+    }
     case "run.completed":
       return `run · ${str(data.termination) ?? "done"} · ${num(data.durationMs) ?? 0} ms`;
     case "run.failed":
@@ -168,6 +182,120 @@ export function copyText(records: Event[]): string {
 /** The exact request payload, pretty-printed. The viewer never re-truncates it. */
 export function requestJson(event: Event): string {
   return JSON.stringify(event.data, null, 2);
+}
+
+/** Whether the record is a run tool call. Backend log data is unchanged. */
+export function isRunToolCallEvent(event: Event): boolean {
+  return event.type === "run.tool_call";
+}
+
+/** Whether the record is a run tool result. Backend log data is unchanged. */
+export function isRunToolResultEvent(event: Event): boolean {
+  return event.type === "run.tool_result";
+}
+
+/** The call correlation id shared by a `run.tool_call` and its `run.tool_result`. */
+export function toolCallKeyOf(event: Event): string | undefined {
+  if (!isRunToolCallEvent(event) && !isRunToolResultEvent(event)) return undefined;
+  return str(dataOf(event).toolCallId);
+}
+
+export type CoalescedRow = { kind: "event"; event: Event } | { kind: "toolPair"; call: Event; result?: Event };
+
+/**
+ * UI-only coalescing: fold each `run.tool_call` with its matching
+ * `run.tool_result` (same `toolCallId`) into one display row. The backend log
+ * keeps both events; only the rendered list merges them. Order is preserved:
+ * other rows never move, an unmatched call renders as a pending pair, and an
+ * unmatched result renders as its own row.
+ */
+export function coalesceToolRows(rows: Event[]): CoalescedRow[] {
+  const out: CoalescedRow[] = [];
+  const pending = new Map<string, CoalescedRow & { kind: "toolPair" }>();
+  for (const event of rows) {
+    const key = toolCallKeyOf(event);
+    if (key !== undefined && isRunToolCallEvent(event)) {
+      // A duplicate call id never steals the earlier call's result slot;
+      // the extra call renders on its own line.
+      if (pending.has(key)) {
+        out.push({ kind: "event", event });
+        continue;
+      }
+      const pair: CoalescedRow & { kind: "toolPair" } = { kind: "toolPair", call: event };
+      out.push(pair);
+      pending.set(key, pair);
+      continue;
+    }
+    if (key !== undefined && isRunToolResultEvent(event)) {
+      const pair = pending.get(key);
+      if (pair && !pair.result) {
+        pair.result = event;
+        pending.delete(key);
+        continue;
+      }
+      out.push({ kind: "event", event });
+      continue;
+    }
+    out.push({ kind: "event", event });
+  }
+  return out;
+}
+
+/** The current state of a coalesced tool call, for the status icon. */
+export type ToolCallState = "running" | "ok" | "failed" | "denied";
+
+export function toolPairState(result: Event | undefined): ToolCallState {
+  if (!result) return "running";
+  const data = dataOf(result);
+  const detail = object(data.detail);
+  if (detail.is_error === true || detail.ok === false || data.ok === false) return "failed";
+  if (detail.denied === true || detail.reason !== undefined || data.denied === true) return "denied";
+  return "ok";
+}
+
+/** One-line summary for a coalesced tool pair: the call plus its outcome. */
+export function toolPairSummary(call: Event, result?: Event): string {
+  const callDetail = object(dataOf(call).detail);
+  const resultDetail = result ? object(dataOf(result).detail) : undefined;
+  const name = (resultDetail ? str(resultDetail.tool) : undefined) ?? str(callDetail.name) ?? "tool";
+  if (!result || !resultDetail) {
+    const args = callDetail.args;
+    const argsText = typeof args === "string" ? args : args !== undefined ? JSON.stringify(args) : "";
+    const snippet = argsText.trim().slice(0, 60);
+    return snippet ? `tool ${name} · running · ${snippet}` : `tool ${name} · running`;
+  }
+  const status = toolPairState(result);
+  const output = str(resultDetail.output) ?? "";
+  const snippet = output.trim().slice(0, 80);
+  return snippet ? `tool ${status} ${name} · ${snippet}` : `tool ${status} ${name}`;
+}
+
+/** The model-visible output text carried by a `run.tool_result`, if any. */
+export function toolResultOutputOf(result: Event): string | undefined {
+  return str(object(dataOf(result).detail).output) ?? str(dataOf(result).output);
+}
+
+/**
+ * The result payload for display, with the `output` key removed from both the
+ * details and the top level — the output gets its own box in the expanded
+ * view instead of staying inline in the JSON. The event itself is untouched.
+ */
+export function toolResultDataWithoutOutput(result: Event): JsonObject {
+  const data = dataOf(result);
+  const rest: JsonObject = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "output") continue;
+    rest[key] = key === "detail" ? withoutOutputKey(object(value)) : value;
+  }
+  return rest;
+}
+
+function withoutOutputKey(detail: JsonObject): JsonObject {
+  const rest: JsonObject = {};
+  for (const [key, value] of Object.entries(detail)) {
+    if (key !== "output") rest[key] = value;
+  }
+  return rest;
 }
 
 export function clock(at: number): string {

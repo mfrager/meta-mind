@@ -235,7 +235,12 @@ fn load_history(
                     }
                 }
             }
-            EventType::RunCompleted => {
+            EventType::RunCompleted | EventType::RunFailed | EventType::RunCancelled => {
+                // Terminal reply only (the final assistant message). Tool
+                // verdicts (`run.tool_*`) and model deltas (`llm.*`) are
+                // intermediate requests inside the turn and never enter the
+                // next turn's history — only each turn's start (user task)
+                // and end (final reply) accumulate.
                 if let Some(reply) = event.data.get("reply").and_then(|value| value.as_str()) {
                     let reply = reply.trim();
                     if !reply.is_empty() {
@@ -514,6 +519,28 @@ mod tests {
                 "s",
                 "prev",
                 serde_json::json!({ "reply": "first answer" }),
+            ))
+            .unwrap();
+        // Intermediate requests inside the turn (tool verdicts, model
+        // deltas) must never leak into the next turn's history.
+        store
+            .append(mm_agentstream::run_tool_call(
+                "s".to_owned(),
+                "prev".to_owned(),
+                "r-prev",
+                Some("tc1".into()),
+                Some("m1".into()),
+                &serde_json::Value::Null,
+            ))
+            .unwrap();
+        store
+            .append(mm_agentstream::run_tool_result(
+                "s".to_owned(),
+                "prev".to_owned(),
+                "r-prev",
+                Some("tc1".into()),
+                Some("m1".into()),
+                &serde_json::Value::Null,
             ))
             .unwrap();
         // The current turn must never leak into its own history.

@@ -9,15 +9,24 @@ import {
   type Connection,
   type DockFilter,
 } from "@/lib/store/agentstream.ts";
+import { Ban, Check, Loader2, X } from "lucide-react";
+import { decodeToolCall, type DecodedSection } from "@/lib/transcript/tool-decoders.ts";
 import {
   callIdOf,
   clock,
+  coalesceToolRows,
   copyText,
   dataOf,
   isErrorEvent,
   isPromptEvent,
   passOf,
   recordSummary,
+  str,
+  toolPairState,
+  toolPairSummary,
+  toolResultDataWithoutOutput,
+  toolResultOutputOf,
+  type ToolCallState,
 } from "@/lib/transcript/model.ts";
 import { promptView, type PromptView } from "@/lib/transcript/prompt.ts";
 import type { Event } from "@/lib/wire/agentstream.ts";
@@ -133,16 +142,26 @@ function LogRows({
             <p className="text-muted-foreground font-mono text-xs">
               {turn.turnId === "session" ? "Session" : `Turn ${turn.turnId.slice(0, 10)}`}
             </p>
-            {turn.rows.map((event) => (
-              <RecordRow
-                key={event.seq}
-                event={event}
-                records={records}
-                deltas={deltas}
-                open={expanded.has(event.seq)}
-                onToggle={() => onToggle(event.seq)}
-              />
-            ))}
+            {coalesceToolRows(turn.rows).map((row) =>
+              row.kind === "event" ? (
+                <RecordRow
+                  key={row.event.seq}
+                  event={row.event}
+                  records={records}
+                  deltas={deltas}
+                  open={expanded.has(row.event.seq)}
+                  onToggle={() => onToggle(row.event.seq)}
+                />
+              ) : (
+                <ToolPairRow
+                  key={`tool:${row.call.seq}`}
+                  call={row.call}
+                  result={row.result}
+                  open={expanded.has(row.call.seq)}
+                  onToggle={() => onToggle(row.call.seq)}
+                />
+              ),
+            )}
           </div>
         ))
       )}
@@ -254,6 +273,10 @@ function RecordRow({
           <div className="ml-8">
             <CallViewer request={event} records={records} />
           </div>
+        ) : event.type === "run.tool_result" ? (
+          <div className="ml-8">
+            <ToolResultExpanded event={event} />
+          </div>
         ) : (
           <>
             {prompt ? <PromptText prompt={prompt} /> : null}
@@ -262,6 +285,165 @@ function RecordRow({
             </pre>
           </>
         )
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The expanded `run.tool_result`: details JSON with the `output` key removed,
+ * plus the output itself in a separate box below.
+ */
+function ToolResultExpanded({ event }: { event: Event }) {
+  const output = toolResultOutputOf(event);
+  return (
+    <div className="space-y-1">
+      <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+        {JSON.stringify(toolResultDataWithoutOutput(event), null, 2)}
+      </pre>
+      {output ? (
+        <>
+          <p className="text-muted-foreground font-mono text-xs">run.tool_result output</p>
+          <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+            {output}
+          </pre>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** A small icon for the current state of a coalesced tool call. */
+function ToolStateIcon({ state }: { state: ToolCallState }) {
+  return (
+    <span title={state} className="inline-flex" role="img" aria-label={`tool ${state}`}>
+      {state === "ok" ? (
+        <Check className="size-3.5 text-emerald-600" aria-hidden />
+      ) : state === "failed" ? (
+        <X className="size-3.5 text-red-700" aria-hidden />
+      ) : state === "denied" ? (
+        <Ban className="size-3.5 text-amber-600" aria-hidden />
+      ) : (
+        <Loader2 className="text-muted-foreground size-3.5 motion-safe:animate-spin" aria-hidden />
+      )}
+    </span>
+  );
+}
+
+/** One structured box from a tool decoder (e.g. the bash command or stdout). */
+function DecodedSectionView({ section }: { section: DecodedSection }) {
+  return (
+    <div>
+      <p className={`font-mono text-xs ${section.tone === "error" ? "text-red-700" : "text-muted-foreground"}`}>
+        {section.label}
+      </p>
+      <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+        {section.text}
+      </pre>
+    </div>
+  );
+}
+
+/** A raw data box, collapsed by default inside the expanded row. */
+function RawDataBox({ label, text }: { label: string; text: string }) {
+  return (
+    <details>
+      <summary className="text-muted-foreground cursor-pointer font-mono text-xs">{label}</summary>
+      <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+        {text}
+      </pre>
+    </details>
+  );
+}
+
+/**
+ * One UI line for a `run.tool_call` plus its `run.tool_result`. The backend
+ * log keeps both events; only this row merges them. Expanding the row shows
+ * both payloads in order.
+ */
+function ToolPairRow({
+  call,
+  result,
+  open,
+  onToggle,
+}: {
+  call: Event;
+  result?: Event;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const state = toolPairState(result);
+  const decoded = decodeToolCall(call, result);
+  return (
+    <div
+      data-dock-row={call.seq}
+      data-event-type="run.tool_call"
+      data-tool-call-id={str(dataOf(call).toolCallId) ?? (result ? str(dataOf(result).toolCallId) : undefined) ?? ""}
+      data-tool-result-seq={result?.seq}
+      data-tool-state={state}
+    >
+      <button
+        type="button"
+        className="hover:bg-muted flex w-full items-start gap-2 rounded-xs px-1 py-0.5 text-left font-mono text-xs"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <span className="text-muted-foreground w-8 shrink-0 text-right">{call.seq}</span>
+        <span className="text-muted-foreground w-16 shrink-0">{clock(call.at)}</span>
+        <span className="inline-flex w-40 shrink-0 items-center gap-1">
+          run.tool_call <ToolStateIcon state={state} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{toolPairSummary(call, result)}</span>
+      </button>
+      {open ? (
+        <div className="ml-8 space-y-1">
+          {decoded ? (
+            <>
+              {decoded.input.map((section) => (
+                <DecodedSectionView key={section.id} section={section} />
+              ))}
+              {decoded.output.map((section) => (
+                <DecodedSectionView key={section.id} section={section} />
+              ))}
+              <RawDataBox
+                label={`run.tool_call payload · seq ${call.seq}`}
+                text={JSON.stringify(dataOf(call), null, 2)}
+              />
+              {result ? (
+                <>
+                  <RawDataBox
+                    label={`run.tool_result details · seq ${result.seq}`}
+                    text={JSON.stringify(toolResultDataWithoutOutput(result), null, 2)}
+                  />
+                  {toolResultOutputOf(result) ? (
+                    <RawDataBox label="raw output" text={toolResultOutputOf(result) ?? ""} />
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-muted-foreground font-mono text-xs">waiting for run.tool_result…</p>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="text-muted-foreground font-mono text-xs">run.tool_call · seq {call.seq}</p>
+              <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+                {JSON.stringify(dataOf(call), null, 2)}
+              </pre>
+              {result ? (
+                <>
+                  <p className="text-muted-foreground font-mono text-xs">
+                    run.tool_result · seq {result.seq}
+                  </p>
+                  <ToolResultExpanded event={result} />
+                </>
+              ) : (
+                <p className="text-muted-foreground font-mono text-xs">
+                  waiting for run.tool_result…
+                </p>
+              )}
+            </>
+          )}
+        </div>
       ) : null}
     </div>
   );

@@ -12,7 +12,7 @@ pub mod state;
 pub mod store;
 
 pub use event::{
-    agent_message, internal_action, internal_error, llm_attempt, llm_delta, llm_error, llm_request,
+    agent_message, internal_action, internal_error, llm_delta, llm_error, llm_request,
     llm_response, pass_completed, pass_failed, pass_retry, pass_started, prompt_rendered,
     run_cancelled, run_completed, run_failed, run_setup_failed, run_started, run_tool_call,
     run_tool_result, session_ended, session_started, state_updated, tool_call, tool_result,

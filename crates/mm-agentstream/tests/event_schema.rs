@@ -17,7 +17,6 @@ const EXPECTED: &[&str] = &[
     "pass.retry",
     "prompt.rendered",
     "llm.request",
-    "llm.attempt",
     "llm.delta",
     "llm.response",
     "llm.error",

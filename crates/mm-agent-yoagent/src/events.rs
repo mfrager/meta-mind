@@ -111,7 +111,16 @@ impl DrainState {
             self.tool_denied += 1;
             self.denied_calls.insert(outcome.tool_call_id.clone());
             let mut event = self.tool_event(MmKind::ToolCallDenied, &outcome.tool_call_id);
-            event.detail = serde_json::json!({"reason": outcome.reason, "tool": outcome.tool_name});
+            // Same text the loop feeds back as an error tool result
+            // (`denied_tool_call` → `unexecuted_tool_call`), i.e. what the
+            // LLM sees next, alongside the structured denial reason.
+            let reason = outcome.reason.clone().unwrap_or_default();
+            event.detail = serde_json::json!({
+                "reason": outcome.reason,
+                "tool": outcome.tool_name,
+                "output": format!("Tool call denied: {reason}"),
+                "is_error": true,
+            });
             sink.emit(event).await?;
         }
         Ok(())
@@ -196,22 +205,40 @@ impl DrainState {
             YEvent::ToolExecutionEnd {
                 tool_call_id,
                 tool_name,
+                result,
                 is_error,
-                ..
             } => {
                 if self.denied_calls.contains(&tool_call_id) {
                     // The denial already told the story; don't double-report.
                     return Ok(false);
                 }
+                // The exact text fed back to the model on the next request:
+                // `result.content` becomes the `Message::ToolResult` content
+                // the loop appends to history (see `convert::yo_message_to_llm`).
+                // Persist it here so `run.tool_result` shows what the LLM sees,
+                // including the `[tool error]` prefix the provider adds on errors.
+                let mut output = tool_output_text(&result.content);
+                if is_error && !output.starts_with("[tool error]") {
+                    output = format!("[tool error] {output}");
+                }
+                // No nested `details` object: yoagent's `result.details` only
+                // repeats the call id (already the row's `toolCallId`) and an
+                // `ok` flag (already `is_error`), so persisting it would bury
+                // the same facts one level deeper for no reason.
+                let detail = serde_json::json!({
+                    "tool": tool_name,
+                    "output": output,
+                    "is_error": is_error,
+                });
                 if is_error {
                     self.tool_failed += 1;
                     let mut event = self.tool_event(MmKind::ToolCallFailed, &tool_call_id);
-                    event.detail = serde_json::json!({"tool": tool_name});
+                    event.detail = detail;
                     sink.emit(event).await?;
                 } else {
                     self.tool_succeeded += 1;
                     let mut event = self.tool_event(MmKind::ToolCallCompleted, &tool_call_id);
-                    event.detail = serde_json::json!({"tool": tool_name});
+                    event.detail = detail;
                     sink.emit(event).await?;
                 }
             }
@@ -320,6 +347,27 @@ fn assistant_detail(message: &YAgentMessage) -> serde_json::Value {
             serde_json::json!({"role": "custom", "kind": custom.kind})
         }
     }
+}
+
+/// The tool-result text the model sees on its next request.
+///
+/// Mirrors `convert::yo_message_to_llm`: the loop's `Message::ToolResult`
+/// carries `result.content`, and the provider concatenates its text blocks
+/// (prefixing `[tool error]` when `is_error`). Persisting the same string
+/// here keeps `run.tool_result` faithful to the model's view.
+fn tool_output_text(content: &[YContent]) -> String {
+    let mut out = String::new();
+    for block in content {
+        match block {
+            YContent::Text { text } => out.push_str(text),
+            YContent::Thinking { thinking, .. } => out.push_str(thinking),
+            YContent::Image { mime_type, .. } => {
+                out.push_str(&format!("[image omitted: {mime_type}]"));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn yo_text(content: &[YContent]) -> String {

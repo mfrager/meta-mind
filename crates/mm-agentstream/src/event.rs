@@ -76,12 +76,11 @@ pub enum EventType {
     /// A prompt was rendered.
     #[serde(rename = "prompt.rendered")]
     PromptRendered,
-    /// A model request, written before the provider is touched.
+    /// A model request, written before the provider is touched. The attempt
+    /// number is an attribute of this event (`data.attempt`); a retry is a
+    /// new `llm.request` event, never a separate attempt row.
     #[serde(rename = "llm.request")]
     LlmRequest,
-    /// One provider attempt.
-    #[serde(rename = "llm.attempt")]
-    LlmAttempt,
     /// A live-only text delta.
     #[serde(rename = "llm.delta")]
     LlmDelta,
@@ -140,7 +139,7 @@ pub enum EventType {
 
 impl EventType {
     /// Every event name, in a stable order. The contract test asserts this list.
-    pub const ALL: [EventType; 30] = [
+    pub const ALL: [EventType; 29] = [
         EventType::SessionStarted,
         EventType::SessionEnded,
         EventType::TurnStarted,
@@ -152,7 +151,6 @@ impl EventType {
         EventType::PassRetry,
         EventType::PromptRendered,
         EventType::LlmRequest,
-        EventType::LlmAttempt,
         EventType::LlmDelta,
         EventType::LlmResponse,
         EventType::LlmError,
@@ -187,7 +185,6 @@ impl EventType {
             EventType::PassRetry => "pass.retry",
             EventType::PromptRendered => "prompt.rendered",
             EventType::LlmRequest => "llm.request",
-            EventType::LlmAttempt => "llm.attempt",
             EventType::LlmDelta => "llm.delta",
             EventType::LlmResponse => "llm.response",
             EventType::LlmError => "llm.error",
@@ -576,36 +573,6 @@ pub fn llm_request(
             "toolCount": tools.as_array().map(Vec::len).unwrap_or(0),
             "messages": messages,
             "tools": tools,
-        }),
-    )
-}
-
-/// One provider attempt.
-#[allow(clippy::too_many_arguments)]
-pub fn llm_attempt(
-    session_id: impl Into<String>,
-    turn_id: Option<String>,
-    call_id: &str,
-    attempt_no: u32,
-    status: &str,
-    model: Option<&str>,
-    latency_ms: u64,
-    tokens_in: u32,
-    tokens_out: u32,
-) -> NewEvent {
-    NewEvent::new(
-        session_id,
-        turn_id,
-        EventType::LlmAttempt,
-        "llm.gateway",
-        model.map(str::to_owned),
-        json!({
-            "callId": call_id,
-            "attemptNo": attempt_no,
-            "status": status,
-            "model": model,
-            "latencyMs": latency_ms,
-            "usage": { "tokensIn": tokens_in, "tokensOut": tokens_out },
         }),
     )
 }

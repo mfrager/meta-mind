@@ -91,7 +91,6 @@ const records: Event[] = [
     reasoning: "matches the request",
   }),
   record(16, "internal.action", { pass: "process", component: "pipeline", action: "state.stage", ok: true }),
-  record(17, "llm.attempt", { callId: "c1", attemptNo: 1, status: "ok", latencyMs: 42 }),
 ];
 
 describe("CallViewer", () => {

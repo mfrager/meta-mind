@@ -1069,5 +1069,82 @@ dialog.mm-dialog::backdrop {
   text-underline-offset: 2px;
 }
 
+/* Code blocks: Streamdown draws two nested frames (the `code-block`
+ * container and the inner `code-block-body` each carry a 1px border),
+ * which reads as one thick frame. Drop the inner border so the block has
+ * a single hairline frame, and pull the rounding down to the xs step. */
+.markdown-body :where([data-streamdown="code-block"]) {
+  border-radius: var(--radius-sm);
+  max-width: 90%;
+  margin-right: auto;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.markdown-body :where([data-streamdown="code-block-body"]) {
+  border: 0;
+  border-radius: 0;
+  padding-left: 0.5rem;
+}
+
+/* Code-block header: slimmer strip (22px, down from 32px) with the language
+ * label set a touch larger to match the code text. */
+.markdown-body :where([data-streamdown="code-block-header"]) {
+  height: 1.375rem;
+  font-size: 0.8125rem;
+}
+
+/* Code-block actions: the copy/download buttons sit absolute over the
+ * container, so pin their strip to the header band (container p-2 offset +
+ * 22px header height) and center the buttons in it. Strip the grouping pill
+ * chrome and join the buttons into one segmented frame. */
+.markdown-body :where([data-streamdown="code-block-actions"]) {
+  top: 0.5rem;
+  right: 0.5rem;
+  height: 1.375rem;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.markdown-body :where([data-streamdown="code-block-actions"]) :where(button) {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--background);
+  padding: 0.25rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -1px;
+}
+
+.markdown-body :where([data-streamdown="code-block-actions"]) :where(button:first-child) {
+  border-top-left-radius: var(--radius-sm);
+  border-bottom-left-radius: var(--radius-sm);
+  margin-left: 0;
+}
+
+.markdown-body :where([data-streamdown="code-block-actions"]) :where(button:last-child) {
+  border-top-right-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+.markdown-body :where([data-streamdown="code-block-actions"]) :where(button:hover, button:focus-visible) {
+  position: relative;
+  z-index: 1;
+}
+
+.markdown-body :where([data-streamdown="raw-code-block"]) {
+  border-radius: var(--radius-sm);
+  max-width: 90%;
+  margin-right: auto;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
 @source "../node_modules/streamdown/dist/index.js";
 @source "../node_modules/@streamdown/code/dist/index.js";

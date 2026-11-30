@@ -112,17 +112,10 @@ impl LlmGateway {
         let session_id = Self::session_of(context);
         let turn_id = Self::turn_of(context);
         let tool_calls = serde_json::to_value(&response.tool_calls).unwrap_or(Value::Null);
-        let _ = self.store.append(event::llm_attempt(
-            session_id.clone(),
-            turn_id.clone(),
-            call_id,
-            1,
-            "ok",
-            Some(&response.model),
-            u64::from(response.usage.latency_ms),
-            response.usage.tokens_in,
-            response.usage.tokens_out,
-        ));
+        // No separate attempt row: the attempt number already rides on
+        // `llm.request` (`data.attempt`), and a retry is a new request with
+        // its own call id. The outcome (latency, usage, model) lives on the
+        // response row below.
         let _ = self.store.append(event::llm_response(
             session_id,
             turn_id,
@@ -285,11 +278,7 @@ impl DeltaSink for PublishingSink<'_> {
 pub fn is_gateway_event(event_type: EventType) -> bool {
     matches!(
         event_type,
-        EventType::LlmRequest
-            | EventType::LlmAttempt
-            | EventType::LlmDelta
-            | EventType::LlmResponse
-            | EventType::LlmError
+        EventType::LlmRequest | EventType::LlmDelta | EventType::LlmResponse | EventType::LlmError
     )
 }
 
