@@ -1,0 +1,20 @@
+[package]
+name = "mm-module-identity"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+name = "identity"
+
+[dependencies]
+mm-plugin-abi = { path = "../../crates/mm-plugin-abi" }
+serde_json = "1"
+
+# One audited dereference (copy the host table in `plugin_initialize`);
+# everything else is safe ABI helpers.
+[lints.rust]
+unsafe_code = "allow"

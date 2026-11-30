@@ -1,0 +1,54 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Core Being-substrate schema (Phase 1 skeleton).
+# Named graphs: urn:mm:graph:{identity,user,conversation,memory,goals,cognition,agent,capabilities}.
+# The full OWL/SKOS detail (goals, cognition, agent, capabilities) arrives in Phase 8.
+
+<urn:mm:Being> a owl:Class ;
+    rdfs:label "Being" ;
+    rdfs:comment "The Being itself, distinct from the user and the runtime process." .
+
+<urn:mm:Person> a owl:Class ;
+    rdfs:label "Person" ;
+    rdfs:comment "A person, including the primary user." .
+
+<urn:mm:Conversation> a owl:Class ;
+    rdfs:label "Conversation" ;
+    rdfs:comment "A persistent conversation object with a separately managed topic." .
+
+<urn:mm:Topic> a owl:Class ;
+    rdfs:label "Topic" ;
+    rdfs:comment "The current conversation subject. Absent label means <None>." .
+
+<urn:mm:name> a owl:DatatypeProperty ;
+    rdfs:domain owl:Thing ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "name" .
+
+<urn:mm:participant> a owl:ObjectProperty ;
+    rdfs:domain <urn:mm:Conversation> ;
+    rdfs:range owl:Thing ;
+    rdfs:label "participant" .
+
+<urn:mm:currentTopic> a owl:ObjectProperty ;
+    rdfs:domain <urn:mm:Conversation> ;
+    rdfs:range <urn:mm:Topic> ;
+    rdfs:label "current topic" .
+
+<urn:mm:label> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Topic> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "topic label" .
+
+<urn:mm:identityStatus> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Being> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "identity status" .
+
+<urn:mm:role> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Person> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "role" .

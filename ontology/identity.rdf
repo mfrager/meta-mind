@@ -1,0 +1,14 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Identity graph skeleton (urn:mm:graph:identity).
+# Seed individuals live in the store, not here; this file declares schema.
+
+<urn:mm:graph:identity> a owl:Ontology ;
+    rdfs:label "Identity graph" ;
+    rdfs:comment "The Being's identity, name, attributes, and continuity." .
+
+<urn:mm:being:self> a <urn:mm:Being> ;
+    rdfs:label "Being self placeholder (seeded from [being] being_name at boot)" .

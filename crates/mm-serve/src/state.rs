@@ -79,6 +79,8 @@ pub struct AppState {
     pub store: Arc<EventStore>,
     /// The one run coordinator.
     pub coordinator: Arc<RunCoordinator>,
+    /// The Being RDF graph engine (cubecast backend, Phase 1 substrate).
+    pub graph: Arc<mm_graph::GraphEngine>,
     /// Live run cancellations by turn id.
     pub runs:
         tokio::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
@@ -134,6 +136,17 @@ impl AppState {
         )?;
         let lock = ServerLock::acquire(&cfg.data_dir)?;
         let store = Arc::new(EventStore::new(&cfg.data_dir)?);
+        // Phase 1 substrate: one cubecast engine per process, seeded from
+        // `[being]`. `graph.in_memory = true` keeps route tests hermetic.
+        let graph = Arc::new(
+            mm_graph::GraphEngine::from_mm_config(
+                &cfg,
+                &cfg.being.being_name,
+                &cfg.being.user_name,
+                &cfg.being.user_role,
+            )
+            .map_err(AppError::from)?,
+        );
         // The concrete gateway feeds the yoagent loop. One journal, one consumer.
         let gateway = Arc::new(LlmGateway::new(client, store.clone()));
         let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir));
@@ -142,6 +155,7 @@ impl AppState {
             cfg,
             store,
             coordinator,
+            graph,
             runs: tokio::sync::Mutex::new(std::collections::HashMap::new()),
             metrics: Metrics::default(),
             _lock: lock,

@@ -23,3 +23,23 @@ model = "nvidia/nemotron-3.5-lightning-30b-a3b"
 # MM_CONTAINER_RUNTIME (default `docker`), MM_CONTAINER_IMAGE
 # (default `debian:stable-slim`), MM_CONTAINER_WORKSPACE_ROOT
 # (default `<data_dir>/container-workspaces`).
+
+# Cognitive substrate Phase 1: cubecast RDF backend + identity seed.
+# All values below are the defaults; uncomment to override.
+#
+#   [graph]
+#   backend = "cubecast"
+#   # path = "data/core/graph"  # default: <data_dir>/graph
+#   in_memory = false
+#   max_fragment_bytes = 65536
+#   tail_messages = 12
+#
+#   [being]
+#   being_name = "Configured Being Name"
+#   user_name = "Configured User Name"
+#   user_role = "primary-user"
+#
+#   [plugins]
+#   dir = "modules"
+#   build_dir = "target/mm-modules"
+#   auto_load = true

@@ -1,0 +1,29 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Memory graph skeleton (urn:mm:graph:memory).
+# Capabilities memory.store / memory.recall / memory.consolidate arrive in Phase 5.
+
+<urn:mm:graph:memory> a owl:Ontology ;
+    rdfs:label "Memory graph" ;
+    rdfs:comment "Stored, retrieved, associated, and consolidated memories." .
+
+<urn:mm:Memory> a owl:Class ;
+    rdfs:label "Memory" ;
+    rdfs:comment "One episodic or semantic memory entry." .
+
+<urn:mm:MemoryContext> a owl:Class ;
+    rdfs:label "MemoryContext" ;
+    rdfs:comment "Operation-scoped context block handed to the LLM (read-only snapshot)." .
+
+<urn:mm:memoryType> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Memory> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "memory type" .
+
+<urn:mm:content> a owl:DatatypeProperty ;
+    rdfs:domain <urn:mm:Memory> ;
+    rdfs:range rdfs:Literal ;
+    rdfs:label "memory content" .

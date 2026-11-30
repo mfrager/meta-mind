@@ -4,14 +4,17 @@
 # Phase 6 deleted mm-cme and mm-process (single coordinator path); the agent
 # loops track added mm-agent, mm-agent-runtime, mm-agent-yoagent,
 # mm-runtime-bashkit, and mm-runtime-environment. Phase 7 adds
-# mm-runtime-container (second environment backend).
+# mm-runtime-container (second environment backend). Cognitive substrate
+# Phase 1 adds mm-graph (cubecast RDF backend); Phase 2 adds mm-plugin-abi
+# (frozen C ABI) and mm-sharedlib (native loader, sole workspace unsafe
+# owner alongside the ABI helpers).
 set -euo pipefail
 
 actual=$(cargo metadata --no-deps --format-version 1 \
   | python3 -c 'import json,sys; print("\n".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"])))')
 # LC_ALL=C keeps the ordering identical to the Python `sorted()` below.
 expected=$(printf '%s\n' \
-  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-core mm-llm mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve | LC_ALL=C sort)
+  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-core mm-graph mm-llm mm-plugin-abi mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve mm-sharedlib | LC_ALL=C sort)
 
 if [ "$actual" != "$expected" ]; then
   echo "unexpected workspace members:"
@@ -64,4 +67,16 @@ if bad:
 print("v3 fixtures: envelope ok")
 PY
 
-echo "core-only guard: ok (11 crates, no archived imports, no retired frontend surfaces)"
+# Cognitive substrate Phase 2: `unsafe` blocks are confined to the FFI
+# boundary. `mm-plugin-abi` validates ptr/len handoff; `mm-sharedlib` wraps
+# libloading. Matches real `unsafe` usage (blocks, fns, allows), not the
+# `forbid(unsafe_code)` lint attribute every other crate carries.
+unsafe_files=$(rg -l --no-messages 'allow\(unsafe_code\)|unsafe\s*\{|unsafe\s+fn|unsafe\s+extern' crates --glob '*.rs' --glob '!target' || true)
+for file in $unsafe_files; do
+  case "$file" in
+    crates/mm-plugin-abi/*|crates/mm-sharedlib/*) ;;
+    *) echo "unexpected unsafe outside the FFI boundary: $file" >&2; exit 1;;
+  esac
+done
+
+echo "core-only guard: ok (14 crates, no archived imports, no retired frontend surfaces)"

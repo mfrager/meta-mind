@@ -102,6 +102,96 @@ impl Default for AgentstreamConfig {
     }
 }
 
+/// RDF graph backend selection (`[graph]`).
+///
+/// Phase 1 opens one cubecast engine per server process. `path` defaults to
+/// `<data_dir>/graph`; `in_memory = true` forces a volatile store for tests.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GraphConfig {
+    /// Backend id (`"cubecast"` — the only v1 value).
+    pub backend: String,
+    /// Explicit database directory. Defaults to `<data_dir>/graph`.
+    pub path: Option<PathBuf>,
+    /// Force an in-memory store even when a path is configured.
+    pub in_memory: bool,
+    /// Maximum RDF/XML fragment bytes handed to the LLM.
+    pub max_fragment_bytes: usize,
+    /// Conversation tail length for the topic protocol.
+    pub tail_messages: usize,
+}
+
+impl Default for GraphConfig {
+    fn default() -> Self {
+        Self {
+            backend: "cubecast".into(),
+            path: None,
+            in_memory: false,
+            max_fragment_bytes: 65536,
+            tail_messages: 12,
+        }
+    }
+}
+
+impl GraphConfig {
+    /// Resolves the storage directory, defaulting to `<data_dir>/graph`.
+    #[must_use]
+    pub fn storage_path(&self, data_dir: &Path) -> PathBuf {
+        self.path.clone().unwrap_or_else(|| data_dir.join("graph"))
+    }
+}
+
+/// Being and user identity (`[being]`).
+///
+/// Names come from configuration only and are seeded into the RDF identity
+/// and user graphs at boot. They are never guessed from account labels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BeingConfig {
+    /// The Being's configured name.
+    pub being_name: String,
+    /// The primary user's configured name.
+    pub user_name: String,
+    /// The user's role label.
+    pub user_role: String,
+}
+
+impl Default for BeingConfig {
+    fn default() -> Self {
+        Self {
+            being_name: "Configured Being Name".into(),
+            user_name: "Configured User Name".into(),
+            user_role: "primary-user".into(),
+        }
+    }
+}
+
+/// Native plugin modules (`[plugins]`).
+///
+/// Phase 1 only records the directories and autoload flag; loading arrives
+/// in Phase 2 (`mm-sharedlib`). Modules live outside the workspace
+/// (`exclude = ["modules/**"]`) so rebuilding one never rebuilds the host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginsConfig {
+    /// Directory holding `modules/<id>/manifest.json` + built libraries.
+    pub dir: PathBuf,
+    /// Build output root (`target/mm-modules/<id>/`).
+    pub build_dir: PathBuf,
+    /// Load all discovered modules at boot (Phase 2 behaviour).
+    pub auto_load: bool,
+}
+
+impl Default for PluginsConfig {
+    fn default() -> Self {
+        Self {
+            dir: PathBuf::from("modules"),
+            build_dir: PathBuf::from("target/mm-modules"),
+            auto_load: true,
+        }
+    }
+}
+
 /// The server configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -120,6 +210,12 @@ pub struct Config {
     pub runtime_environment: RuntimeEnvironmentConfig,
     /// Agentstream gateway posture.
     pub agentstream: AgentstreamConfig,
+    /// RDF graph backend selection.
+    pub graph: GraphConfig,
+    /// Being and user identity.
+    pub being: BeingConfig,
+    /// Native plugin modules.
+    pub plugins: PluginsConfig,
 }
 
 impl Default for Config {
@@ -132,6 +228,9 @@ impl Default for Config {
             agent: AgentConfig::default(),
             runtime_environment: RuntimeEnvironmentConfig::default(),
             agentstream: AgentstreamConfig::default(),
+            graph: GraphConfig::default(),
+            being: BeingConfig::default(),
+            plugins: PluginsConfig::default(),
         }
     }
 }
@@ -236,5 +335,44 @@ mod tests {
     fn a_missing_file_is_the_default() {
         let config = Config::load("/definitely/not/server.toml").unwrap();
         assert_eq!(config, Config::default());
+    }
+
+    #[test]
+    fn graph_being_plugins_sections_parse() {
+        let config = Config::from_toml(
+            "[graph]\nbackend = \"cubecast\"\nin_memory = true\nmax_fragment_bytes = 1024\n\
+             [being]\nbeing_name = \"Test Being\"\nuser_name = \"Test User\"\n\
+             [plugins]\nauto_load = false\n",
+        )
+        .unwrap();
+        assert_eq!(config.graph.backend, "cubecast");
+        assert!(config.graph.in_memory);
+        assert_eq!(config.graph.max_fragment_bytes, 1024);
+        assert_eq!(config.graph.tail_messages, 12);
+        assert_eq!(config.being.being_name, "Test Being");
+        assert_eq!(config.being.user_name, "Test User");
+        assert_eq!(config.being.user_role, "primary-user");
+        assert!(!config.plugins.auto_load);
+    }
+
+    #[test]
+    fn graph_storage_path_defaults_to_data_dir() {
+        let config = Config::default();
+        assert_eq!(
+            config.graph.storage_path(&config.data_dir),
+            Path::new("data/core/graph")
+        );
+        let explicit = Config::from_toml("[graph]\npath = \"custom/graph\"\n").unwrap();
+        assert_eq!(
+            explicit.graph.storage_path(explicit.data_dir.as_path()),
+            Path::new("custom/graph")
+        );
+    }
+
+    #[test]
+    fn graph_sections_reject_unknown_keys() {
+        assert!(Config::from_toml("[graph]\nbogus = 1\n").is_err());
+        assert!(Config::from_toml("[being]\nbogus = 1\n").is_err());
+        assert!(Config::from_toml("[plugins]\nbogus = 1\n").is_err());
     }
 }

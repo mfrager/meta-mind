@@ -1,0 +1,28 @@
+[package]
+name = "mm-sharedlib"
+description = "Native plugin module loader and capability registry (sole unsafe owner for libloading)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Exception to the workspace `forbid(unsafe_code)`: `libloading` symbol
+# lookup and FFI handoff inherently require `unsafe` (see `#![allow]` in
+# src/lib.rs). Opts out of workspace lints because `forbid` cannot be
+# overridden per-lint; clippy posture mirrors workspace.
+[lints.rust]
+unsafe_code = "allow"
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+mm-core = { workspace = true }
+mm-plugin-abi = { workspace = true }
+libloading = "0.8"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = "2"
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

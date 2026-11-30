@@ -1,0 +1,13 @@
+{
+  "id": "identity",
+  "version": "0.1.0",
+  "abi_version": 1,
+  "library": "libidentity.so",
+  "capabilities": [
+    "identity.inspect",
+    "identity.update"
+  ],
+  "graphs": [
+    "urn:mm:graph:identity"
+  ]
+}

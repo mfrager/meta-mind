@@ -1,0 +1,20 @@
+[package]
+name = "mm-plugin-abi"
+description = "Stable C ABI between the Metamind host and independently compiled native plugin modules (frozen at ABI_VERSION = 1)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Exception to the workspace `forbid(unsafe_code)`: raw ptr/len handoff at
+# the C ABI boundary inherently requires `unsafe`. Every block validates
+# null/length/UTF-8 first (see lib.rs). Opts out of workspace lints because
+# `forbid` cannot be overridden per-lint; clippy posture mirrors workspace.
+[lints.rust]
+unsafe_code = "allow"
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

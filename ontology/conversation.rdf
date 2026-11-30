@@ -1,0 +1,17 @@
+@prefix mm: <urn:mm:> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# Conversation graph skeleton (urn:mm:graph:conversation).
+# <None> is a controller sentinel for "no topic" and is never persisted here.
+
+<urn:mm:graph:conversation> a owl:Ontology ;
+    rdfs:label "Conversation graph" ;
+    rdfs:comment "Conversation history, current topic link, and participants." .
+
+<urn:mm:conversation:current> a <urn:mm:Conversation> ;
+    rdfs:label "Current conversation placeholder (seeded at boot)" .
+
+<urn:mm:topic:current> a <urn:mm:Topic> ;
+    rdfs:label "Current topic placeholder (label set by topic.refresh)" .

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["archive/**"]
+exclude = ["archive/**", "modules/**", "target/mm-modules/**"]
 members = [
     "crates/mm-core",
     "crates/mm-prompt",
@@ -13,6 +13,9 @@ members = [
     "crates/mm-runtime-bashkit",
     "crates/mm-runtime-container",
     "crates/mm-agent-runtime",
+    "crates/mm-graph",
+    "crates/mm-plugin-abi",
+    "crates/mm-sharedlib",
 ]
 
 [workspace.package]
@@ -56,6 +59,16 @@ mm-agent-yoagent = { path = "crates/mm-agent-yoagent" }
 mm-runtime-bashkit = { path = "crates/mm-runtime-bashkit" }
 mm-runtime-container = { path = "crates/mm-runtime-container" }
 mm-agent-runtime = { path = "crates/mm-agent-runtime" }
+mm-graph = { path = "crates/mm-graph" }
+mm-plugin-abi = { path = "crates/mm-plugin-abi" }
+mm-sharedlib = { path = "crates/mm-sharedlib" }
+libloading = "0.8"
+# RDF backend: cubecast engine (Oxigraph + RocksDB). Phase 1 uses only the
+# `graph` feature (storage + multi-graph backend); `application` and the
+# schema/inference layers arrive in later phases. Pinned to rev 6660668
+# (see infodocs/graph-and-plugins.md). Requires system RocksDB
+# (`pkg-config --modversion rocksdb`), libclang, and a C++20 compiler.
+cubecast = { path = "/home/mfrager/Build/cubecast/crates/cubecast", default-features = false, features = ["graph"] }
 yoagent = { version = "0.27.9", default-features = false }
 
 # --- dev ---
