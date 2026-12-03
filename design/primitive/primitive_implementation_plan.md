@@ -1,9 +1,10 @@
 # Metamind AI Primitive System — Detailed 12-Phase Implementation Plan
 
-**Version:** 2.0 (expanded build + test specification)
+**Version:** 3.0 (RDF/OWL representation expansion)
 **Status:** Design proposal, implementation-ready. **Scope:** the AI primitive system as a *service provider* to the Metamind runtime and its yoagent loop — not a replacement loop, not a second agent.
 **Naming:** family implementations are `*Frame`: `ToolFrame`, `CodeFrame`, `MathFrame`, `KnowledgeFrame`, `AgentFrame`, `DevFrame`, `NavigationFrame`, `HarnessFrame`. Catalogs are `ToolFace`, `CodeFace`. Coordinators are descriptive: `ToolRequestOrchestrator` (HEART), `RepositoryAssembler` (LEGO), `RepositoryChangeCoordinator` (HERMES), `NeedDrivenSearchCoordinator` (ANTMAN), `HarnessComposer` (STITCH), `SourceLearn`.
 **Hard exclusions:** no latent communication between LLMs; no KV-cache exchange, export/import, concatenation, RoPE re-indexing, or shared-parameter inference backends. `AgentFrame` is text-and-artifact only.
+**RDF/OWL layer:** every critical structure in §2.3 (descriptor, version, interface, resource, dependency, constraint, task graph, activation, message, evidence, verification report, usage, publication, validation lineage) has an OWL class, an ABox mapping, a named graph, a shape check, and a load/store path through `cubecast`. §13 is normative: it fixes the TBox, the IRI grammar, the graph layout, the query catalog, the Rust interface, and the ontology test plan. §13.18 assigns the RDF increment of each of the twelve phases; an increment is part of that phase's exit gate.
 
 Primary sources: `design/primitive/HEELO.html` (Jin et al., arXiv 2611.07461), `design/primitive/Freehand.html` (Zeng et al., arXiv 2612.02442), `design/primitive/primitive_design1.md`, `design/primitive/primitive_design2.md`.
 
@@ -44,7 +45,7 @@ This section is the contract the rest of the plan is checked against. If a phase
 | `(v_t,φ_t)=VERIFY(q,Π_t,S_t,o_t)`, `φ_t=(e_t,I_t,u_t)` | verdict, failures, implicated primitives, guidance | Phase 4 verifier + per-family profiles |
 | `C_{t+1}=C_t∪{φ_t}`, `Π_{t+1}=COMPOSE(q,C_{t+1};L,Π_t,φ_t)` (Eq. 6) | selective revision on evidence | Phase 5 scheduler + Phase 12b revision manager |
 | `L_{k+1}=L_k⊕{P̃: VALIDATE(P̃)=pass}` (Eq. 7) | validated library growth | Phase 12c publish pipeline |
-| `|A_q| ≤ K(q) ≤ ρD(q) ≤ min{|L_q|, ρD(q)}` (Prop. 3.1) | demand-bounded activation | Phase 9 counters; Phase 12e checks |
+| `\|A_q\| ≤ K(q) ≤ ρD(q) ≤ min{\|L_q\|, ρD(q)}` (Prop. 3.1) | demand-bounded activation | Phase 9 counters; Phase 12e checks |
 | `Γ_fixed = Σ min(μ_i ḡ_i, (1−μ_i)κ̄_i)` (Prop. 3.2) | when per-task composition beats fixed | Phase 11 fixed arms; Phase 12e estimator |
 | `hit@k ≤ 1[S_m(q)∩U_q ≠ ∅]` (Prop. 3.3) | retrieval ceiling | Phase 2 retrieval accounting; Phase 10/12e |
 
@@ -111,6 +112,8 @@ Primitive services: registry · discovery · messaging · verify · graph/schedu
                     tool-frame · code-frame · math-frame · knowledge-frame
                     agent-frame · dev-frame · navigation-frame · harness-frame
    │
+   ├──► cubecast RDF (§13): catalog · task · validation · provenance · usage · release
+   │
    └──► evidence/, graph.json, mailbox/, internal.action events ──► agentstream (immutable) ──► SSE/snapshot
 ```
 
@@ -120,7 +123,9 @@ Rules: frames never call the provider directly; frames never add model tools; fr
 
 ```
 mm-primitive-core      ← no deps on frames; ids, descriptors, messages, evidence, budgets, errors
-mm-primitive-registry  ← core, mm-graph/substrate, artifact store
+mm-primitive-ontology  ← core, cubecast (features "graph", "owl"), mm-graph; TTL bootstrap,
+                         encoders/decoders, shape checks, query catalog, export/import
+mm-primitive-registry  ← core, mm-primitive-ontology, mm-graph/substrate, artifact store
 mm-primitive-discovery ← core, registry, resident model
 mm-primitive-messaging ← core, workspace mailbox
 mm-primitive-verify    ← core, environment, artifact store
@@ -225,6 +230,8 @@ pub struct TaskGraph { pub id: GraphId, pub task_id: TaskId,
 - **Relational/embedded** (registry, versions, validation records, usage ledger): tables `primitives`, `primitive_versions`, `resources`, `dependencies`, `assessments`, `validations`, `activations`, `messages`, `evidence`, `reports`, `usage`.
 - **Graph** (`mm-graph`/`mm-substrate`, named graphs): descriptor relations, family membership, dependency edges, provenance, validation lineage, knowledge-frame entities/units/citations. Never store executable payloads or tensors.
 - **Object store** (content-addressed): implementations, contracts, source snapshots, Lean scaffolds, territory indexes, test bundles. `ArtifactRef{id,version,hash,media_type,size}` is the only handle that crosses a boundary.
+
+**Source-of-truth split (normative; specified in §13.2).** The graph bullet is not a cache. `cubecast` is the system of record for the semantic records — library primitives and versions, descriptors, publications, validation lineage, task graphs, activations, messages, evidence, verification reports, usage records, and provenance. The relational tables of §10.4 are the durable write-ahead journal for in-flight counters plus a materialized read model rebuilt from RDF; the workspace JSON files (`graph.json`, `state.json`, `evidence/`) are projections generated *from* RDF at each checkpoint and are never the source for a decision. A resume or a cross-task query must succeed with the workspace projections deleted.
 - **Workspace** (per task, model-visible): `task.json`, `transcript.json`, `state.json`, `graph.json`, `mailbox/`, `artifacts/`, `evidence/`, `scripts/`, `logs/`, `checkpoints/`.
 - **Immutable audit**: agentstream JSONL. Every frame action writes `internal.action{frame, primitive_id, version, node, outcome, usage}`; failures write `internal.error`; commits write `state.updated`.
 
@@ -277,6 +284,7 @@ Fixtures pin: model responses (recorded), retrieval indexes, artifact hashes, cl
 5. **Adversarial/negative** — the failure cases each phase must reject.
 6. **Evaluation/benchmark** — small but real task sets measuring the paper's directional effects.
 7. **Soak/perf** — concurrency, long-horizon memory, library-size scaling.
+8. **Ontology round-trip** — encode → store → query → decode → compare for every record type in §13.8, with golden TTL, hash equality, and shape-check coverage (positive and violating instance per check). This layer is what proves the RDF representation is load-bearing rather than an archive.
 
 ### 3.2 Fixtures and doubles
 
@@ -296,9 +304,14 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                      # unit+property+contract+integration (mock)
 cargo test -p <crate> --features container-live   # MM_CONTAINER_LIVE=1, nightly
+cargo test -p mm-primitive-ontology         # encode/decode, shape checks, query catalog, reload
+cargo test -p mm-primitive-ontology --features cubecast-persistent   # RocksDB round trip
 scripts/check-no-latent.sh                  # grep gate for KV/latent symbols
 scripts/check-static-prefix.sh              # fails if prompt/tool-schema tokens exceed budget
 scripts/check-descriptor-isolation.sh       # descriptor search must not load resources
+scripts/check-ontology-sync.sh              # every prim: IRI in Rust constants is declared in
+                                            # ontology/primitive/*.ttl and vice versa; no orphans
+scripts/check-ontology-shapes.sh            # runs the S1–S22 shape queries against the golden store
 ```
 
 Coverage expectations: every public contract type has a round-trip test; every error variant is produced by at least one test; every gate (grounding, preservation, commitment, contract, safety) has a positive and a negative test; every phase's acceptance list is executable.
@@ -316,6 +329,8 @@ Prompt injection inside tool output/documents; malicious tool response; truncate
 ## 4. The 12 phases
 
 Each phase is specified as: **Goal · Paper grounding · Design · Build steps · Interfaces · Config & defaults · Telemetry · Failure modes · Acceptance · Test plan (unit / property / contract / integration / adversarial / evaluation / perf) · Exit gate.**
+
+Every phase also carries one RDF increment, listed in §13.18: the record types it must encode, the graph it writes, the shape checks it must pass, and the queries it must answer. The increment is part of the phase's exit gate, not a parallel workstream, because a record that cannot be stored and reloaded cannot be audited, diffed, or reasoned about across tasks.
 
 ---
 
@@ -950,7 +965,7 @@ Milestones:
 - **M4 (end P11):** all eight families implemented; compiler + guard enforced.
 - **M5 (end P12):** publish pipeline, autonomy profiles, full ablation matrix, real-world suite report.
 
-Definition of done for the programme: every obligation O1–O14 has a machine-checked test; every phase exit gate is in CI; the twelve V-experiments (§12) have reports with pass/fail verdicts and the ten negative controls all reject; the evaluation report is reproducible from a clean checkout with recorded fixtures; the latent gate is green; no model-facing tool beyond `bash` has been added; the system can run a task with zero primitives, one primitive, or a composed graph, and the model chooses.
+Definition of done for the programme: every obligation O1–O14 has a machine-checked test; every phase exit gate is in CI; the fourteen V-experiments (§12) have reports with pass/fail verdicts and the fourteen negative controls all reject; the evaluation report is reproducible from a clean checkout with recorded fixtures; the latent gate is green; no model-facing tool beyond `bash` has been added; the system can run a task with zero primitives, one primitive, or a composed graph, and the model chooses. For the RDF layer specifically: every record type in §13.8 round-trips with equal `jsonHash` and `rdfHash`; all S1–S22 shape checks have a passing and a violating fixture; a paused task resumes correctly with its workspace projections deleted; and the ontology release loads idempotently into a fresh store and into a store already at the previous release.
 
 ## 8. Requirement → test traceability
 
@@ -1207,7 +1222,7 @@ Existing Metamind behavior is preserved: the `v1:bash:1` tool revision stays; pr
 
 Unit and integration tests prove the code does what the design says. The V-suite proves the *paper's claims hold in this build* — each experiment is a pre-registered comparison with fixed fixtures, fixed arms, budget parity, and a recorded report. V-experiments are not "nice to have": a phase whose V-experiment cannot run is not complete, because an unmeasured mechanism can silently become decoration.
 
-**Harness mechanics (shared).** Each experiment declares: hypothesis, fixtures, arms, controlled variables (backbone, assets, tests, total inference budget), metrics, pass criteria, statistical test, and the report path under `evaluation/reports/<id>.json`. Runs are task-paired; stochastic paths get ≥5 seeds; results report mean ± SD and a paired permutation or cluster bootstrap by task family. Budget parity is enforced by a shared `UsageLedger` that aborts the run if an arm exceeds the cap. Fixtures are frozen by hash; library construction never sees held-out outcomes. Reports include cost decomposition (composition / execution / revision / verification) so an arm cannot win by hiding cost.
+**Harness mechanics (shared).** Each experiment declares: hypothesis, fixtures, arms, controlled variables (backbone, assets, tests, total inference budget), metrics, pass criteria, statistical test, and the report path under `evaluation/reports/<id>.json`. Runs are task-paired; stochastic paths get ≥5 seeds; results report mean ± SD and a paired permutation or cluster bootstrap by task family. Budget parity is enforced by a shared `UsageLedger` that aborts the run if an arm exceeds the cap. Fixtures are frozen by hash; library construction never sees held-out outcomes. Reports include cost decomposition (composition / execution / revision / verification) so an arm cannot win by hiding cost. V13 and V14 are the two experiments that test the RDF layer itself; they use the same report schema, with `restore` and `query` cost items added.
 
 ### 12.1 V1 — competence travels with the resource (Tool)
 
@@ -1317,7 +1332,25 @@ Unit and integration tests prove the code does what the design says. The V-suite
 **Pass criteria.** on the frontier tier, minimal ≥ structured and mandatory composition is worse; on the weak tier, structured > minimal; the default stays minimal unless a task class shows otherwise. If the frontier ordering does not reproduce, the *autonomy defaults* are wrong and must be re-measured before release, not argued away.
 **Statistics.** interaction test (tier × scaffolding) with paired bootstrap.
 
-### 12.13 Negative controls (must fail)
+### 12.13 V13 — the graph is the record, not a mirror
+
+**Hypothesis.** After a process restart, an export/import cycle, or deletion of the workspace projections, every decision the system makes is identical, because no decision-relevant fact lives only in a JSON file.
+**Fixtures.** 30 tasks paused at three points (after composition, after a failed verification, before publish), each with a workspace projection that can be deleted independently; one forced kill between the RDF commit and the journal clear.
+**Arms.** (a) JSON registry/workspace only; (b) RDF catalog + workspace projection; (c) RDF catalog with the projection deleted before resume; (d) RDF catalog restored from a N-Quads export into a fresh store.
+**Metrics.** resume success rate; decision-equivalence rate (activation set, verification verdict and implicated set, publish decision, cost total); artifact hash match; restore wall time.
+**Pass criteria.** (b), (c), and (d) equal (a)'s pre-pause decisions on 100% of tasks; (a) fails every cross-task query (dependents, lineage) and at least one resume; no decision differs when the projection is deleted; the kill test loses no committed record and duplicates none.
+**Statistics.** exact per-task assertions; report restore-time distribution.
+
+### 12.14 V14 — graph-backed catalog answers equal the in-memory index
+
+**Hypothesis.** SPARQL over `urn:mm:graph:prim:catalog` is a real selection path, not an archive: candidate sets match the in-memory index exactly at 10k descriptors and stay inside the latency budget.
+**Fixtures.** 10,000 synthetic descriptors (8 families, realistic label/interface size, 3 versions each for 10%), 500 frozen queries (family filter, substring, dependency closure depth 1–5, published-version resolution), and a concurrent publisher invalidating the cache mid-run.
+**Arms.** in-memory index only; RDF query only; RDF query + generation-keyed cache.
+**Metrics.** set equality of returned candidate IDs (not order), recall@5 difference, p95/p99 latency, stale-hit count after publish, composition cost share.
+**Pass criteria.** RDF-only set equality on 500/500 queries; p95 ≤ 250 ms, p99 ≤ 600 ms; zero stale hits in the cache arm (generation bump is observable); cache arm not slower than the index arm beyond 10%.
+**Statistics.** per-query exact equality; latency quantiles with bootstrap CIs.
+
+### 12.15 Negative controls (must fail)
 
 Each of these is a test that asserts a *bad* configuration is rejected, so a green suite cannot be achieved by weakening checks:
 
@@ -1331,7 +1364,1457 @@ Each of these is a test that asserts a *bad* configuration is rejected, so a gre
 - `NC8` a need is marked resolved by a worker without evidence (must stay unresolved).
 - `NC9` a primitive call injects text that changes the system prompt (must have no effect).
 - `NC10` a latent/KV symbol appears in `mm-agent-frame` (build must fail).
+- `NC11` a descriptor whose recomputed `rdfHash` differs from the stored `prim:rdfHash` is accepted on load (must be rejected as `OntologyDrift`).
+- `NC12` a second publication reuses an existing version IRI and silently overwrites its quads (must be rejected; versions are immutable).
+- `NC13` a passing verification report cites evidence about an artifact that does not exist in the store (must be rejected at report write).
+- `NC14` a task graph with a cycle over blocking channels is stored as valid (must be rejected before the graph is written).
 
-### 12.14 Reporting and gates
+### 12.16 Reporting and gates
 
-A release candidate ships with: the V-report bundle, the negative-control results, the static-prefix budget report, the false-pass audit sample, and the cost decomposition table. Phase exit gates consume V-results where the phase owns a mechanism (P3→V1, P4→V2, P5→V3/V7, P6→V6/V8, P7→V4-partial, P8→V9, P9→V10, P10→V5, P11→V4, P12→V11/V12). A mechanism with a failed V-result is either fixed, or explicitly downgraded in the design (feature-flagged off, documented as unvalidated) — never silently kept.
+A release candidate ships with: the V-report bundle, the negative-control results, the static-prefix budget report, the false-pass audit sample, the cost decomposition table, and the ontology conformance report (shape-check coverage, round-trip hashes, release-load log). Phase exit gates consume V-results where the phase owns a mechanism (P3→V1, P4→V2, P5→V3/V7, P6→V6/V8, P7→V4-partial, P8→V9, P9→V10, P10→V5, P11→V4, P12→V11/V12; the RDF increments of P2/P4/P5/P9/P12→V13/V14). A mechanism with a failed V-result is either fixed, or explicitly downgraded in the design (feature-flagged off, documented as unvalidated) — never silently kept.
+
+---
+
+## 13. RDF/OWL representation on cubecast
+
+This section designs the semantic layer for every structure the rest of the plan treats as critical. It is written to be implementable against the `cubecast` engine as it exists (pinned at revision `6660668` in `infodocs/graph-and-plugins.md`), not against an idealized RDF store: the constraints that shape the design — no RDF-star, no reasoner in the OWL manager, graph IRIs registered ahead of time, one writer per RocksDB directory, serialization only on the single-store adapter — are stated where they bite.
+
+### 13.0 Scope, design rules, and non-goals
+
+The graph is the place where the system's *semantic* facts live: what a primitive is, what it promises, what version was published, which activation produced which artifact, what evidence was observed, what failed, what was implicated, what it cost, and where it came from. It is not a second copy of the workspace and not a blob store.
+
+**Design rules (normative).**
+
+- **R1 — Semantics, not bytes.** Only handles cross into RDF. Implementations, repository snapshots, Lean scaffolds, territory indexes, test bundles, and model transcripts stay in the object store or workspace; the graph holds `Artifact` nodes with hashes and media types. Tensors and KV-cache material are excluded outright (§1.4).
+- **R2 — Every stored record has a stable IRI.** Stored data contains no blank nodes. Blank nodes are permitted only inside the TBox (restriction expressions) and are never admitted by the ABox writer. Reason: blank-node scope is engine-local, blank-node subjects cannot be written to a read-only satellite, and hashing/round-trip comparison needs identity that survives export and reload.
+- **R3 — OWL is the vocabulary of record; enforcement is code plus shapes.** `cubecast`'s OWL manager stores and validates schema structure but does not reason over cardinalities or disjointness. Therefore every axiom that matters operationally has a corresponding S-check (§13.11) and a Rust validator call on the write path. An axiom without a check is documentation; an axiom with a check is a guarantee.
+- **R4 — A bounded, pre-registered graph set.** `cubecast`'s multi-graph registry is file-authoritative and has no online graph creation; unregistered graphs yield empty results and failed writes. The primitive layer therefore uses a fixed graph list (§13.3) plus yearly read-only archive graphs declared at deploy time. Per-task graphs are *not* created dynamically.
+- **R5 — Versions are immutable; only pointers move.** A `prim:PrimitiveVersion` node and its subgraph are written once. Nothing rewrites one. Publication adds a `prim:Publication`; withdrawal timestamps that publication and records the reason in a provenance activity. This is O10 made physical.
+- **R6 — No RDF-star.** `cubecast` reports quoted triples as `Unsupported`. Every statement that needs identity or attributes is reified as a named node (§13.9): dependency edges, task edges, observations, implications, and validation checks.
+- **R7 — Every multi-quad write is one transaction.** `RdfTransaction` commits atomically and rolls back on drop. Record writes that span more than one node (descriptor + interface + constraints, report + failures + implications) use it.
+- **R8 — Export must be sufficient to rebuild.** A full N-Quads export of the primitive graphs, loaded into an empty store at the same ontology release, must reproduce every decision (V13). Anything needed for that but absent from the export is a design bug.
+- **R9 — The model never sees SPARQL and never names a graph.** The single `bash` tool reaches typed CLI commands only (§2.5); SPARQL is an internal capability of the primitive service and of the `graph` tool's permission-checked read path.
+- **R10 — The ontology ships with the binary.** TBox modules are embedded with `include_str!` and loaded at boot, so a deployment cannot run code against a newer or older vocabulary than it was built with.
+
+**What the graph is for (each use is a §13.13 query).**
+
+1. *Selection* — find candidates by family, capability text, scope, and constraint compatibility without loading resources (O1, O7).
+2. *Closure* — compute a primitive's dependency closure and, in reverse, everything a change would affect (revision impact, O9).
+3. *Lineage* — reconstruct which validation run, evidence, and donor revision admitted a published version (O10).
+4. *Attribution* — given a failure, find the activation, artifact, producer, and version it implicates, and every other task that version has failed in (O8, diagnosis).
+5. *Accounting* — roll usage up by task, scope, family, and version, so per-completed-task cost is recomputable after the fact (Freehand meter, §2.6).
+6. *Audit* — answer “why is this here?” for any record by following `prov:` edges, without replaying a transcript.
+
+**Non-goals.** No general OWL DL reasoning or consistency checking; no SHACL engine (shapes are SPARQL queries plus Rust checks); no full-text index in the graph (substring search is bounded and budgeted, §13.21); no storage of prompts, transcripts, secrets, tokens, or artifact bytes; no cross-store transactions; no per-tenant graph explosion.
+
+### 13.1 Why the semantic layer is RDF and not another table
+
+The alternative — more columns in §10.4 — fails on exactly the operations the paper's mechanisms need. Dependency closure is transitive and recursive; revision impact is a reverse walk over provenance; validation lineage is n-ary (candidate → checks → evidence → run → donor); evidence is polymorphic in its subject (artifact, component, need, citation set, version); messages form a graph, not a queue; and the same record type is written by eight families with family-specific extensions. In a relational schema each of those becomes either a recursive CTE, a nullable-column fan, or a join table per family. In RDF each is a predicate, and the query is a property path. The cost is real — scan-heavy text search, careful canonicalization, no schema migrations for free — and §13.21 budgets it rather than pretending it away.
+
+OWL (rather than plain RDFS) is used because the descriptor is a *contract*: families are disjoint, a version has exactly one interface and one validation profile, resources are typed, and a publication points at exactly one validated version. Declaring those axioms gives the schema a single checked representation, lets `cubecast`'s OWL manager answer hierarchy and applicability questions, and makes the TBox diffable in review. Enforcement stays in code because the engine does not reason (§13.0 R3).
+
+### 13.2 Source-of-truth split (amends §2.4 and §10.4)
+
+| Store | Holds | Authority | Rebuild direction | Consequence of loss |
+|---|---|---|---|---|
+| **cubecast RDF** (7 graphs) | descriptors and versions, interfaces, resources, dependencies, constraints, profiles, publications, validation records and checks, task graphs, activations, edges, messages, evidence, verification reports, usage records, provenance, ontology releases | **system of record** for every semantic record | — | task cannot be resumed or audited; publish lineage unprovable |
+| **Relational journal** (§10.4) | in-flight usage counters, per-round activation counters, publish queue state | write-ahead journal while a round is open; reconciled then cleared | replayed into RDF at round boundary and task end; on crash, replayed at boot | at most the open round's counters, recoverable from agentstream |
+| **Workspace JSON** (`graph.json`, `state.json`, `mailbox/`, `evidence/`) | the model-visible projection of the current task | projection only | generated from RDF at every checkpoint | none for decisions; the model loses its view until regenerated |
+| **Agentstream JSONL** | immutable request/response/action/commit audit | independent audit, not derived from RDF | — | audit gap (not a state gap) |
+| **Object store** | artifact bytes by hash | system of record for bytes | referenced by `prim:Artifact` | artifacts unresolvable; evidence cannot be re-run |
+
+Rules that follow from the split:
+
+- A write is acknowledged to the coordinator only after the RDF transaction commits. The journal row is deleted after commit; a row still present at boot means “replay me”, and replay is idempotent by record IRI (R5, R7).
+- `graph.json` is regenerated from RDF when the task resumes, when the projection digest in `state.json` does not match the RDF task revision, and on `graph status`. It is never edited by the model.
+- `evidence/` files are the human-readable rendering of `prim:Evidence` nodes; the node is authoritative. A missing file is regenerated; a differing file is an error (`OntologyDrift`), not a silent overwrite.
+- §10.4's tables remain valid DDL, but their role is restated: `primitives`, `primitive_versions`, `validations`, `activations`, `usage` are the journal and the read model, not the record. The `descriptor_json` column becomes a cache whose hash must match `prim:descriptorHash`.
+
+### 13.3 Namespaces, IRI grammar, and graph layout
+
+**Namespaces.**
+
+| Prefix | IRI | Use |
+|---|---|---|
+| `prim:` | `urn:mm:prim:` | every class, property, and individual of this ontology |
+| `mmont:` | `urn:mm:ontology:primitive:` | ontology releases (`…:3.0.0`) |
+| `prov:` | `http://www.w3.org/ns/prov#` | activities, agents, derivation |
+| `dcterms:` | `http://purl.org/dc/terms/` | titles, descriptions, version relations, sources |
+| `owl:`, `rdfs:`, `xsd:`, `rdf:` | standard | vocabulary |
+
+`urn:mm:prim:` is deliberately distinct from the Being-substrate `urn:mm:` terms in `crates/mm-graph/src/names.rs`. The two vocabularies share a prefix stem but no term: a test asserts that no `urn:mm:prim:*` IRI appears in `all_graphs()` and no `urn:mm:graph:{identity,user,…}` IRI is accepted by the primitive store's allowlist. Keeping them separate means the LLM-facing substrate fragment can never accidentally expose primitive internals, and the Being seed cannot be invalidated by an ontology release.
+
+**IRI grammar.** Segments are lowercase; ULIDs are uppercase Crockford base32; version segments are `v<major>.<minor>.<patch>`; derived child IRIs append a fixed suffix or a content hash. No IRI contains a literal value, a task objective, a file path, or a model output.
+
+| Record | Pattern | Example |
+|---|---|---|
+| Primitive | `urn:mm:prim:<family>:<ULID>` | `urn:mm:prim:tool:01J9Z0K3Q4` |
+| Version (descriptor) | `urn:mm:prim:<family>:<ULID>:v<semver>` | `urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0` |
+| Interface | `<version>:iface` | `…:v1.2.0:iface` |
+| Constraint | `<version>:con:<n>` (n = 0-based, stable order) | `…:v1.2.0:con:0` |
+| Library dependency | `urn:mm:prim:dep:<sha256-16>` | `urn:mm:prim:dep:9f2c…` |
+| Resource | `urn:mm:prim:res:<sha256-16>` | `urn:mm:prim:res:41ab…` |
+| Profile | `urn:mm:prim:profile:<name>.<major>` | `urn:mm:prim:profile:software.1` |
+| Validation record | `urn:mm:prim:val:<ULID>` | `urn:mm:prim:val:01JB…` |
+| Check result | `<validation>:check:<n>` | `…:check:3` |
+| Publication | `urn:mm:prim:pub:<ULID>` | `urn:mm:prim:pub:01JB…` |
+| Task | `urn:mm:prim:task:<ULID>` | `urn:mm:prim:task:01JB7Q2M8X` |
+| Task graph | `<task>:graph` | `…:graph` |
+| Activation (node) | `<task>:node:<n>` | `…:node:2` |
+| Task edge | `<task>:edge:<n>` | `…:edge:0` |
+| Message | `<task>:msg:<ULID>` | `…:msg:01JB7R…` |
+| Evidence | `<task>:ev:<ULID>` | `…:ev:01JB7S…` |
+| Report | `<task>:report:<n>` | `…:report:1` |
+| Usage | `<task>:use:<n>` | `…:use:7` |
+| Artifact | `urn:mm:prim:artifact:<sha256>` | `urn:mm:prim:artifact:5d…` |
+| Release | `urn:mm:ontology:primitive:<semver>` | `urn:mm:ontology:primitive:3.0.0` |
+| Provenance activity | `urn:mm:prim:act:<ULID>` | `urn:mm:prim:act:01JB…` |
+
+Determinism matters here: `(task, node index)` and `(version, constraint index)` are derived from the record contents, so re-encoding the same logical record after a crash produces the same IRI and replay is idempotent. Node indices are the composition order, not a hash, because `graph explain` and human logs need a readable order; the node's identity across revisions is the pair `(task, node)`, and a re-planned node keeps its index and increments `prim:attempt`.
+
+**Graph layout.**
+
+| Graph IRI | Access | Contents | Writer | Retention |
+|---|---|---|---|---|
+| `urn:mm:graph:prim:schema` | rw (release load only) | TBox: classes, properties, restrictions, controlled terms, ontology header | boot / operator `library ontology load` | permanent |
+| `urn:mm:graph:prim:catalog` | rw | `Primitive`, `PrimitiveVersion`, `InterfaceDescriptor`, `ResourceRef`, `Dependency`, `Constraint`, `ValidationProfile`, `Publication` | registry | permanent; withdrawn versions kept |
+| `urn:mm:graph:prim:validation` | append-only | `ValidationRecord`, `CheckResult`, validation artifacts refs | publish pipeline | permanent |
+| `urn:mm:graph:prim:provenance` | append-only | `prov:Activity`, `prov:Agent`, derivation edges for builds, validations, publications | all writers | permanent |
+| `urn:mm:graph:prim:usage` | rw | `UsageRecord` per invocation scope, rollup anchors | runtime, verify, publish | 400 days, then archive |
+| `urn:mm:graph:prim:task` | rw | active `Task`, `TaskGraph`, `Activation`, `TaskEdge`, `PrimitiveMessage`, `Evidence`, `VerificationReport`, `ObservedFailure`, `Implication`, `Guidance`, `Session`, `Artifact`, `Need`, `NeedGraph`, `Territory`, `WorkerCard`, `SourceModel`, `SourceRegion`, `KnowledgeUnit`, `Citation`, `Claim`, `HarnessPlan`, `AgentPattern`, `PatternRun`, `KnowledgePoolEntry`, `RepoComponent` | runtime and frames | task closed + 30 days → archive |
+| `urn:mm:graph:prim:task:archive:<YYYY>` | ro satellite | archived task records | retention job (operator) | 7 years |
+| `urn:mm:graph:prim:release` | rw (boot only) | `OntologyRelease` nodes, module hashes, migration ledger | boot / operator | permanent |
+
+Why a single active task graph rather than a graph per task: `cubecast` requires every graph to be registered in `config/graphs.rdf` before it can be written, and its registry has no online graph-creation surface. A graph-per-task design would either fail on the first task of every deploy or force an operator edit per task. Task isolation is therefore by subject and `prim:partOfTask`, with retention moving whole tasks into a yearly archive satellite. The archive is a *read-only* satellite, so a query that spans live and archived tasks is a cross-store join that `cubecast` already supports; the same query is why the archive graph is a satellite rather than a separate database.
+
+**Graph registration.** `config/graphs.rdf` gains one `onto:Store` entry for the primitive store with `registration` blocks for the six writable graphs, and one entry per archive year with `access>ro`. Startup fails loudly (`GraphOpen`) when a graph listed in the ontology manifest is absent from the registry, so “the graph silently returns empty” cannot happen. The registration file is versioned with the deployment; adding a year is a one-line operator change performed before the retention job runs, and the retention job refuses to start if the target archive graph is not registered.
+
+### 13.4 Ontology modules, releases, and load order
+
+```
+ontology/primitive/
+  prim-core.ttl          # record top, catalog records, task records, properties, controlled terms
+  prim-tool.ttl          # ToolPrimitive, ToolVersion, tool-specific predicates
+  prim-code.ttl          # CodePrimitive, CodeVersion, five-field resource, carried tests
+  prim-dev.ttl           # DevPrimitive, RepoComponent, local-objective records
+  prim-math.ttl          # MathPrimitive, MethodContract, obligations, Lean artifacts
+  prim-knowledge.ttl     # KnowledgePrimitive, SourceModel, regions, units, citations, claims
+  prim-agent.ttl         # AgentPrimitive, AgentPattern, PatternRun, KnowledgePoolEntry
+  prim-navigation.ttl    # NavigationPrimitive, Territory, WorkerCard, Need, NeedGraph
+  prim-harness.ttl       # HarnessPrimitive, HarnessOp, HarnessPlan, guards
+  prim-shapes.rq         # S1–S22 as commented SPARQL queries, one per shape
+  prim-release.ttl       # release manifest: version, module list, module hashes
+  CHANGELOG.md           # per-release added/changed/deprecated terms, mirroring ontology/CHANGELOG.md
+```
+
+`.ttl` rather than the existing `.rdf` extension is deliberate: `cubecast`'s format detection maps `.rdf` to RDF/XML, and while the loader passes an explicit `RdfFormat::Turtle`, a future tool that detects by extension would silently misparse the schema. The `.ttl` extension is unambiguous and the content stays Turtle, matching the existing files' syntax. A gate (`check-ontology-sync.sh`) parses every module and fails on a parse error, so the extension cannot hide a syntax mistake.
+
+**Release manifest.** `prim-release.ttl` declares one `prim:OntologyRelease` with `prim:releaseVersion`, `prim:releaseHash` (SHA-256 over the sorted module hashes), one `prim:module` node per file with `prim:modulePath` and `prim:contentHash`, and `prim:previousRelease` when applicable. The manifest is the only mutable thing about a release; the modules are content-addressed by it.
+
+**Load sequence (boot, idempotent).**
+
+1. Open the store (§13.12) and confirm the graph allowlist against `config/graphs.rdf`.
+2. Parse `prim-release.ttl`; verify the manifest hash and every module hash against the embedded bytes. A mismatch is `OntologyDrift` and aborts boot — a binary must never run against a vocabulary it was not built with (R10).
+3. If `urn:mm:graph:prim:release` already contains a release with the same `prim:releaseHash`, stop. This is the normal path and costs one indexed lookup.
+4. Otherwise parse each module with `cubecast::rdf::parse_quads(RdfFormat::Turtle, bytes, Some(base))`, rewrite every quad's graph to `urn:mm:graph:prim:schema`, and insert all modules in **one transaction**. Then insert the release node and the migration-ledger entry in the same transaction. Partial schema loads are therefore impossible.
+5. Run `OwlManager::with_graph(store, schema).validate(GraphScope::Graph(schema))` and record the report; error-severity findings abort boot, warnings are logged and surfaced in `library status`.
+6. Run the S-checks over the schema graph itself (declared range classes exist, no orphan properties, no deprecated term used by a current module).
+
+Downgrade (loading an older release over a newer one) is refused unless the operator passes `--allow-downgrade`, and then only into a store with no catalog or task graphs, because old shapes cannot reinterpret new records. Forward-compatible additions are the only in-place change: a new release may add classes, properties, and controlled terms; it may not change a range, remove a term still referenced, or change the meaning of an existing property. Those are breaking releases and require a migration (§13.16).
+
+**Write-path restriction on the TBox.** Programmatic `OwlManager` writes (`create_class`, `update_class`, `create_property`, `update_property`) are forbidden on `urn:mm:graph:prim:schema`. `update_class` removes every quad whose subject is the class and re-inserts only the modelled fields; `update_property` removes *every* statement for the property subject in that graph. Either would strip labels, annotations, and `owl:deprecated` markers that the TTL carries. The TTL is the only writer; `OwlManager` is used read-only for hierarchy, applicable-class/property queries, and validation.
+
+**Self-containment.** `OwlManager::validate` resolves only within the graph it is given, so the TBox must declare every class and property it references. `owl:imports <http://www.w3.org/ns/prov#>` is metadata (cubecast does not resolve imports) and the provenance terms used in the ABox are declared locally as `prim:`-side axioms where a check needs them (`prim:generatedBy rdfs:subPropertyOf prov:wasGeneratedBy`).
+
+### 13.5 TBox — core module (`prim-core.ttl`)
+
+Abridged only in comments, not in axioms: every class and property below is loaded. `owl:AllDisjointClasses` is avoided because `cubecast`'s schema model records disjointness per class (`owl:disjointWith`), and a block the manager cannot read would be an axiom without a check.
+
+```turtle
+@prefix prim:    <urn:mm:prim:> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix prov:    <http://www.w3.org/ns/prov#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+<urn:mm:ontology:primitive:3.0.0> a owl:Ontology ;
+    rdfs:label "Metamind AI Primitive System ontology"@en ;
+    rdfs:comment "Vocabulary for primitive descriptors, task graphs, evidence, verification, usage, and publication lineage."@en ;
+    owl:versionInfo "3.0.0" ;
+    owl:versionIRI <urn:mm:ontology:primitive:3.0.0> ;
+    owl:imports <http://www.w3.org/ns/prov#> ;
+    dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> .
+
+# --- record top -------------------------------------------------------------
+prim:Record a owl:Class ;
+    rdfs:label "record"@en ;
+    rdfs:comment "Anything the primitive system stores as a first-class node."@en .
+prim:CatalogRecord a owl:Class ; rdfs:subClassOf prim:Record ;
+    rdfs:label "catalog record"@en .
+prim:TaskRecord a owl:Class ; rdfs:subClassOf prim:Record ;
+    rdfs:label "task record"@en .
+prim:CatalogRecord owl:disjointWith prim:TaskRecord .
+
+# --- catalog ----------------------------------------------------------------
+prim:Primitive a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "primitive"@en ;
+    rdfs:comment "Stable identity of a reusable resource plus its interface; versions hang below it."@en .
+prim:PrimitiveVersion a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "primitive version"@en ;
+    rdfs:comment "An immutable descriptor: interface, resources, dependencies, constraints, profile, provenance."@en ;
+    rdfs:subClassOf
+        [ a owl:Restriction ; owl:onProperty prim:hasInterface ; owl:cardinality 1 ] ,
+        [ a owl:Restriction ; owl:onProperty prim:hasValidationProfile ; owl:cardinality 1 ] ,
+        [ a owl:Restriction ; owl:onProperty prim:versionOf ; owl:cardinality 1 ] .
+prim:InterfaceDescriptor a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "interface descriptor"@en ;
+    rdfs:comment "Selection-side description. Must be sufficient to judge applicability without loading the resource."@en .
+prim:ResourceRef a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "resource reference"@en ;
+    rdfs:comment "A handle to a resource held outside RDF: hash, media type, size, locator kind, opaque locator."@en .
+prim:ToolResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:CodeResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:MathResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:KnowledgeResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:AgentPatternResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:RepoComponentResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:TerritoryResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:HarnessOpResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:ArtifactResource a owl:Class ; rdfs:subClassOf prim:ResourceRef .
+prim:Dependency a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "dependency"@en ;
+    rdfs:comment "Reified library dependency: edge identity plus kind, version range, and blocking flag."@en .
+prim:Constraint a owl:Class ; rdfs:subClassOf prim:CatalogRecord .
+prim:BudgetConstraint a owl:Class ; rdfs:subClassOf prim:Constraint .
+prim:PermissionConstraint a owl:Class ; rdfs:subClassOf prim:Constraint .
+prim:SchemaConstraint a owl:Class ; rdfs:subClassOf prim:Constraint .
+prim:ResourceConstraint a owl:Class ; rdfs:subClassOf prim:Constraint .
+prim:ScopeConstraint a owl:Class ; rdfs:subClassOf prim:Constraint .
+prim:ValidationProfile a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "validation profile"@en ;
+    rdfs:comment "Named evidence requirements a version must satisfy before publication."@en .
+prim:ValidationRecord a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "validation record"@en .
+prim:CheckResult a owl:Class ; rdfs:subClassOf prim:CatalogRecord .
+prim:Publication a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "publication"@en ;
+    rdfs:comment "Admission of exactly one validated version into the library."@en .
+prim:PrimitiveProvenance a owl:Class ; rdfs:subClassOf prov:Entity ;
+    rdfs:label "primitive provenance"@en .
+prim:OntologyRelease a owl:Class ; rdfs:subClassOf prim:CatalogRecord .
+prim:OntologyModule a owl:Class ; rdfs:subClassOf prim:CatalogRecord .
+prim:CatalogState a owl:Class ; rdfs:subClassOf prim:CatalogRecord ;
+    rdfs:label "catalog state"@en ;
+    rdfs:comment "Single node carrying the catalog generation used for cache invalidation."@en .
+
+# --- task records -----------------------------------------------------------
+prim:Task a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:TaskGraph a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Activation a owl:Class ; rdfs:subClassOf prim:TaskRecord ;
+    rdfs:label "activation"@en ;
+    rdfs:comment "One node: a primitive version invoked with a localized request."@en .
+prim:TaskEdge a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:PrimitiveMessage a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Evidence a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:VerificationReport a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:ObservedFailure a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Implication a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Guidance a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:UsageRecord a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Artifact a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Session a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:RepoComponent a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:CitationSet a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Need a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:NeedGraph a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Territory a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:WorkerCard a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:SourceModel a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:SourceRegion a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:KnowledgeUnit a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Citation a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:Claim a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:HarnessPlan a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:HarnessOp a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:AgentPattern a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:PatternRun a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+prim:KnowledgePoolEntry a owl:Class ; rdfs:subClassOf prim:TaskRecord .
+
+# --- controlled terms -------------------------------------------------------
+prim:ControlledTerm a owl:Class .
+prim:ActivationState a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:EvidenceSource a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:EvidenceResult a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:Verdict a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:MessageKind a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:Channel a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:GuidanceAction a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:UsageScope a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:ExecutorKind a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:Resolution a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:Certainty a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+prim:DependencyKind a owl:Class ; rdfs:subClassOf prim:ControlledTerm .
+
+prim:statePending a prim:ActivationState .
+prim:stateRunning a prim:ActivationState .
+prim:stateDone a prim:ActivationState .
+prim:stateFailed a prim:ActivationState .
+prim:stateClarification a prim:ActivationState .
+prim:stateAbandoned a prim:ActivationState .
+prim:sourceCompiler a prim:EvidenceSource .
+prim:sourceTestRunner a prim:EvidenceSource .
+prim:sourceRuntime a prim:EvidenceSource .
+prim:sourceExternalService a prim:EvidenceSource .
+prim:sourceSchemaValidator a prim:EvidenceSource .
+prim:sourceModelAssessment a prim:EvidenceSource .
+prim:sourceHumanApproval a prim:EvidenceSource .
+prim:sourceDiff a prim:EvidenceSource .
+prim:resultPass a prim:EvidenceResult .
+prim:resultFail a prim:EvidenceResult .
+prim:resultWarning a prim:EvidenceResult .
+prim:resultInconclusive a prim:EvidenceResult .
+prim:verdictPass a prim:Verdict .
+prim:verdictFail a prim:Verdict .
+prim:verdictInconclusive a prim:Verdict .
+prim:kindResult a prim:MessageKind .
+prim:kindRequirement a prim:MessageKind .
+prim:kindContext a prim:MessageKind .
+prim:kindWarning a prim:MessageKind .
+prim:kindRevisionRequest a prim:MessageKind .
+prim:channelData a prim:Channel .
+prim:channelMessage a prim:Channel .
+prim:channelOrder a prim:Channel .
+prim:actionReactivate a prim:GuidanceAction .
+prim:actionRepair a prim:GuidanceAction .
+prim:actionReplace a prim:GuidanceAction .
+prim:actionReroute a prim:GuidanceAction .
+prim:actionEscalate a prim:GuidanceAction .
+prim:scopeComposition a prim:UsageScope .
+prim:scopeExecution a prim:UsageScope .
+prim:scopeVerification a prim:UsageScope .
+prim:scopeRevision a prim:UsageScope .
+prim:scopePublishing a prim:UsageScope .
+prim:scopeLibrary a prim:UsageScope .
+prim:executorModelResident a prim:ExecutorKind .
+prim:executorDeterministic a prim:ExecutorKind .
+prim:resolutionResolved a prim:Resolution .
+prim:resolutionPartial a prim:Resolution .
+prim:resolutionUnresolved a prim:Resolution .
+prim:certaintyDirect a prim:Certainty .
+prim:certaintySuspected a prim:Certainty .
+prim:depRequires a prim:DependencyKind .
+prim:depSuggests a prim:DependencyKind .
+prim:depConflicts a prim:DependencyKind .
+
+# --- object properties ------------------------------------------------------
+prim:hasVersion a owl:ObjectProperty ; rdfs:domain prim:Primitive ;
+    rdfs:range prim:PrimitiveVersion ; rdfs:label "has version"@en .
+prim:versionOf a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:Primitive ;
+    owl:inverseOf prim:hasVersion .
+prim:hasInterface a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:InterfaceDescriptor .
+prim:usesResource a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:ResourceRef .
+prim:hasDependency a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:Dependency .
+prim:dependsOn a owl:ObjectProperty ;
+    rdfs:domain prim:Dependency ; rdfs:range prim:Primitive .
+prim:hasConstraint a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:Constraint .
+prim:hasValidationProfile a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:ValidationProfile .
+prim:profile a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:ValidationProfile .
+prim:executorKind a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveVersion ; rdfs:range prim:ExecutorKind .
+prim:generatedBy a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:wasGeneratedBy ; rdfs:range prov:Activity .
+prim:attributedTo a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:wasAttributedTo ; rdfs:range prov:Agent .
+prim:derivedFrom a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:wasDerivedFrom ; rdfs:range prov:Entity .
+prim:publishedVersion a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:Publication ; rdfs:range prim:PrimitiveVersion .
+prim:supersedes a owl:ObjectProperty ;
+    rdfs:domain prim:Publication ; rdfs:range prim:Publication .
+prim:validatedBy a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:Publication ; rdfs:range prim:ValidationRecord .
+prim:hasCheck a owl:ObjectProperty ;
+    rdfs:domain prim:ValidationRecord ; rdfs:range prim:CheckResult .
+prim:module a owl:ObjectProperty ;
+    rdfs:domain prim:OntologyRelease ; rdfs:range prim:OntologyModule .
+prim:validationArtifact a owl:ObjectProperty ;
+    rdfs:domain prim:ValidationRecord ; rdfs:range prim:Artifact .
+prim:partOfTask a owl:ObjectProperty ;
+    rdfs:domain prim:TaskRecord ; rdfs:range prim:Task .
+prim:graphOfTask a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:TaskGraph ; rdfs:range prim:Task .
+prim:entryNode a owl:ObjectProperty ;
+    rdfs:domain prim:TaskGraph ; rdfs:range prim:Activation .
+prim:hasNode a owl:ObjectProperty ;
+    rdfs:domain prim:TaskGraph ; rdfs:range prim:Activation .
+prim:nodeOf a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:TaskGraph ;
+    owl:inverseOf prim:hasNode .
+prim:hasEdge a owl:ObjectProperty ;
+    rdfs:domain prim:TaskGraph ; rdfs:range prim:TaskEdge .
+prim:edgeFrom a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:TaskEdge ; rdfs:range prim:Activation .
+prim:edgeTo a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:TaskEdge ; rdfs:range prim:Activation .
+prim:activatesVersion a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:PrimitiveVersion .
+prim:produced a owl:ObjectProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:Artifact .
+prim:messageFrom a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveMessage ; rdfs:range prim:Activation .
+prim:messageTo a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:PrimitiveMessage ; rdfs:range prim:Activation .
+prim:correlation a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveMessage ; rdfs:range prim:Activation .
+prim:payloadArtifact a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveMessage ; rdfs:range prim:Artifact .
+prim:subjectArtifact a owl:ObjectProperty ;
+    rdfs:domain prim:Record ; rdfs:range prim:Artifact .
+prim:subjectComponent a owl:ObjectProperty ;
+    rdfs:domain prim:Evidence ; rdfs:range prim:RepoComponent .
+prim:subjectNeed a owl:ObjectProperty ;
+    rdfs:domain prim:Evidence ; rdfs:range prim:Need .
+prim:subjectCitationSet a owl:ObjectProperty ;
+    rdfs:domain prim:Evidence ; rdfs:range prim:CitationSet .
+prim:subjectVersion a owl:ObjectProperty ;
+    rdfs:domain prim:Record ; rdfs:range prim:PrimitiveVersion .
+prim:hasEvidence a owl:ObjectProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:Evidence .
+prim:hasFailure a owl:ObjectProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:ObservedFailure .
+prim:hasImplication a owl:ObjectProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:Implication .
+prim:hasGuidance a owl:ObjectProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:Guidance .
+prim:implicatesActivation a owl:ObjectProperty ;
+    rdfs:domain prim:Implication ; rdfs:range prim:Activation .
+prim:implicatesVersion a owl:ObjectProperty ;
+    rdfs:domain prim:Implication ; rdfs:range prim:PrimitiveVersion .
+prim:guidanceTarget a owl:ObjectProperty ;
+    rdfs:domain prim:Guidance ; rdfs:range prim:Activation .
+prim:demandNeed a owl:ObjectProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:Need .
+prim:resolutionEvidence a owl:ObjectProperty ;
+    rdfs:domain prim:Need ; rdfs:range prim:Evidence .
+prim:inTerritory a owl:ObjectProperty ;
+    rdfs:domain prim:Record ; rdfs:range prim:Territory .
+prim:hasNeed a owl:ObjectProperty ;
+    rdfs:domain prim:NeedGraph ; rdfs:range prim:Need .
+prim:runsPattern a owl:ObjectProperty ;
+    rdfs:domain prim:PatternRun ; rdfs:range prim:AgentPattern .
+prim:usesPattern a owl:ObjectProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:AgentPattern .
+prim:usesSourceModel a owl:ObjectProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:SourceModel .
+prim:hasRegion a owl:ObjectProperty ;
+    rdfs:domain prim:SourceModel ; rdfs:range prim:SourceRegion .
+prim:hasUnit a owl:ObjectProperty ;
+    rdfs:domain prim:SourceRegion ; rdfs:range prim:KnowledgeUnit .
+prim:hasCitation a owl:ObjectProperty ;
+    rdfs:domain prim:KnowledgeUnit ; rdfs:range prim:Citation .
+prim:supportsClaim a owl:ObjectProperty ;
+    rdfs:domain prim:Citation ; rdfs:range prim:Claim .
+prim:citesSource a owl:ObjectProperty ;
+    rdfs:domain prim:Citation ; rdfs:range prim:SourceRegion .
+prim:planOp a owl:ObjectProperty ;
+    rdfs:domain prim:HarnessPlan ; rdfs:range prim:HarnessOp .
+prim:seedOp a owl:ObjectProperty ;
+    rdfs:domain prim:HarnessPlan ; rdfs:range prim:HarnessOp .
+prim:guardedBy a owl:ObjectProperty ;
+    rdfs:domain prim:HarnessPlan ; rdfs:range prim:HarnessOp .
+prim:poolEntry a owl:ObjectProperty ;
+    rdfs:domain prim:PatternRun ; rdfs:range prim:KnowledgePoolEntry .
+prim:sessionOf a owl:ObjectProperty ;
+    rdfs:domain prim:Session ; rdfs:range prim:Activation .
+
+# --- controlled-term properties (values are individuals, not literals) -------
+prim:activationState a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:Activation ; rdfs:range prim:ActivationState .
+prim:channel a owl:ObjectProperty ;
+    rdfs:domain prim:TaskEdge ; rdfs:range prim:Channel .
+prim:dependencyKind a owl:ObjectProperty ;
+    rdfs:domain prim:Dependency ; rdfs:range prim:DependencyKind .
+prim:messageKind a owl:ObjectProperty ;
+    rdfs:domain prim:PrimitiveMessage ; rdfs:range prim:MessageKind .
+prim:evidenceSource a owl:ObjectProperty ;
+    rdfs:domain prim:Evidence ; rdfs:range prim:EvidenceSource .
+prim:evidenceResult a owl:ObjectProperty ;
+    rdfs:domain prim:Record ; rdfs:range prim:EvidenceResult .
+prim:verdict a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:VerificationReport ; rdfs:range prim:Verdict .
+prim:certainty a owl:ObjectProperty ;
+    rdfs:domain prim:Implication ; rdfs:range prim:Certainty .
+prim:guidanceAction a owl:ObjectProperty ;
+    rdfs:domain prim:Guidance ; rdfs:range prim:GuidanceAction .
+prim:usageScope a owl:ObjectProperty ;
+    rdfs:domain prim:UsageRecord ; rdfs:range prim:UsageScope .
+prim:resolution a owl:ObjectProperty ;
+    rdfs:domain prim:Need ; rdfs:range prim:Resolution .
+prim:previousRelease a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain prim:OntologyRelease ; rdfs:range prim:OntologyRelease .
+
+# --- datatype properties ----------------------------------------------------
+prim:recordedAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:createdAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:startedAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:endedAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:publishedAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:withdrawnAt a owl:DatatypeProperty ; rdfs:range xsd:dateTime .
+prim:name a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:description a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:versionLabel a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:versionOrdinal a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:versionMajor a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:versionMinor a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:versionPatch a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:descriptorHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:candidateHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:jsonHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:rdfHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:contentHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:mediaType a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:byteSize a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:locator a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:locatorKind a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:interfaceKind a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:selectionSummary a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:requestTemplate a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:inputSchema a owl:DatatypeProperty ; rdfs:range rdf:JSON .
+prim:outputSchema a owl:DatatypeProperty ; rdfs:range rdf:JSON .
+prim:constraintKey a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:constraintValue a owl:DatatypeProperty ; rdfs:range rdf:JSON .
+prim:enforcedBy a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:scopePattern a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:requiredEvidence a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:passThreshold a owl:DatatypeProperty ; rdfs:range xsd:decimal .
+prim:profileId a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:checkName a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:checkOutcome a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:checkDetail a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:objective a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:acceptanceCriterion a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:taskState a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:localizedRequest a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:attempt a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:routingIndex a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:graphState a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:revisionRound a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:maxNodes a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:maxParallel a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:blocking a owl:DatatypeProperty ; rdfs:range xsd:boolean .
+prim:versionRange a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:payloadText a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:payloadStructured a owl:DatatypeProperty ; rdfs:range rdf:JSON .
+prim:round a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:acked a owl:DatatypeProperty ; rdfs:range xsd:boolean .
+prim:sequence a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:command a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:exitCode a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:criterion a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:errorText a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:rationale a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:modelCalls a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:inputTokens a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:outputTokens a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:costMicros a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:wallMillis a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:executions a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:modelProfile a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:patternName a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:planState a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:poolEntryKind a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:sessionState a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:pendingQuestion a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:artifactAlias a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:releaseVersion a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:releaseHash a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:modulePath a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:catalogRevision a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:license a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:sourceUri a owl:DatatypeProperty ; rdfs:range xsd:string .
+prim:commitSha a owl:DatatypeProperty ; rdfs:range xsd:string .
+```
+
+**Controlled terms are individuals, not strings.** States, results, verdicts, channels, and scopes are IRIs drawn from declared classes (`prim:stateDone`, `prim:resultFail`, `prim:verdictPass`, `prim:channelMessage`, …), and the properties that carry them are **object** properties: `prim:activationState a owl:ObjectProperty ; rdfs:range prim:ActivationState`. This is valid OWL, avoids the `non-datatype-range` warning that `cubecast`'s validator raises for a datatype property whose range is a class, and keeps queries unchanged (`?a prim:activationState prim:stateDone`). A string-valued state was rejected for the reason that matters in practice: `"Done"`, `"done"`, and `"DONE"` would be three states, and a typo would be a valid record. `prim:checkOutcome` and `prim:taskState` stay strings because they are free-form operator-facing values with no closed set; S21 is restricted to the closed sets.
+
+Ranges in OWL do not enforce anything in this engine, so S21 checks every controlled-term value against the declared class. The TBox gives the vocabulary; the shape check gives the guarantee (§13.0 R3).
+
+**One accepted warning.** `prim:inputSchema`, `prim:outputSchema`, `prim:constraintValue`, and `prim:payloadStructured` are datatype properties whose range is `rdf:JSON` — not an XSD datatype, so `OwlManager::validate` reports `non-datatype-range` (warning severity, never an error). The alternative, `xsd:string`, would lose the datatype that tells a reader and a serializer that the lexical form is JSON; the warning is recorded in the boot validation report and surfaced by `library ontology status` rather than suppressed. A test asserts the warning set is exactly these four properties, so a new one cannot hide in the noise.
+
+`prim:recordedAt` is on every record. **Top-level** task records carry `prim:partOfTask` directly: `Task`, `TaskGraph`, `Activation`, `PrimitiveMessage`, `Evidence`, `VerificationReport`, `UsageRecord`, `Artifact`, `Session`, `Need`, `NeedGraph`, `Territory`, `WorkerCard`, `SourceModel`, `HarnessPlan`, `PatternRun`, `RepoComponent`, `CitationSet`. Sub-records (`TaskEdge`, `ObservedFailure`, `Implication`, `Guidance`, `SourceRegion`, `KnowledgeUnit`, `Citation`, `Claim`) inherit the task through their parent and are not required to repeat it; S2 checks both properties — a top-level record must name its task, and every sub-record must be reachable from one. Repeating `partOfTask` on every leaf would double the quad count of a report for no query benefit.
+
+### 13.6 TBox — family modules
+
+Family modules add the two family classes, the family version class, and any predicate that only that family's records use. They do not redeclare core terms and they do not introduce new graphs.
+
+| Module | Adds | Family-specific predicates |
+|---|---|---|
+| `prim-tool.ttl` | `prim:ToolPrimitive ⊑ prim:Primitive`, `prim:ToolVersion ⊑ prim:PrimitiveVersion` | `prim:endpointTemplate`, `prim:authScheme`, `prim:sideEffectClass` |
+| `prim-code.ttl` | `CodePrimitive`, `CodeVersion` | `prim:contractRef`, `prim:carriedTestRef`, `prim:interfaceRef`, `prim:dependencyManifestRef`, `prim:provenanceRef` (the five fields), `prim:moduleRole` |
+| `prim-dev.ttl` | `DevPrimitive`, `DevVersion` | `prim:componentPath`, `prim:localObjective`, `prim:ownershipPattern`, `prim:buildTarget` |
+| `prim-math.ttl` | `MathPrimitive`, `MathVersion` | `prim:methodContract`, `prim:premise`, `prim:goal`, `prim:proofSketch`, `prim:obligation`, `prim:leanArtifact` |
+| `prim-knowledge.ttl` | `KnowledgePrimitive`, `KnowledgeVersion` | `prim:sourceScope`, `prim:entityIndexRef`, `prim:unitIndexRef`, `prim:representationPolicy`, `prim:auditSampleRate` |
+| `prim-agent.ttl` | `AgentPrimitive`, `AgentVersion` | `prim:patternKind`, `prim:organizerRole`, `prim:criticRole`, `prim:selectorRole`, `prim:poolKind` |
+| `prim-navigation.ttl` | `NavigationPrimitive`, `NavigationVersion` | `prim:territoryCount`, `prim:partitionDigest`, `prim:evidenceDensity`, `prim:needThreshold` |
+| `prim-harness.ttl` | `HarnessPrimitive`, `HarnessVersion` | `prim:applicationScope`, `prim:compositionContract`, `prim:opSignature`, `prim:guardKind`, `prim:seedPlanRef` |
+
+Example — the tool module's complete content, showing the pattern every other module follows:
+
+```turtle
+@prefix prim: <urn:mm:prim:> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+prim:ToolPrimitive a owl:Class ;
+    rdfs:subClassOf prim:Primitive ;
+    rdfs:label "tool primitive"@en ;
+    rdfs:comment "A schema-function pair with a descriptor interface and deterministic argument grounding."@en .
+prim:ToolVersion a owl:Class ;
+    rdfs:subClassOf prim:PrimitiveVersion ;
+    rdfs:label "tool primitive version"@en .
+
+prim:ToolPrimitive owl:disjointWith
+    prim:CodePrimitive, prim:MathPrimitive, prim:KnowledgePrimitive,
+    prim:AgentPrimitive, prim:DevPrimitive, prim:NavigationPrimitive, prim:HarnessPrimitive .
+
+prim:endpointTemplate a owl:DatatypeProperty ;
+    rdfs:domain prim:ToolVersion ; rdfs:range xsd:string .
+prim:authScheme a owl:DatatypeProperty ;
+    rdfs:domain prim:ToolVersion ; rdfs:range xsd:string .
+prim:sideEffectClass a owl:DatatypeProperty ;
+    rdfs:domain prim:ToolVersion ; rdfs:range xsd:string .
+```
+
+Each of the eight primitive classes carries the same seven disjointness statements, so the family partition is 28 triples total and is checkable without `AllDisjointClasses`. The partition is load-bearing: a version typed as two families is a schema error (S4), and a family whose class is missing from the TBox cannot be written at all because the encoder resolves the family token through the declared classes rather than string concatenation.
+
+---
+
+### 13.7 ABox identity, literals, and ordering
+
+**Identity.** The encoder never mints an IRI from a free-text value. A record's IRI comes from its position in a parent (§13.3 grammar), from a content hash (resources, artifacts, dependency edges), or from a ULID assigned once at creation. Consequence: re-encoding an unchanged record after a crash yields byte-identical quads, which is what makes journal replay idempotent and V13's kill test pass.
+
+**Literals.** JSON has more scalar distinctions than RDF; the mapping is fixed so hashes are stable across languages and reloads.
+
+| JSON value | RDF form | Rule |
+|---|---|---|
+| string | plain literal (`xsd:string` lexical) | no datatype appended; `cubecast` normalizes `xsd:string` to a simple literal on read |
+| localized string | `@en` language-tagged literal | only `prim:name`, `prim:description`, `prim:rationale`; the tag is part of the hash |
+| integer | `"6"^^xsd:integer` | no leading `+`, no leading zeros |
+| decimal | `"0.975"^^xsd:decimal` | fixed scale 3 for probabilities; scale preserved otherwise |
+| boolean | `"true"^^xsd:boolean` | lowercase lexical form only |
+| timestamp | `"2026-11-14T09:31:00Z"^^xsd:dateTime` | UTC, `Z`, second precision |
+| enum | IRI individual | resolved through a declared controlled class; an unknown token is a write error, never a new individual |
+| null / absent | no triple | `Option::None` means “delete the predicate”, not “write an empty string” |
+| nested object | child node | IRI derived from the parent; child typed with its class |
+| array of scalars, order semantic | child nodes with `prim:sequence` | e.g. guidance targets, required evidence, check order |
+| array of scalars, order irrelevant | repeated triples on the parent | e.g. `prim:channel`, `prim:hasEvidence` |
+| array of objects | one child node per element, each with `prim:sequence` | e.g. failures, implications, units |
+
+**The ordering rule is not cosmetic.** `Vec<Constraint>`, `Vec<ObservedFailure>`, and the ordered requirement list inside a structured message all carry meaning in their order. RDF is a set, so the encoder writes `prim:sequence 0..n-1` on each child and the decoder sorts by it. Two consequences are tested: S12 rejects a duplicate or missing sequence number, and the canonical hash sorts children by `prim:sequence` before serializing, so a permutation of the input `Vec` with the same order produces the same hash.
+
+**Size caps.** `prim:description` ≤ 4 KiB, `prim:payloadStructured` ≤ 8 KiB, `prim:payloadText` ≤ 32 KiB, `prim:inputSchema`/`prim:outputSchema` ≤ 16 KiB each. Above the cap the encoder refuses with `SchemaViolation` and the caller must store an artifact and reference it (`prim:payloadArtifact`). This is the enforcement of R1: the graph never becomes a blob store by accident, and a single oversized payload cannot blow up every subsequent query and export.
+
+**Text safety.** Literals are written through `Literal` constructors, never string-concatenated into SPARQL. The only SPARQL text the primitive service builds is the query template plus bound IRIs that have already passed `Id::new`; free text is passed as a bound value by the query API or escaped with the engine's literal formatter. A test feeds `" } UNION { ?s ?p ?o` through every string field and asserts the resulting query still returns exactly the intended rows.
+
+### 13.8 Record-by-record ABox mapping
+
+Every row is a golden fixture in `mm-primitive-ontology/tests/golden/<type>.ttl`; the decode direction is asserted against the Rust struct, the encode direction against the fixture.
+
+| Rust type (§2.3 and phases) | OWL class | IRI (§13.3) | Graph | Required predicates |
+|---|---|---|---|---|
+| `PrimitiveDescriptor` (identity) | `prim:Primitive` + family class | `prim:<family>:<ULID>` | catalog | `prim:name`, `prim:hasVersion` |
+| `PrimitiveDescriptor` (version) | `prim:PrimitiveVersion` + `<Family>Version` | `<primitive>:v<semver>` | catalog | `prim:versionOf`, `prim:versionLabel`, `prim:versionOrdinal`, `prim:descriptorHash`, `prim:jsonHash`, `prim:rdfHash`, `prim:executorKind`, `prim:hasInterface`, `prim:hasValidationProfile` |
+| `InterfaceDescriptor` | `prim:InterfaceDescriptor` | `<version>:iface` | catalog | `prim:interfaceKind`, `prim:selectionSummary`, `prim:requestTemplate` |
+| `ResourceRef` + `ResourceHandle` | `prim:<Kind>Resource` | `prim:res:<hash16>` | catalog | `prim:contentHash`, `prim:mediaType`, `prim:byteSize`, `prim:locatorKind`, `prim:locator` |
+| `PrimitiveDependency` | `prim:Dependency` | `prim:dep:<hash16>` | catalog | `prim:dependsOn`, `prim:dependencyKind`, `prim:blocking` |
+| `Constraint` (all five) | `prim:<Kind>Constraint` | `<version>:con:<n>` | catalog | `prim:constraintKey`, `prim:constraintValue`, `prim:enforcedBy` |
+| `ValidationProfileId` | `prim:ValidationProfile` | `prim:profile:<name>.<maj>` | catalog | `prim:profileId`, `prim:requiredEvidence`, `prim:passThreshold` |
+| `Provenance` | `prim:PrimitiveProvenance` + `prov:Entity` | `prim:prov:<hash16>` | provenance | `prim:generatedBy`, `prov:generatedAtTime` |
+| publication record | `prim:Publication` | `prim:pub:<ULID>` | catalog | `prim:publishedVersion`, `prim:validatedBy`, `prim:publishedAt` |
+| validation record | `prim:ValidationRecord` | `prim:val:<ULID>` | validation | `prim:candidateHash`, `prim:verdict`, `prim:hasCheck` |
+| `CheckOutcome` | `prim:CheckResult` | `<validation>:check:<n>` | validation | `prim:checkName`, `prim:checkOutcome`, `prim:sequence` |
+| `TaskId` / task header | `prim:Task` | `prim:task:<ULID>` | task | `prim:objective`, `prim:taskState`, `prim:createdAt` |
+| `TaskGraph` | `prim:TaskGraph` | `<task>:graph` | task | `prim:graphOfTask`, `prim:revisionRound`, `prim:maxNodes`, `prim:entryNode` |
+| `Activation` | `prim:Activation` | `<task>:node:<n>` | task | `prim:nodeOf`, `prim:activatesVersion`, `prim:localizedRequest`, `prim:activationState`, `prim:attempt` |
+| `Dependency` (task edge) | `prim:TaskEdge` | `<task>:edge:<n>` | task | `prim:edgeFrom`, `prim:edgeTo`, `prim:channel`, `prim:blocking` |
+| `PrimitiveMessage` | `prim:PrimitiveMessage` | `<task>:msg:<ULID>` | task | `prim:messageFrom`, `prim:messageTo`, `prim:messageKind`, `prim:round`, exactly one payload |
+| `Evidence` | `prim:Evidence` | `<task>:ev:<ULID>` | task | `prim:evidenceSource`, `prim:evidenceResult`, exactly one subject, `prim:round` |
+| `VerificationReport` | `prim:VerificationReport` | `<task>:report:<n>` | task | `prim:verdict`, `prim:profile`, `prim:hasEvidence` |
+| `ObservedFailure` | `prim:ObservedFailure` | `<report>:failure:<n>` | task | `prim:criterion`, `prim:errorText`, `prim:sequence` |
+| `ImplicatedPrimitive` | `prim:Implication` | `<report>:impl:<n>` | task | `prim:certainty`, `prim:rationale`, one of activation/version |
+| `RevisionGuidance` | `prim:Guidance` | `<report>:guide:<n>` | task | `prim:guidanceAction`, `prim:guidanceTarget`, `prim:sequence` |
+| `UsageRecord` | `prim:UsageRecord` | `<task>:use:<n>` | usage | `prim:usageScope`, `prim:modelCalls`, `prim:inputTokens`, `prim:outputTokens`, `prim:costMicros` |
+| `ArtifactRef` | `prim:Artifact` | `prim:artifact:<sha256>` | task | `prim:contentHash`, `prim:mediaType`, `prim:byteSize` |
+| `SessionId` | `prim:Session` | `<task>:session:<ULID>` | task | `prim:sessionState`, `prim:sessionOf` |
+| `ClarificationNeeded` payload | `prim:Session` + `prim:pendingQuestion` | as above | task | `prim:pendingQuestion` |
+| Navigation `Need` | `prim:Need` | `<task>:need:<n>` | task | `prim:description`, `prim:resolution` |
+| Navigation `NeedGraph` | `prim:NeedGraph` | `<task>:needs` | task | `prim:partOfTask`, `prim:hasNeed` |
+| `Territory` | `prim:Territory` | `<task>:territory:<n>` | task | `prim:name`, `prim:contentHash` |
+| `WorkerCard` | `prim:WorkerCard` | `<task>:worker:<n>` | task | `prim:description`, `prim:inTerritory` |
+| `SourceModel` | `prim:SourceModel` | `<task>:source:<n>` | task | `prim:name`, `prim:hasRegion` |
+| `KnowledgeUnit` | `prim:KnowledgeUnit` | `<task>:unit:<ULID>` | task | `prim:description`, `prim:hasCitation` |
+| `Citation` | `prim:Citation` | `<task>:cite:<n>` | task | `prim:citesSource`, `prim:supportsClaim` |
+| `Claim` | `prim:Claim` | `<task>:claim:<n>` | task | `prim:description` |
+| `HarnessPlan` | `prim:HarnessPlan` | `<task>:plan:<n>` | task | `prim:planOp`, `prim:seedOp`, `prim:planState` |
+| `HarnessOp` | `prim:HarnessOp` | `prim:hop:<name>` | catalog | `prim:opSignature`, `prim:applicationScope` |
+| `AgentPattern` | `prim:AgentPattern` | `prim:pattern:<name>` | catalog | `prim:patternName`, `prim:patternKind` |
+| `PatternRun` | `prim:PatternRun` | `<task>:pattern:<n>` | task | `prim:runsPattern`, `prim:poolEntry` |
+| `KnowledgePoolEntry` | `prim:KnowledgePoolEntry` | `<task>:pool:<n>` | task | `prim:poolEntryKind`, `prim:description` |
+| `RepoComponent` | `prim:RepoComponent` | `<task>:component:<n>` | task | `prim:componentPath`, `prim:localObjective` |
+| catalog generation | `prim:CatalogState` | `urn:mm:prim:catalog:state` | catalog | `prim:catalogRevision` |
+| ontology release | `prim:OntologyRelease` | `mmont:<semver>` | release | `prim:releaseVersion`, `prim:releaseHash`, `prim:module` |
+
+Three mapping decisions worth stating because they are the ones a reviewer would otherwise question:
+
+1. **A version is a descriptor.** There is no separate descriptor node beside `prim:PrimitiveVersion`. The descriptor *is* the immutable version record; a “change to a descriptor” is a new version. This removes an entire class of “descriptor and version disagree” bugs and makes R5 enforceable by a shape check rather than by discipline.
+2. **Evidence and reports are task-scoped even when they describe catalog objects.** An `Evidence` about a version is a fact observed during a task, not a property of the version. It carries `prim:subjectVersion` and `prim:partOfTask`; cross-task analysis joins through the version. This keeps the catalog immutable during tasks (§5) while still supporting “has this version ever failed?” (Q8).
+3. **`HarnessOp` and `AgentPattern` are catalog records, not task records.** They are admitted through the publish path like any other primitive component; a `PatternRun` or `HarnessPlan` in a task references them by IRI, and sub-records inherit the task through their parent rather than repeating `prim:partOfTask` (13.5).
+
+Family extension rows (one per family, all in the family module): tool adds `prim:endpointTemplate`, `prim:authScheme`, `prim:sideEffectClass` on `ToolVersion`; code adds the five resource links on `CodeVersion` (`prim:contractRef`, `prim:carriedTestRef`, `prim:interfaceRef`, `prim:dependencyManifestRef`, `prim:provenanceRef`); dev adds `prim:componentPath`, `prim:buildTarget`, `prim:ownershipPattern` on `DevVersion` and `prim:componentPath` on `RepoComponent`; math adds `prim:methodContract`, `prim:premise`, `prim:goal`, `prim:proofSketch`, `prim:obligation`, `prim:leanArtifact`; knowledge adds `prim:sourceScope`, `prim:representationPolicy`, `prim:auditSampleRate` plus `prim:entityIndexRef`/`prim:unitIndexRef`; agent adds `prim:organizerRole`, `prim:criticRole`, `prim:selectorRole`, `prim:poolKind`; navigation adds `prim:territoryCount`, `prim:partitionDigest`, `prim:evidenceDensity`, `prim:needThreshold`; harness adds `prim:compositionContract`, `prim:guardKind`, `prim:seedPlanRef`.
+
+### 13.9 Reification rules (no RDF-star)
+
+`cubecast` returns `Unsupported` for quoted triples, so the design reifies deliberately rather than discovering the limitation late. Five patterns cover every n-ary or attributed statement in the system:
+
+1. **Attributed edge.** A `prim:Dependency` or `prim:TaskEdge` is a node with two endpoint properties plus attributes (`dependencyKind`, `versionRange`, `channel`, `blocking`). Endpoints are `owl:FunctionalProperty`, so a malformed edge with two sources is detectable (S11).
+2. **Observation.** `prim:Evidence` is a node whose subject is one of five typed predicates (`subjectArtifact`, `subjectComponent`, `subjectNeed`, `subjectCitationSet`, `subjectVersion`), plus source, result, command, exit code, and round. Exactly-one-subject is S14. This is the pattern that makes “evidence about a version” and “evidence about an artifact” the same query shape.
+3. **Attribution.** `prim:Implication` links a report to an activation and/or a version with `certainty` and `rationale`; the report links implications with `prim:hasImplication`. An implication is never a bare triple because certainty and rationale are the payload the revision loop consumes.
+4. **Check.** `prim:CheckResult` links a `prim:ValidationRecord` to one named check with an outcome, detail, and sequence. The validation verdict is derived from the checks by the publisher and cross-checked by S19; it is stored, not inferred, so a failed check cannot disappear from history.
+5. **Activity.** Provenance uses PROV-O: a build/validation/publication is a `prov:Activity`, an operator or service is a `prov:Agent`, and records point at them with `prim:generatedBy`/`prim:attributedTo`, which are declared subproperties of `prov:wasGeneratedBy`/`prov:wasAttributedTo`. Derivation between artifacts uses `prov:wasDerivedFrom` through `prim:derivedFrom`.
+
+**What is not reified.** Plain attributes (`name`, `versionLabel`, `modelCalls`) stay direct triples. Graphs are not used as statement identity: a graph per statement would multiply the registered graph set, break the sat-clause routing model, and make a single record's write span stores. The named-graph boundary is a lifecycle boundary (catalog / task / usage / validation / release), not a statement boundary.
+
+**Multiple values are legal only where the domain says so.** `prim:hasNode`, `prim:channel`, `prim:hasEvidence`, `prim:requiredEvidence`, `prim:usesResource` are multi-valued by design. `prim:versionOf`, `prim:hasInterface`, `prim:edgeFrom`, `prim:edgeTo`, `prim:messageFrom`, `prim:messageTo`, `prim:activatesVersion`, `prim:graphOfTask`, `prim:publishedVersion`, `prim:validatedBy` are functional and checked. The contract's cardinality lives in one place — the TBox — and the checks read it from there at test time, so a TBox edit that relaxes a cardinality also relaxes its check in the same commit.
+
+### 13.10 Worked example (golden fixture `tool-descriptor-and-task.ttl`)
+
+One tool version, its publication, and a two-node task that used it. This is the fixture behind `mm-primitive-ontology/tests/golden/`, and the JSON in §10.1–§10.3 is the projection of the same records.
+
+```turtle
+@prefix prim:    <urn:mm:prim:> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix prov:    <http://www.w3.org/ns/prov#> .
+
+# ---------- catalog: one tool primitive, version 1.2.0 ----------------------
+<urn:mm:prim:tool:01J9Z0K3Q4>
+    a prim:ToolPrimitive ;
+    prim:name "invoice.lookup" ;
+    prim:description "Find invoices by customer and month; return line items and totals."@en ;
+    prim:hasVersion <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> .
+
+<urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0>
+    a prim:ToolVersion , prim:PrimitiveVersion ;
+    prim:versionOf <urn:mm:prim:tool:01J9Z0K3Q4> ;
+    prim:versionLabel "1.2.0" ;
+    prim:versionOrdinal 3 ;
+    prim:versionMajor 1 ; prim:versionMinor 2 ; prim:versionPatch 0 ;
+    prim:descriptorHash "sha256:9c1e0b7a4f2d…" ;
+    prim:jsonHash "sha256:0c9d4a1b8e33…" ;
+    prim:rdfHash "sha256:41ab7f0c2d19…" ;
+    prim:executorKind prim:executorModelResident ;
+    prim:hasInterface <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0:iface> ;
+    prim:usesResource <urn:mm:prim:res:5d0e9c1a7b3f4421> ;
+    prim:hasConstraint <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0:con:0> ;
+    prim:hasDependency <urn:mm:prim:dep:9f2c31a0b7d84e12> ;
+    prim:hasValidationProfile <urn:mm:prim:profile:tool.1> ;
+    prim:generatedBy <urn:mm:prim:act:01J9ZQ1M0A> ;
+    prim:recordedAt "2026-11-14T09:31:00Z"^^xsd:dateTime .
+
+<urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0:iface>
+    a prim:InterfaceDescriptor ;
+    prim:interfaceKind "natural-language+typed" ;
+    prim:selectionSummary "Use when customer and month are known but invoice ids are not." ;
+    prim:requestTemplate "Find invoices for {customer} in {month}." ;
+    prim:inputSchema "{\"type\":\"object\",\"required\":[\"customer\",\"month\"]}"^^rdf:JSON ;
+    prim:outputSchema "{\"type\":\"object\",\"required\":[\"invoices\"]}"^^rdf:JSON .
+
+<urn:mm:prim:res:5d0e9c1a7b3f4421>
+    a prim:ToolResource ;
+    prim:contentHash "sha256:5d0e9c1a…" ;
+    prim:mediaType "application/schema+json" ;
+    prim:byteSize 2841 ;
+    prim:locatorKind "object-store" ;
+    prim:locator "cas://tool/invoice-lookup/1.2.0" .
+
+<urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0:con:0>
+    a prim:BudgetConstraint ;
+    prim:constraintKey "budget" ;
+    prim:constraintValue "{\"max_calls_per_invocation\":6,\"max_tokens\":24000}"^^rdf:JSON ;
+    prim:enforcedBy "ToolFrame::invoke" .
+
+<urn:mm:prim:dep:9f2c31a0b7d84e12>
+    a prim:Dependency ;
+    prim:dependsOn <urn:mm:prim:tool:01J9YV7T2C> ;
+    prim:dependencyKind prim:depRequires ;
+    prim:versionRange ">=1.0.0,<2.0.0" ;
+    prim:blocking true .
+
+<urn:mm:prim:profile:tool.1>
+    a prim:ValidationProfile ;
+    prim:profileId "tool.1" ;
+    prim:requiredEvidence "schema-conformance" , "grounded-arguments" ;
+    prim:passThreshold "1.0"^^xsd:decimal .
+
+<urn:mm:prim:profile:software.1>
+    a prim:ValidationProfile ;
+    prim:profileId "software.1" ;
+    prim:requiredEvidence "build" , "tests" ;
+    prim:passThreshold "1.0"^^xsd:decimal .
+
+# ---------- publication and validation lineage ------------------------------
+<urn:mm:prim:pub:01JB2N8R4K>
+    a prim:Publication ;
+    prim:publishedVersion <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> ;
+    prim:validatedBy <urn:mm:prim:val:01JB2N7X1D> ;
+    prim:publishedAt "2026-11-20T16:02:11Z"^^xsd:dateTime ;
+    prim:attributedTo <urn:mm:prim:agent:publisher> ;
+    prim:supersedes <urn:mm:prim:pub:01J9V0Q2E7> .
+
+<urn:mm:prim:val:01JB2N7X1D>
+    a prim:ValidationRecord ;
+    prim:candidateHash "sha256:9c1e0b7a4f2d…" ;
+    prim:verdict prim:verdictPass ;
+    prim:hasCheck <urn:mm:prim:val:01JB2N7X1D:check:0> , <urn:mm:prim:val:01JB2N7X1D:check:1> ;
+    prim:validationArtifact <urn:mm:prim:artifact:7e1a0c95b2d4438f> ;
+    prim:recordedAt "2026-11-20T15:58:40Z"^^xsd:dateTime .
+
+<urn:mm:prim:val:01JB2N7X1D:check:0>
+    a prim:CheckResult ; prim:checkName "schema-conformance" ; prim:checkOutcome "pass" ; prim:sequence 0 .
+<urn:mm:prim:val:01JB2N7X1D:check:1>
+    a prim:CheckResult ; prim:checkName "grounded-arguments" ; prim:checkOutcome "pass" ; prim:sequence 1 .
+
+# ---------- task, graph, activations, edge ----------------------------------
+<urn:mm:prim:task:01JB7Q2M8X>
+    a prim:Task ;
+    prim:objective "Email Acme about the March invoice total; update the billing model if the schema differs." ;
+    prim:acceptanceCriterion "A sent-email artifact and a passing billing test run." ;
+    prim:taskState "running" ;
+    prim:createdAt "2026-12-03T09:58:02Z"^^xsd:dateTime .
+
+<urn:mm:prim:task:01JB7Q2M8X:graph>
+    a prim:TaskGraph ;
+    prim:graphOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:revisionRound 2 ; prim:maxNodes 32 ; prim:maxParallel 4 ;
+    prim:graphState "running" ;
+    prim:entryNode <urn:mm:prim:task:01JB7Q2M8X:node:0> ;
+    prim:hasNode <urn:mm:prim:task:01JB7Q2M8X:node:0> , <urn:mm:prim:task:01JB7Q2M8X:node:1> ;
+    prim:hasEdge <urn:mm:prim:task:01JB7Q2M8X:edge:0> .
+
+<urn:mm:prim:task:01JB7Q2M8X:node:0>
+    a prim:Activation ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:nodeOf <urn:mm:prim:task:01JB7Q2M8X:graph> ;
+    prim:activatesVersion <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> ;
+    prim:localizedRequest "find the invoice email from acme in march" ;
+    prim:activationState prim:stateDone ;
+    prim:attempt 1 ;
+    prim:produced <urn:mm:prim:artifact:5d0e9c1a7b3f4421a0c3> .
+
+<urn:mm:prim:task:01JB7Q2M8X:node:1>
+    a prim:Activation ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:nodeOf <urn:mm:prim:task:01JB7Q2M8X:graph> ;
+    prim:activatesVersion <urn:mm:prim:dev:01J9W4B8C1:v0.4.1> ;
+    prim:localizedRequest "change User.id to Ulid in models/user.rs and notify consumers" ;
+    prim:activationState prim:statePending ;
+    prim:attempt 0 .
+
+<urn:mm:prim:task:01JB7Q2M8X:edge:0>
+    a prim:TaskEdge ;
+    prim:edgeFrom <urn:mm:prim:task:01JB7Q2M8X:node:0> ;
+    prim:edgeTo <urn:mm:prim:task:01JB7Q2M8X:node:1> ;
+    prim:channel prim:channelData , prim:channelMessage ;
+    prim:blocking true .
+
+# ---------- message, evidence, report ---------------------------------------
+<urn:mm:prim:task:01JB7Q2M8X:msg:01JB7R3C9P>
+    a prim:PrimitiveMessage ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:messageFrom <urn:mm:prim:task:01JB7Q2M8X:node:0> ;
+    prim:messageTo <urn:mm:prim:task:01JB7Q2M8X:node:1> ;
+    prim:messageKind prim:kindRequirement ;
+    prim:round 2 ;
+    prim:payloadStructured "{\"change\":\"field type\",\"path\":\"models/user.rs::User.id\",\"breaking\":true}"^^rdf:JSON ;
+    prim:correlation <urn:mm:prim:task:01JB7Q2M8X:node:0> ;
+    prim:createdAt "2026-12-03T10:00:00Z"^^xsd:dateTime ;
+    prim:acked false .
+
+<urn:mm:prim:task:01JB7Q2M8X:ev:01JB7S1A2B>
+    a prim:Evidence ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:round 2 ;
+    prim:evidenceSource prim:sourceTestRunner ;
+    prim:evidenceResult prim:resultFail ;
+    prim:subjectArtifact <urn:mm:prim:artifact:5d0e9c1a7b3f4421a0c3> ;
+    prim:command "cargo test -p billing" ;
+    prim:exitCode 101 ;
+    prim:generatedBy <urn:mm:prim:act:01JB7S0K9T> ;
+    prim:recordedAt "2026-12-03T10:04:12Z"^^xsd:dateTime .
+
+<urn:mm:prim:task:01JB7Q2M8X:report:1>
+    a prim:VerificationReport ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:verdict prim:verdictFail ;
+    prim:profile <urn:mm:prim:profile:software.1> ;
+    prim:revisionRound 2 ;
+    prim:hasFailure <urn:mm:prim:task:01JB7Q2M8X:report:1:failure:0> ;
+    prim:hasImplication <urn:mm:prim:task:01JB7Q2M8X:report:1:impl:0> ;
+    prim:hasGuidance <urn:mm:prim:task:01JB7Q2M8X:report:1:guide:0> ;
+    prim:hasEvidence <urn:mm:prim:task:01JB7Q2M8X:ev:01JB7S1A2B> ;
+    prim:recordedAt "2026-12-03T10:04:30Z"^^xsd:dateTime .
+
+<urn:mm:prim:task:01JB7Q2M8X:report:1:failure:0>
+    a prim:ObservedFailure ;
+    prim:criterion "tests" ;
+    prim:subjectArtifact <urn:mm:prim:artifact:5d0e9c1a7b3f4421a0c3> ;
+    prim:errorText "2 tests failed: serialization::roundtrip, api::create" ;
+    prim:evidenceResult prim:resultFail ;
+    prim:sequence 0 .
+
+<urn:mm:prim:task:01JB7Q2M8X:report:1:impl:0>
+    a prim:Implication ;
+    prim:implicatesActivation <urn:mm:prim:task:01JB7Q2M8X:node:1> ;
+    prim:implicatesVersion <urn:mm:prim:dev:01J9W4B8C1:v0.4.1> ;
+    prim:certainty prim:certaintyDirect ;
+    prim:rationale "failing test names a symbol in this component" ;
+    prim:sequence 0 .
+
+<urn:mm:prim:task:01JB7Q2M8X:report:1:guide:0>
+    a prim:Guidance ;
+    prim:guidanceAction prim:actionReactivate ;
+    prim:guidanceTarget <urn:mm:prim:task:01JB7Q2M8X:node:1> ;
+    prim:rationale "repair serialization, then re-run the billing tests" ;
+    prim:sequence 0 .
+
+# ---------- usage -----------------------------------------------------------
+<urn:mm:prim:task:01JB7Q2M8X:use:7>
+    a prim:UsageRecord ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:usageScope prim:scopeExecution ;
+    prim:subjectVersion <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> ;
+    prim:modelCalls 4 ; prim:inputTokens 3110 ; prim:outputTokens 402 ;
+    prim:costMicros 8120 ; prim:wallMillis 6400 ; prim:executions 2 ;
+    prim:modelProfile "resident-small" ;
+    prim:recordedAt "2026-12-03T10:02:44Z"^^xsd:dateTime .
+
+# ---------- artifact ---------------------------------------------------------
+<urn:mm:prim:artifact:5d0e9c1a7b3f4421a0c3>
+    a prim:Artifact ;
+    prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+    prim:contentHash "sha256:5d0e9c1a…" ;
+    prim:mediaType "text/x-diff" ;
+    prim:byteSize 4210 ;
+    prim:artifactAlias "models/user.rs.patch" .
+```
+
+What this fixture is designed to prove: the catalog subgraph is closed (version → interface, resource, constraint, dependency, profile, activity); the task subgraph is closed (task → graph → nodes/edge → message/evidence/report → failure/implication/guidance → artifact, with usage attached); every n-ary statement has an IRI; no blank nodes appear; and the same records decode into the §2.3 structs without information loss. V13 deletes the JSON projections of this task, reloads from the fixture, and asserts the same activation set, verdict, implicated set, and cost.
+
+### 13.11 Shape checks and write-time validation
+
+Three enforcement points, in order: the Rust validator (authoritative, called before any write), the transactional writer (atomicity and duplicate detection), and the S-checks (periodic and pre-publish sweep, also run in CI over goldens). A record never reaches the store through a path that skips the validator; `PrimitiveStore::insert` is `pub(crate)` and the only public write APIs are typed.
+
+| ID | Invariant | Error code | Enforced |
+|---|---|---|---|
+| S1 | every `PrimitiveVersion` has exactly one `hasInterface`, and that node is typed `InterfaceDescriptor` | `E-ONTO-101` | write + sweep |
+| S2 | every top-level `TaskRecord` has `partOfTask` → existing `Task`; every sub-record is reachable from one; every catalog record is reachable from a `Primitive` or a release | `E-ONTO-102` | write + sweep |
+| S3 | `versionOf` exactly one; the primitive's `hasVersion` backlink exists | `E-ONTO-103` | write |
+| S4 | a version is typed with exactly one family class | `E-ONTO-104` | write |
+| S5 | a published version has `descriptorHash`/`jsonHash`/`rdfHash`, and all three recompute equal | `E-ONTO-105` | publish + load |
+| S6 | every `dependsOn` target exists; every `versionRange` parses as a semver range | `E-ONTO-106` | write |
+| S7 | `constraintKey` unique per version; every `constraintValue` parses as JSON | `E-ONTO-107` | write |
+| S8 | every resource has `contentHash`, `mediaType`, `byteSize`; the hash is 64 hex chars | `E-ONTO-108` | write |
+| S9 | every activation's `activatesVersion` exists (published or task-local induced) | `E-ONTO-109` | write |
+| S10 | activation → graph → task agree (`nodeOf`/`graphOfTask`/`partOfTask` all the same task) | `E-ONTO-110` | write |
+| S11 | task edge endpoints are in the same graph; exactly one `edgeFrom`/`edgeTo`; blocking graph is acyclic | `E-ONTO-111` | write |
+| S12 | `sequence` is 0..n-1 with no duplicate under one parent | `E-ONTO-112` | write |
+| S13 | message `from`/`to` in the same task; exactly one payload form; ≤ caps | `E-ONTO-113` | write |
+| S14 | evidence has exactly one subject predicate; source/result are declared individuals | `E-ONTO-114` | write |
+| S15 | report evidence is in the same task; verdict is a declared individual | `E-ONTO-115` | write |
+| S16 | implication targets exist (activation in same task, version in catalog) | `E-ONTO-116` | write |
+| S17 | guidance target is an activation in the same task | `E-ONTO-117` | write |
+| S18 | usage scope declared; numeric fields non-negative; `outputTokens ≤ max_tokens` constraint when one is in scope | `E-ONTO-118` | write |
+| S19 | publication → validatedBy → verdict `pass`; checks cover the profile's `requiredEvidence`; version is the one validated | `E-ONTO-119` | publish |
+| S20 | release modules all present; every module hash matches the manifest | `E-ONTO-120` | boot |
+| S21 | every controlled-term-valued property points at an instance of its declared class | `E-ONTO-121` | sweep |
+| S22 | no active‐graph record belongs to a closed task older than the retention window; no archived record is referenced by an active record | `E-ONTO-122` | nightly |
+
+Four representative S-queries. Each returns violating subjects only, so a non-empty result is a failure and the test asserts `0 rows`. The four `PREFIX` lines are prepended to every query the crate sends (`QueryId` constants carry them); they are shown once here to keep the examples readable.
+
+```sparql
+PREFIX prim: <urn:mm:prim:>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+# S1 — version without exactly one interface
+SELECT ?v WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?v a prim:PrimitiveVersion .
+    FILTER NOT EXISTS { ?v prim:hasInterface ?i . ?i a prim:InterfaceDescriptor }
+  }
+}
+
+# S4 — version typed with zero or two families. The family classes are enumerated
+# locally rather than read through rdfs:subClassOf, because subclass triples live in
+# the schema graph and this query must stay single-graph on the write path.
+SELECT ?v (COUNT(DISTINCT ?f) AS ?families) WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?v a prim:PrimitiveVersion .
+    OPTIONAL {
+      ?v a ?f .
+      VALUES ?f { prim:ToolVersion prim:CodeVersion prim:MathVersion prim:KnowledgeVersion
+                  prim:AgentVersion prim:DevVersion prim:NavigationVersion prim:HarnessVersion }
+    }
+  }
+} GROUP BY ?v HAVING (COUNT(DISTINCT ?f) != 1)
+
+# S9/S10 — activation whose version is missing or whose task chain disagrees
+SELECT ?n WHERE {
+  GRAPH <urn:mm:graph:prim:task> {
+    ?n a prim:Activation ; prim:nodeOf ?g ; prim:partOfTask ?t .
+    ?g prim:graphOfTask ?t2 .
+    FILTER(?t != ?t2)
+    FILTER NOT EXISTS { ?n prim:activatesVersion ?v }
+  }
+}
+
+# S19 — publication whose validation did not pass or did not cover the profile
+SELECT ?pub WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?pub a prim:Publication ; prim:validatedBy ?val ; prim:publishedVersion ?v .
+    ?v prim:hasValidationProfile ?prof .
+    ?prof prim:requiredEvidence ?req .
+  }
+  GRAPH <urn:mm:graph:prim:validation> {
+    ?val prim:verdict ?verdict .
+    FILTER(?verdict != prim:verdictPass)
+    FILTER NOT EXISTS {
+      ?val prim:hasCheck ?c2 . ?c2 prim:checkName ?req ; prim:checkOutcome "pass"
+    }
+  }
+}
+```
+
+The S4 query uses `GROUP BY ... HAVING`; the S19 query spans two graphs. Both are supported by the engine, but S19 is a cross-graph join and therefore runs only in the nightly sweep and pre-publish check, never on a hot path.
+
+**Why the write path does not run these queries mid-transaction.** `cubecast`'s `RdfTransaction` exposes `insert`, `delete`, and `commit` — there is no query method, so “insert, query the uncommitted state, roll back on violation” is not available. The design instead evaluates each shape over a `CandidateGraph`: the quads read for the affected subjects before the write, plus the candidate quads, held in memory. One `ShapeSpec` table defines each check once and generates both the Rust evaluator and the S-query text, and a test asserts the two agree on the violating fixture. Cheap structural facts (IRI grammar, literal types, caps, enum membership) are checked directly on the struct before encoding; neighbour facts (does the primitive exist, does the graph agree) come from the pre-write read.
+
+Read-before-write is race-free only because the process is the single writer and holds the per-subject write lock (§13.17); there is no isolation level to lean on, and the plan does not pretend there is one. The nightly sweep is still needed: it catches records written by an older release, a partial archive, or a bug in the evaluator, and it is the only place cross-graph checks run.
+
+---
+
+### 13.12 The `mm-primitive-ontology` crate
+
+**Feature choice.** Metamind already depends on `cubecast` with `default-features = false, features = ["graph"]`. The ontology crate adds `"owl"`:
+
+```toml
+cubecast = { path = "…/cubecast/crates/cubecast", default-features = false,
+             features = ["graph", "owl"] }
+```
+
+`graph` implies `storage` (the Oxigraph adapter and the multi-graph router). `owl` gives `OwlManager` for read-only hierarchy, applicable-property, and schema-validation queries. The `application` feature is deliberately **not** enabled: it pulls every subsystem including HTTP, MCP, document extraction, and MinerU, and the `Cubecast` facade that dispatches `Command` values — none of which this layer needs. The consequence is that the layer talks to `RdfStore`/`OwlManager` directly, which is the same surface `mm-graph` already uses; there is no second engine, no second dependency graph, and no version skew.
+
+**Module layout.**
+
+```
+crates/mm-primitive-ontology/
+  src/lib.rs                 # PrimitiveStore, Commit, LoadReport
+  src/names.rs               # every prim: IRI as a const; sync-gated against the TTL
+  src/graphs.rs              # allowlist, registration check, archive resolution
+  src/error.rs               # OntologyError → PrimitiveError → CLI exit code
+  src/canonical.rs           # N-Quads writer, JCS JSON, rdfHash/jsonHash
+  src/encode/catalog.rs      # primitive, version, interface, resource, dependency, constraint
+  src/encode/task.rs         # task, graph, activation, edge, message, evidence, report, usage
+  src/encode/domain.rs       # knowledge, navigation, harness, agent, dev records
+  src/decode/*.rs            # inverse of each encoder; one function per record type
+  src/shapes.rs              # S1–S22, single-graph and sweep variants
+  src/store.rs               # open/from_shared, transactions, typed writes, queries, export
+  tests/golden/*.ttl         # one fixture per record type + the §13.10 composite
+  tests/roundtrip.rs         # property tests over generated records
+  tests/persistent.rs        # RocksDB reopen, export/import, archive satellite
+```
+
+**Public API (the only write surface).**
+
+```rust
+pub struct PrimitiveStore {
+    backend: GraphBackend,              // keeps the store alive; not Clone
+    store: Arc<dyn RdfStore>,
+    graphs: GraphSet,                   // schema, catalog, task, validation, provenance, usage, release
+}
+
+impl PrimitiveStore {
+    pub fn open(path: &Path) -> Result<Self, OntologyError>;
+    pub fn in_memory() -> Result<Self, OntologyError>;
+    pub fn from_shared(store: Arc<dyn RdfStore>) -> Result<Self, OntologyError>;
+    pub fn load_release(&self, manifest: &ReleaseManifest) -> Result<LoadReport, OntologyError>;
+
+    pub fn put_version(&self, d: &PrimitiveDescriptor) -> Result<Commit, OntologyError>;
+    pub fn get_version(&self, p: &PrimitiveId, v: &PrimitiveVersion)
+        -> Result<Option<PrimitiveDescriptor>, OntologyError>;
+    pub fn publish(&self, pubrec: &PublicationRecord) -> Result<Commit, OntologyError>;
+    pub fn withdraw(&self, pubrec: &PublicationId, at: DateTime<Utc>) -> Result<Commit, OntologyError>;
+
+    pub fn open_task(&self, t: &TaskHeader) -> Result<Commit, OntologyError>;
+    pub fn put_graph(&self, g: &TaskGraph) -> Result<Commit, OntologyError>;
+    pub fn set_activation(&self, a: &Activation) -> Result<Commit, OntologyError>;
+    pub fn append_message(&self, m: &PrimitiveMessage) -> Result<Commit, OntologyError>;
+    pub fn append_evidence(&self, e: &Evidence) -> Result<Commit, OntologyError>;
+    pub fn put_report(&self, r: &VerificationReport) -> Result<Commit, OntologyError>;
+    pub fn append_usage(&self, u: &UsageRecord) -> Result<Commit, OntologyError>;
+
+    pub fn query(&self, q: QueryId, args: &QueryArgs) -> Result<QueryRows, OntologyError>;
+    pub fn export(&self, scope: ExportScope, format: RdfFormat) -> Result<Vec<u8>, OntologyError>;
+}
+```
+
+`from_shared` is how the service composes with `mm-serve`: the process already owns one `GraphEngine` (`Arc<dyn RdfStore>`), and opening a second handle on the same RocksDB directory would fail at the engine lock. The CLI opens its own store only when no server is running, and then read-only.
+
+**Open and schema load.**
+
+```rust
+use std::sync::Arc;
+use cubecast::core::config::{StorageBackend, StorageConfig};
+use cubecast::core::id::Id;
+use cubecast::core::model::{GraphName, Quad};
+use cubecast::owl::OwlManager;
+use cubecast::rdf::{parse_quads, RdfFormat};
+
+pub fn open(path: &Path) -> Result<PrimitiveStore, OntologyError> {
+    let storage = StorageConfig {
+        backend: StorageBackend::Persistent,
+        path: Some(path.to_path_buf()),
+        ..StorageConfig::default()
+    };
+    let backend = cubecast::graph::GraphBackend::single(&storage)
+        .map_err(OntologyError::open)?;
+    let store = backend.rdf_store();
+    Ok(PrimitiveStore { backend, store, graphs: GraphSet::default() })
+}
+
+fn load_module(store: &Arc<dyn RdfStore>, graph: &GraphName, bytes: &[u8])
+    -> Result<Vec<Quad>, OntologyError>
+{
+    let quads = parse_quads(RdfFormat::Turtle, bytes, Some("urn:mm:ontology:primitive:"))
+        .map_err(OntologyError::parse)?;
+    // The parser returns default-graph quads; every schema quad belongs in one graph.
+    Ok(quads.into_iter().map(|q| Quad { graph: graph.clone(), ..q }).collect())
+}
+```
+
+**Typed write (descriptor).**
+
+```rust
+pub fn put_version(&self, d: &PrimitiveDescriptor) -> Result<Commit, OntologyError> {
+    validate_descriptor(d)?;                       // IRI grammar, caps, enum membership
+    let quads = encode::catalog::descriptor(d, &self.graphs)?;
+
+    // Uniqueness: the same version IRI may be rewritten only with the same rdfHash.
+    if let Some(existing) = self.read_hash(&d.version_iri())? {
+        if existing != d.rdf_hash {
+            return Err(OntologyError::Conflict { iri: d.version_iri(), .. });
+        }
+    }
+
+    // Neighbour facts are read with the store, not the transaction (none available).
+    let candidate = CandidateGraph::assemble(&self.store, &quads, &self.graphs)?;
+    shapes::check(&candidate, ShapeSet::WRITE)?;    // same ShapeSpec as S1–S18
+
+    let mut tx = self.store.transaction().map_err(OntologyError::store)?;
+    tx.insert(&quads).map_err(OntologyError::store)?;
+    let revision = self.bump_catalog_revision(tx.as_mut())?;
+    tx.commit().map_err(OntologyError::store)?;
+    Ok(Commit { revision, quads: quads.len(), rdf_hash: d.rdf_hash.clone() })
+}
+```
+
+What this snippet pins down: validation and encoding happen before any store write; encoding is pure and testable without a store; the duplicate check compares hashes rather than overwriting (NC12); shape evaluation uses a candidate graph assembled from the pre-write read, because the transaction cannot be queried; and the catalog revision bump is in the same commit, which is what makes the query cache correct (§13.13).
+
+**Reads and decoding.** A record read is one `QuadPattern` scoped to its graph and subject:
+
+```rust
+let quads = self.store.get(
+    QuadPattern::new()
+        .with_subject(Term::Iri(Id::new(&iri)?))
+        .with_graph(self.graphs.catalog.clone()),
+)?;
+```
+
+Children (interface, constraints, dependencies, failures) are followed by property, not by a graph scan. For a batch (composition reads 20 descriptors), the query uses `VALUES ?v { … }` and returns all rows in one round trip; the decoder groups by subject. N+1 reads are therefore a bug in the caller, not an accepted cost, and the integration test asserts one query per batch.
+
+**Export.** Through the trait object, `serialize` is the default `Unsupported` (the multi-graph router does not override it), so the crate owns a small canonical N-Quads writer in `canonical.rs`; Turtle is rendered by `OxigraphStore::dump_to_string` only in single-store mode. This is a deliberate limitation, stated in the runbook: `library export --format turtle` requires single-store mode; `--format nquads` always works, including in multi-graph mode, because it is built from a `CONSTRUCT`.
+
+**Error mapping.**
+
+| `OntologyError` | Cause | `PrimitiveError` | CLI exit |
+|---|---|---|---|
+| `Drift` | recomputed hash ≠ stored hash; module hash ≠ manifest | `VersionMismatch` | 5 |
+| `Conflict` | IRI exists with a different body | `VersionMismatch` | 5 |
+| `Shape { code }` | S-check violation | `SchemaViolation` | 2 |
+| `Unavailable` | store or satellite degraded | `ResourceUnavailable` | 7 |
+| `Cap` | payload/record over a size cap | `InvalidRequest` | 2 |
+| `Parse` | TTL/JSON/range parse failure | `SchemaViolation` | 2 |
+| `Store` | engine error | `Internal` | 1 |
+
+### 13.13 Operational query catalog
+
+Every query is a named constant with a golden expected result; the service never accepts SPARQL from the model. Queries that affect a decision (Q3, Q4, Q5, Q9, Q12) fail closed when the relevant store is degraded, because an empty result from a missing satellite would otherwise read as “no dependents” and silently skip a revision.
+
+| ID | Question | Graph(s) | Used by |
+|---|---|---|---|
+| Q1 | candidates in a family matching text | catalog | discovery |
+| Q2 | interface-only descriptor (no resource) | catalog | assess, `inspect --interface-only` |
+| Q3 | dependency closure of a version (depth ≤ 5) | catalog | composition, publish check |
+| Q4 | reverse dependents of a primitive (impact) | catalog | revision planning |
+| Q5 | current published version of a primitive | catalog | invoke resolution |
+| Q6 | activation set and states for a task | task | `graph status`, resume |
+| Q7 | evidence about an artifact/component/need | task | verification, diagnosis |
+| Q8 | tasks where a version was implicated in a failure | task | library health, assessment prior |
+| Q9 | usage rollup by scope/family/version | usage (+ catalog) | meter, evaluation |
+| Q10 | demand vs activation audit (`D(q)`, `\|A_q\|`) | task | Prop. 3.1 checks |
+| Q11 | unresolved/partial needs | task | navigation |
+| Q12 | publication lineage (version → validation → checks → artifacts → activity) | catalog + validation + provenance | audit, `library status` |
+| Q13 | versions typed with an undeclared class | catalog + schema | nightly sweep |
+| Q14 | retention candidates (closed tasks past window) | task | retention job |
+| Q15 | catalog revision (cache key) | catalog | cache |
+| Q16 | schema release history and migration ledger | release | boot, `library ontology status` |
+
+The same preamble applies to the query catalog.
+
+```sparql
+PREFIX prim: <urn:mm:prim:>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+# Q1 — tool candidates for a request, with selection summaries only
+SELECT ?v ?name ?summary ?ordinal WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?v a prim:ToolVersion ; prim:versionOf ?p ; prim:hasInterface ?i ;
+       prim:versionOrdinal ?ordinal .
+    ?p prim:name ?name .
+    ?i prim:selectionSummary ?summary .
+    FILTER(CONTAINS(LCASE(?name), LCASE("invoice")) || CONTAINS(LCASE(?summary), LCASE("invoice")))
+  }
+} ORDER BY ?name DESC(?ordinal) LIMIT 20
+
+# Q3 — dependency closure (property path, transitive, cycle-safe)
+SELECT DISTINCT ?dep WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> prim:hasDependency/prim:dependsOn+ ?dep .
+  }
+}
+
+# Q4 — reverse dependents (who breaks if this primitive changes)
+SELECT DISTINCT ?v WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?v prim:hasDependency ?e . ?e prim:dependsOn <urn:mm:prim:tool:01J9YV7T2C> .
+  }
+}
+
+# Q5 — current published version
+SELECT ?v ?ordinal WHERE {
+  GRAPH <urn:mm:graph:prim:catalog> {
+    ?pub a prim:Publication ; prim:publishedVersion ?v .
+    ?v prim:versionOf <urn:mm:prim:tool:01J9Z0K3Q4> ; prim:versionOrdinal ?ordinal .
+    FILTER NOT EXISTS { ?later prim:supersedes ?pub }
+    FILTER NOT EXISTS { ?pub prim:withdrawnAt ?when }
+  }
+} ORDER BY DESC(?ordinal) LIMIT 1
+
+# Q9 — cost by scope for one task (recomputable per-completed-task cost)
+SELECT ?scope (SUM(?calls) AS ?calls) (SUM(?cost) AS ?micros) WHERE {
+  GRAPH <urn:mm:graph:prim:usage> {
+    ?u a prim:UsageRecord ; prim:partOfTask <urn:mm:prim:task:01JB7Q2M8X> ;
+       prim:usageScope ?scope ; prim:modelCalls ?calls ; prim:costMicros ?cost .
+  }
+} GROUP BY ?scope
+```
+
+Two graph-level details that the implementer must not lose: (a) `cubecast` writes managed data into named graphs, so every query is written with an explicit `GRAPH` clause — a query without one returns nothing and looks like a data bug; (b) `GRAPH ?g` expands to the union of registered graphs, which is convenient for diagnostics but wrong for Q3–Q5, where an archive duplicate would silently change a result. Decision queries name their graph explicitly, and archive graphs are not named in any decision query.
+
+**Cache.** A `CatalogCache` keyed by `(catalogRevision, QueryId, canonical args)` holds decoded results. `catalogRevision` is read once per request from `urn:mm:prim:catalog:state` and bumped in every catalog transaction (Q15). The cache is per process, bounded at 4,096 entries, and dropped entirely when a publication or withdrawal commits. V14's stale-hit test publishes mid-run and asserts zero stale reads.
+
+### 13.14 Lifecycles
+
+**Boot.** Open → allowlist check against `config/graphs.rdf` → release hash check → idempotent schema load (§13.4) → `OwlManager` lint → shape sweep over catalog with `ShapeSet::BOOT` (violations are logged, and an error-severity finding marks the store read-only rather than aborting the server: a corrupted catalog must not take down unrelated tasks) → publish the catalog revision.
+
+**Task open.** One transaction writes `prim:Task`, `prim:TaskGraph`, and the entry activation. The workspace projector then writes `task.json` and an initial `graph.json` from the just-written records; the projection digest is stored in `state.json` and in the task's `prim:graphState` transition.
+
+**Round.** (1) `put_graph` writes the revised graph, new nodes, new edges, and updated localized requests in one transaction, bumping `revisionRound`. (2) Each activation transition is a small transaction on the node (state, attempt, produced artifact). (3) Messages append one transaction each, keyed by message ULID so retries are idempotent. (4) Evidence appends one transaction each. (5) A report is one transaction covering report + failures + implications + guidance, because a report with implications missing is worse than no report. (6) At round close, usage records from the journal are inserted in one transaction, then the journal rows are deleted. The workspace projection is regenerated at the same point, so the model and the graph never disagree about a finished round.
+
+**Crash between (6a) and (6b).** The journal rows remain; boot replays them by record IRI. Because the IRI is deterministic and the insert is a set insert, replay cannot duplicate. If the RDF commit succeeded and the journal clear failed, replay is a no-op; if the RDF commit failed, replay is the recovery. This is the only place where “exactly once” is approximated by idempotence, and V13's kill test targets it.
+
+**Publish.** One transaction on the main store writes: the `ValidationRecord` + its `CheckResult`s (validation graph), the `Publication` (catalog), the `prov:Activity` and its `used`/`wasGeneratedBy` edges (provenance), and the catalog revision bump. All writable primitive graphs are registered on the same store precisely so this can be one transaction; `cubecast` has no cross-store transaction, and a publish split across stores could leave a publication without its validation. If a deployment moves validation to a satellite, publish must fall back to a two-phase “validation first, publication second, reconcile on boot” flow — documented as a deliberate non-default.
+
+**Withdrawal.** Withdrawal is a property of the publication, not a new publication: one transaction sets `prim:withdrawnAt` on the publication and records the reason and actor in a `prov:Activity`. Q5 excludes withdrawn publications with `FILTER NOT EXISTS { ?pub prim:withdrawnAt ?when }`. The version, its subgraph, and the publication itself are never deleted (R5); a withdrawn version remains resolvable by exact IRI so old records still decode.
+
+**Retention and archive.** Nightly: select closed tasks older than 30 days (Q14); insert their records into `urn:mm:graph:prim:task:archive:<YYYY>` on the read-only-to-readers/writable-to-admin satellite; verify the archived quad count per task matches; then delete from the active graph in one transaction. Cross-store atomicity is unavailable, so the order is insert → verify → delete, and a crash after insert leaves duplicates that the next run's verify step detects and the delete step removes. Archive queries are diagnostic only; no decision query reads an archive graph.
+
+**Backup and restore.** `GraphAdmin::backup` (multi-graph) or `OxigraphStore::backup` (single) produces a consistent copy plus `manifest.json` with generation, engine revision, store ids, directories, and quad counts. Restore is manual into a fresh directory; the runbook then requires `library ontology verify --release <semver>` (hash check) and `library verify --sample 100` (recompute `rdfHash` for a random sample of versions) before the server is allowed to serve. A backup that cannot pass both is not a backup.
+
+**Degraded mode.** If a satellite is unavailable, `GraphAdmin::status` reports it and every query that spans it returns `OntologyError::Unavailable` rather than empty rows. The service refuses composition and publish (both depend on catalog/validation completeness) and allows read-only task inspection of the active graph. This is the fail-closed rule from §13.13.
+
+### 13.15 Canonicalization, hashing, and round-trip fidelity
+
+**Canonical N-Quads.** No blank nodes; IRIs already ASCII and normalized by the grammar; literals normalized by the §13.7 table; lines sorted by (subject, predicate, object, graph); one space between terms; ` .` terminator; UTF-8 without BOM. The writer is 80 lines and is the same code used for export and for hashing, so “the hash matches” and “the export is reproducible” cannot diverge.
+
+**Volatile predicates excluded from the hash.** `prov:generatedAtTime`, `prim:recordedAt`, `prim:publishedAt`, `prim:withdrawnAt`, `prim:catalogRevision`, and the `prim:versionOrdinal`-independent ordering of unreferenced children. Everything else is semantic. The exclusion list is a constant with a test that fails if a newly added property name ends in `At` and is not on the list — a cheap guard against accidentally hashing a clock.
+
+**Three hashes, three jobs.**
+
+| Hash | Computed over | Purpose |
+|---|---|---|
+| `prim:descriptorHash` | canonical JSON (RFC 8785 JCS) of the descriptor struct | identity of the contract; what a caller pins |
+| `prim:jsonHash` | SHA-256 of the exact JSON stored in the registry journal | drift detection between journal and RDF |
+| `prim:rdfHash` | SHA-256 of canonical N-Quads of the version subgraph | integrity of the stored graph |
+
+On load: recompute `rdfHash` from quads → compare → decode → re-encode to canonical JSON → recompute `descriptorHash` → compare. A mismatch at either step is `OntologyDrift` and the record is not served. This catches the three failure modes that matter: a partial write (quad set changed), a decoder bug (round-trip changed the struct), and a hand edit (both changed).
+
+**Round-trip protocol.** Property tests generate a record from the fixture generator, encode → decode → encode, and assert the two quad sets are equal and the two canonical JSON documents are equal. Contract tests compare against the checked-in golden TTL. Integration tests write to a persistent store, close, reopen, and repeat the comparison. V13 adds the behavioural layer: export, wipe, import, resume, compare decisions.
+
+**Diff.** `library diff <primitive> <v1> <v2>` renders the graph difference grouped by class and predicate: added/removed resources, changed interface fields, new constraints, changed profile. Because versions are immutable, the diff is exact rather than a best-effort text comparison, and it is what a reviewer reads before approving a publication.
+
+---
+
+### 13.16 Versioning and migration of the ontology itself
+
+**Semver for the vocabulary.** *Major*: a range changes, a property's meaning changes, a term is removed, or a cardinality tightens. *Minor*: new classes, properties, or controlled terms; new optional predicates. *Patch*: labels, comments, deprecation annotations. The rule is enforced at review by `check-ontology-sync.sh`: it diffs the TBox against the previous release and fails on a removed term that is still referenced by an encoder, a query, or a golden fixture, and on a changed range without a major bump.
+
+**Deprecation, not deletion.** A term scheduled for removal gets `owl:deprecated true`, keeps its declaration for two minor releases, and its encoder path is deleted only in the major release that removes the term. Records written under the old term remain readable through a decoder alias for the same two releases. This is why `prim:recordedAt` and the `prim:` namespace are append-mostly: a seven-year archive must remain decodable by a current binary.
+
+**Migration ledger without new vocabulary.** Migrations are `prov:Activity` nodes in `urn:mm:graph:prim:release`, with `prov:used` the old release, `prov:generated` the new release, `prov:startedAtTime`/`prov:endedAtTime`, and `rdfs:comment` carrying the human description and the record count. Reusing PROV avoids inventing a migration vocabulary that would itself need versioning. `library ontology status` renders the ledger (Q16).
+
+**Procedure for a breaking release.**
+
+1. Freeze writes to the affected graphs (`frames.*.enabled=false` plus a maintenance flag on the registry).
+2. Export the affected graphs to N-Quads; this is the rollback point.
+3. Load the new release into a *shadow* store, run the migration encoder against the export, and run the full S-sweep plus a 100-record hash sample.
+4. Dual-read: serve a canary task class from the shadow store and compare decisions with the live store for 24 hours (or the fixture suite for a pre-production run).
+5. Cut over by swapping the store path in configuration and restarting; the old directory is retained read-only for one release cycle.
+6. Record the activity in the ledger and update `infodocs/graph-and-plugins.md` with the release and its hash.
+
+No migration edits records in place in the live store. The only in-place operation permitted is the additive minor release described in §13.4, and even that is a transaction that either fully applies or does not.
+
+### 13.17 Concurrency, transactions, and failure atomicity
+
+- **One writer, many readers.** `cubecast` allows one process to own a RocksDB directory for writes; `mm-serve` owns it and every other component gets `Arc<dyn RdfStore>` through `from_shared`. The CLI opens read-only when the server is up and refuses writes with a typed error explaining why.
+- **No transaction spans a model call.** A transaction is opened, quads are inserted, shapes are checked, and it commits — all inside one synchronous block. Holding a RocksDB transaction across an LLM round trip would pin a write lock for seconds and turn a slow provider into a global stall.
+- **Lock order.** Registry publish lock → catalog revision → task write lock. Task writes never take the registry lock, and the publisher never takes a task lock. The order is documented and asserted by a stress test that publishes while ten tasks write.
+- **Per-task and per-subject serialization.** A task's rounds are serialized by a per-task lock, and within a round writes to the same subject are serialized by a subject lock keyed by IRI. Frames may write concurrently to *different* tasks or to append-only records (messages, evidence, usage), which are independent transactions and cannot conflict by construction (distinct IRIs). The subject lock is what makes the pre-write neighbour read in §13.11 safe without transaction isolation. Concurrent writes to the same artifact record are a caller bug caught by the hash comparison.
+- **Batch bounds.** A single transaction is capped at 2,000 quads and 256 records; larger imports chunk by record, each chunk atomic, with the release/import ledger recording progress. This keeps RocksDB write batches bounded and makes a failed 10k-descriptor import resumable rather than all-or-nothing.
+- **Conflict detection.** Catalog writes compare the stored `rdfHash`; a differing body for an existing IRI is `Conflict`, not last-writer-wins. Task writes are append-only per IRI, so a retry is idempotent.
+- **Verification snapshot.** A round boundary is the consistency point: verification reads the task graph and evidence as of the last committed round and never observes half a round, because the round's graph write is one transaction and report writes happen after evidence is committed.
+- **Flush policy.** `flush()` after a task checkpoint and before a backup; not per write. A crash loses at most the unflushed tail, which is exactly the journal's open round.
+
+### 13.18 RDF increments by phase (part of each exit gate)
+
+| Phase | RDF increment | Shape checks | Queries | Added gate |
+|---|---|---|---|---|
+| **P1** | `prim:Task` header, `prim:Artifact` for large exec output; projection contract (`graph.json` generated from RDF) | S2, S18 | Q6 | task open/close round-trips; projection regenerates from RDF with the file deleted |
+| **P2** | catalog: `Primitive`, `<Family>Version`, `InterfaceDescriptor`, `ResourceRef`, `Dependency`, `Constraint`, `ValidationProfile`, `CatalogState`; release load | S1–S8, S21 | Q1, Q2, Q5, Q15 | 10k-descriptor load + reload; hash stability; search p95 |
+| **P3** | `ToolVersion` fields, `Session` for clarification, `UsageRecord` for execution | S8, S13, S18 | Q1, Q2, Q5 | tool descriptor golden; session resume after reload |
+| **P4** | `Evidence`, `VerificationReport`, `ObservedFailure`, `Implication`, `Guidance` | S14–S17 | Q7 | report with implications reloads identically; NC13 |
+| **P5** | `TaskGraph`, `Activation`, `TaskEdge`, `PrimitiveMessage`; revision rounds | S9–S13 | Q6, Q10 | graph resume; blocking-cycle rejection (NC14); same-round message visible |
+| **P6** | `RepoComponent`, dev activation ownership, re-plan edits, directed messages | S10–S13 | Q4, Q6 | impact query equals the planner's dependency closure |
+| **P7** | code's five resource links, carried-test artifact refs, induced `CodeVersion` | S1–S8 | Q1, Q3, Q4 | five fields survive export/import; carried tests resolvable by hash |
+| **P8** | `SourceModel`, `SourceRegion`, `KnowledgeUnit`, `Citation`, `Claim` | S2, S12 | Q7 | citation chain reloads; unsupported-unit audit uses Q7 |
+| **P9** | `Need`, `NeedGraph`, `Territory`, `WorkerCard` | S2, S12 | Q10, Q11 | demand/activation audit (Prop. 3.1) computed from the graph, not logs |
+| **P10** | `MathVersion` contract fields, obligations, `leanArtifact` refs; validation admission | S5, S19 | Q3, Q12 | admission lineage complete; `sorry` fixture cannot produce a `verdictPass` |
+| **P11** | `HarnessOp` catalog records, `HarnessPlan`, guard refs | S6, S19 | Q3, Q12 | compiled plan is a graph record; seed fallback recorded |
+| **P12** | `Publication`, withdrawal, usage rollups, retention/archive, V13/V14 | S19–S22 | Q9, Q12, Q14, Q16 | publish transaction atomicity; archive/restore drill; negative controls NC11–NC14 |
+
+Each row is additive: a phase does not begin until the previous phase's records load and decode. The reason for attaching increments to phases rather than a separate ontology milestone is that a record type is only designed correctly once its consumer exists; encoding a descriptor before P2's discovery code exists produces fields nobody queries, and §13.22 treats that as a risk with a usage report.
+
+### 13.19 Security and access control
+
+- **No query surface.** The graph is not exposed over HTTP, MCP, or the model CLI. `cubecast`'s `http`/`mcp` features are not enabled, so there is no accidental server to misconfigure. The only SPARQL is in `mm-primitive-ontology` and the permission-checked `graph` read tool.
+- **Typed queries with bound arguments.** Query text is a constant; arguments are IRIs validated by `Id::new` or values bound through the query API. Free text never enters the query string (13.7 test).
+- **IRI allowlist.** The encoder refuses an IRI outside `urn:mm:prim:`, `urn:mm:ontology:primitive:`, the standard vocabularies, and the task/primitive patterns it generated. A crafted `prim:name` cannot become a predicate.
+- **Graph allowlist.** `GraphSet` lists the six writable graphs and resolves archives by pattern; anything else is `UnknownGraph` before a store call. The allowlist is checked against `config/graphs.rdf` at boot.
+- **No secrets.** A redaction pass rejects literals matching credential shapes (bearer tokens, private keys, `sk-` keys, long base64 with high entropy) with `SchemaViolation`, and a test feeds each shape. Provenance actors are service identities (`urn:mm:prim:agent:publisher`), never user emails.
+- **Untrusted input.** Hashes supplied by a candidate are recomputed, never trusted; `descriptorHash` in a manifest is a claim until the bytes are rehashed. A publication whose validation record was written by an unregistered activity is rejected by S19's activity check in the publish path.
+- **Resource bounds.** Every query has `LIMIT`; the query API enforces a 5 s timeout and a 10,000-row cap; a `CONSTRUCT` export is capped at 250k quads per request. These bounds are what keep a scan-based search from becoming a denial-of-service vector when the catalog is large.
+- **Read-only archives.** Archive satellites are opened `ro`; the retention job is the only writer and runs as an operator action, not as part of request handling.
+
+### 13.20 Test plan for the ontology layer
+
+**Fixtures.** `GoldenStore` (in-memory + the §13.10 composite), `RecordGenerator` (proptest strategies per record type with boundary values: empty optional, max-length string, 0 and max integers, each enum member, arrays of length 0/1/32), `PersistenceHarness` (tempdir RocksDB, reopen), `MultiGraphHarness` (main + read-only archive satellite), `CrashHarness` (kill between RDF commit and journal clear), `CorruptHarness` (byte-edited TTL, tampered hash, missing module).
+
+| Layer | What is asserted | Count / shape |
+|---|---|---|
+| Unit — encode | every record type produces the expected quad set; IRIs match the grammar; literals use the mapped datatypes; caps reject | one test per mapped type (35) + 8 boundary tests |
+| Unit — decode | every record type decodes from its golden; optional-absent means no triple; enum unknown is an error | one per type |
+| Property | encode→decode→encode is equal; hash invariant under child permutation; sequence round-trips order; no blank nodes emitted | 6 properties × 256 cases |
+| Contract | golden TTL per type and the composite; golden query rows; TBox snapshot | 36 record goldens + query goldens |
+| Shape | each S1–S22 has a passing fixture and a violating fixture that yields its exact error code | 44 tests |
+| Integration | boot → load release → write task → round → report → publish → reopen → identical decisions | 12 flows |
+| Multi-graph | archive satellite read-only, cross-store Q12, degraded satellite fails closed | 6 tests |
+| Adversarial | duplicate IRI with new body; dangling dependency; two interfaces; two families; cycle over blocking edges; evidence with two subjects; message with two payloads; forged publication; oversized payload; SPARQL-injection string; RDF-star document; 2,001-quad transaction | 13 tests |
+| Performance | benches below, in-memory and RocksDB, p95 thresholds enforced in CI | 9 benches |
+| Validation | V13 (restart/export/projection-deleted equivalence), V14 (query parity at 10k) | 2 experiments |
+| Negative controls | NC11 hash mismatch, NC12 version overwrite, NC13 phantom evidence, NC14 blocking cycle | 4 tests |
+
+**Coverage gates.** Every encoder has a decoder test; every `OntologyError` variant is produced by at least one test; every query constant has a golden result and at least one empty-result case; every `ShapeSpec`'s Rust evaluator and generated SPARQL agree on the violating fixture; every declared property appears in at least one encoder, query, or shape (reported, not failed, to avoid blocking a legitimately reserved term); every module in the manifest is loaded by a test that also tampers with its hash.
+
+**What these tests do not prove.** They do not prove that the OWL axioms are logically consistent (there is no reasoner), that a human reading the TTL would agree with the domain (that is review), or that the decisions made from graph data are correct (that is the V-suite). They prove that the representation is complete, stable, and enforced — which is the precondition for everything else.
+
+### 13.21 Performance budgets and capacity
+
+| Operation | Budget (p95) | Measurement |
+|---|---|---|
+| `put_version` (single descriptor, ~60 quads) | 6 ms | criterion, RocksDB |
+| batch import, 100 descriptors | 250 ms | criterion |
+| Q1 candidate search, 10k descriptors | 250 ms | criterion, warm cache |
+| Q3 dependency closure, depth 5 | 20 ms | criterion |
+| Q4 reverse dependents | 15 ms | criterion |
+| Q5 published-version resolution | 5 ms | criterion |
+| task checkpoint (200 nodes, 1,000 evidence) | 50 ms | criterion |
+| report write (10 failures, 10 implications) | 10 ms | criterion |
+| export 10k descriptors to N-Quads | 2 s | criterion |
+| import 10k descriptors | 8 s | criterion, chunked |
+| boot schema load, warm release present | 40 ms | integration |
+| boot schema load, cold (6 modules) | 1.5 s | integration |
+| nightly S-sweep, 10k versions | 4 s | job timing |
+| store size per descriptor | 6–9 KB | quad count × term size |
+
+**The search ceiling is explicit.** Q1 is a substring scan over labels and selection summaries, not an index. At 10k descriptors it fits the budget; at 50k it will not. The design therefore caps the active catalog at 50,000 versions per deployment and fails `library publish` with a typed capacity error beyond it, rather than letting search degrade silently. Adding a full-text index (cubecast embedding/classify layers, or an external index keyed by version IRI) is the documented next step if a deployment needs more; it is out of scope here because it would introduce a second index that can drift from the graph.
+
+Capacity assumptions: ~40 quads per descriptor version, ~25 per activation, ~15 per message, ~20 per evidence, ~30 per report, ~10 per usage record. A 200-node task with 50 messages, 300 evidence records, 10 reports, and 500 usage records is ~12k quads — small enough that task writes are never the bottleneck and retention is driven by count of tasks, not size of one. At 1,000 tasks/month, the active graph is ~12M quads per month before archival; the 30-day window plus yearly archive keeps the active graph bounded and backup time predictable.
+
+### 13.22 Risks specific to the RDF layer
+
+| Risk | Signal | Mitigation |
+|---|---|---|
+| RDF becomes a mirror, decisions still read JSON | V13 arm (c) diverges after projection deletion | decision paths read only through `PrimitiveStore`; projection is write-only from RDF; V13 in CI |
+| Ontology drift across an upgrade | `OntologyDrift` at boot or load | release hash check (R10), no in-place breaking change, shadow-store migration |
+| Hash instability | `rdfHash` differs on reload with no write | canonical literal rules + volatile-predicate list + property test over generated values |
+| Blank-node leakage | a stored record has a blank subject | writer refuses blank nodes; S2 sweep; export excludes them by construction |
+| Catalog search degrades with growth | Q1 p95 breach at 30k | 50k cap + typed capacity error + documented index path |
+| Cross-graph query cost | Q12 slow or wrong under multi-graph | decision queries single-graph; lineage precomputed at publish into `prim:Publication` edges |
+| Degraded satellite reads as empty | impact query returns no dependents | fail-closed `Unavailable`; status check before impact analysis |
+| Transaction too large | RocksDB write stall during import | 2,000-quad / 256-record cap; chunked resumable import |
+| Schema manager wipes annotations | labels/comments disappear after an `OwlManager` update | programmatic TBox writes forbidden; TTL is the only writer |
+| Archive duplication | same record in active and archive | insert → verify → delete; idempotent by IRI; next run reconciles |
+| Over-modelling | properties no query or shape uses | usage report per property; review gate on new terms |
+| Over-trusting OWL | a cardinality assumed enforced but unchecked | R3: every operational axiom has an S-check; TBox review checklist |
+
+### 13.23 What is deliberately not in the graph
+
+- **Artifact bytes, repository snapshots, test bundles, Lean toolchains, territory indexes.** Hashes and locators only (R1).
+- **Prompts, full model responses, transcripts, agentstream events.** These live in the immutable audit; the graph stores the *decision* records (evidence, reports, usage), not the conversation.
+- **Secrets, credentials, user identifiers beyond the service actor.** Never written; redaction test.
+- **Per-token or per-request logs.** Usage is aggregated per invocation scope; per-call detail stays in agentstream.
+- **Latent vectors, KV caches, embeddings of prompts.** Excluded by §1.4 and O14; an embedding of a *descriptor* would be an index artifact, not a graph record, and is not part of this design.
+- **The Being substrate.** `urn:mm:graph:{identity,user,conversation,…}` is a separate vocabulary and store concern; primitive records never write there, and the substrate fragment never renders primitive internals.
+
+With §13 in place, every critical structure has one representation, one write path, one load path, and one set of checks; the JSON schemas in §10 remain the model-facing projection, and the graph is what makes a task resumable, a failure attributable, a publication provable, and a cost recomputable after the fact.
