@@ -1,279 +1,1337 @@
-# Metamind AI Primitive System — 12-Phase Implementation Plan
+# Metamind AI Primitive System — Detailed 12-Phase Implementation Plan
 
-**Status:** Design proposal. **Scope:** AI primitive system as a *service provider* to the Metamind system and yoagent agent loop — not a replacement loop.
-**Naming:** Family-level implementation names use `*Frame` consistently: `ToolFrame`, `CodeFrame`, `MathFrame`, `KnowledgeFrame`, `AgentFrame`, `DevFrame`, `NavigationFrame`, `HarnessFrame`. Catalog names (`ToolFace`, `CodeFace`) and descriptive coordinator names (`ToolRequestOrchestrator`, `RepositoryAssembler`, `RepositoryChangeCoordinator`, `NeedDrivenSearchCoordinator`, `HarnessComposer`, `SourceLearn`) refer to the underlying library / coordinator, never to the family. Paper-to-design mapping: HEART -> `ToolRequestOrchestrator`, LEGO -> `RepositoryAssembler`, HERMES -> `RepositoryChangeCoordinator`, ANTMAN -> `NeedDrivenSearchCoordinator`, STITCH -> `HarnessComposer`.
-**Exclusions (hard):** No latent communication between LLMs. No KV-cache communication, export/import, RoPE re-indexing, or shared-parameter inference backends. `AgentFrame` is text-and-artifact-only (Review / Voting-Selection / Planning-Execution via explicit `PrimitiveMessage`s + `KnowledgePool` structural records).
+**Version:** 2.0 (expanded build + test specification)
+**Status:** Design proposal, implementation-ready. **Scope:** the AI primitive system as a *service provider* to the Metamind runtime and its yoagent loop — not a replacement loop, not a second agent.
+**Naming:** family implementations are `*Frame`: `ToolFrame`, `CodeFrame`, `MathFrame`, `KnowledgeFrame`, `AgentFrame`, `DevFrame`, `NavigationFrame`, `HarnessFrame`. Catalogs are `ToolFace`, `CodeFace`. Coordinators are descriptive: `ToolRequestOrchestrator` (HEART), `RepositoryAssembler` (LEGO), `RepositoryChangeCoordinator` (HERMES), `NeedDrivenSearchCoordinator` (ANTMAN), `HarnessComposer` (STITCH), `SourceLearn`.
+**Hard exclusions:** no latent communication between LLMs; no KV-cache exchange, export/import, concatenation, RoPE re-indexing, or shared-parameter inference backends. `AgentFrame` is text-and-artifact only.
 
-Primary sources: `design/primitive/HEELO.html` (Jin et al., HEELO, arXiv 2611.07461), `design/primitive/Freehand.html` (Zeng et al., Freehand, arXiv 2612.02442), `design/primitive/primitive_design1.md` (combined runtime design), `design/primitive/primitive_design2.md` (eight families design).
-
----
-
-## 1. What the two papers actually say — and what we are borrowing
-
-### 1.1 HEELO in one page
-
-**Problem — the last mile to the real world.** Frontier models + their harnesses still fail ordinary end-to-end tasks (Terminal-Bench 4.0: GPT-5.6 Sol + Codex 37.3%, Claude Opus 5 + Claude Code 51.8%). Failure is not "resource unreachable" but "resource reached, competence to *apply it in context* missing": a tool call must ground every argument (often from an earlier call's output) and respect environment rules; retrieved code must be adapted to its target *and* its dependents; a proof method applies only where its conditions hold; a sourced answer must stay faithful. HEELO frames this at two levels inside `R(q,H)` (Eq. 1): each unit must be applied to the task's own objects, and the harness-construction procedure `F` must decide which units the task needs and how results combine.
-
-**Core construct — agent-native primitive.** `P_i = (a_i, M, d_i)`: reusable resource `a_i` + resident LLM `M` + discovery/invocation interface `d_i`. Invoked with NL request `x_i` in context `c_i`, the resident conditions on the resource and returns `(r_i, m_i) = M([a_i; c_i; x_i])` (Eq. 2): a result *plus* directed messages `m_{i→j}` (requirements `r_i` places on others, or task-relevant info). One base model can serve many primitives conditioned on different resources; where an exact procedure exists, deterministic code replaces `M`. Passive artifacts become active participants. Interface `d_i` is what the harness reads *instead of* the resource (schema descriptor, contract selection side, WorkerCard, scope+contract, etc.).
-
-**Three mechanisms around primitives (this is HEELO, not the primitives themselves):**
-
-1. **Library selection + composition (`COMPOSE`).** `Π_t = COMPOSE(q, C_t; L) = ({(i,x_i)}_{i∈A_t}, E_t)` (Eq. 4): activation set `A_t`, localized requests `x_i`, dependency edges `E_t` carrying results/messages to consumers. Candidates found by retrieval over interfaces *or* whole-library scan; primitives may self-assess relevance `(s_i,u_i) = M^assess(P_i,x,C_t)` (Eq. 3). Only activated primitives run, so cost follows `|A_t|`, not library size `N`. Need with no covering primitive is left to the harness itself.
-2. **Evidence-based execution + improvement.** Round: primitives act `(r_i,m_i)=P_i(x_i;c_i^t)` (Eq. 5), `EXECUTE` integrates task state `S_t` and records evidence `o_t` (build/test/compiler/traces; where nothing runs, results are evidence), `VERIFY(q,Π_t,S_t,o_t) → (v_t, φ_t)`, `φ_t=(e_t,I_t,u_t)`: failures, implicated primitive IDs, revision guidance. Failed build/test ⇒ `v_t=fail`, no model override. Verification can also run per-step or *as* a primitive. On failure: `C_{t+1}=C_t∪{φ_t}`, `Π_{t+1}=COMPOSE(q,C_{t+1};L,Π_t,φ_t)` (Eq. 6) — revise only what `φ_t` implicates, keep the rest, bounded by `B` revision rounds. Same-round message delivery is required so a requirement found mid-round can still be met that round.
-3. **Validation + publishing (between tasks).** `L_{k+1} = L_k ⊕ {P̃: VALIDATE(P̃)=pass}` (Eq. 7). Candidates mined from artifacts / harvested from verified runs / proposed from failures enter *only* via this separate path with domain evidence (tests, compiler, source, matched dev runs). Task success ≠ library admission.
-
-**Three proved properties (companion studies):** (a) demand-bounded activation — need-driven activation stays bounded by task demand however large `N` grows; (b) task-conditioned composition beats best fixed harness under identified conditions; (c) coverage/retrieval ceiling — similarity retrieval caps what assessment can see, motivating whole-library or assessment-first selection.
-
-**Eight families (each solves one kind of last-mile):** Tool (ToolRequestOrchestrator+ToolFace: schema–function `(s_i,f_i)` → resident grounds args → invoke → validate; 25,519 tools, 16,464 live), Code (RepositoryAssembler+CodeFace: `(C_i,I_i,D_i,V_i,X_i,M_i)`, ASSESS vs ADAPT split, carried tests, repository-level matching), Math (Method Contracts: `Pre_c(θ)∧Obl_c(θ) ⇒ G_c(θ)`, two-sided selection/execution representation, self-advertisement + commitment gate + ranking/runoff, Lean as authority), Knowledge (SourceLearn: `M_0=Construct(D)`, `M_S=SelfLearn`, `M_T=TaskLearn(G)`; grounded reconstruction + preservation gate; source stays authoritative), Agent (reusable Review / Voting-Selection / Planning-Execution patterns + Knowledge Pool organizer — *we take patterns + pool only, not latent transport*), Dev (RepositoryChangeCoordinator: repo files as components, dynamic activation, local modify-only-own-artifact, directed collaboration, execution, diagnosis `φ=(e,c,u)`), Navigation (NeedDrivenSearchCoordinator: static substrate partition `T=P(I)`, WorkerCards, revisable Need Graph `G_t=(N_t,Δ_t)`, two-stage retrieve-then-coordinate routing, recovery by reframing need, evidence synthesis), Harness (HarnessComposer: validated control ops with application scope + composition contract, offline deficiency→mechanism→test→matched-run admission, composer chooses intent + deterministic compiler wires/checks graph, e.g. State Guard; fall back to seed harness on compile failure).
-
-**Headline evidence:** Dev 37.3%→55.5% Terminal-Bench 4.0 (same backbone); Harness 73.0%→80.5% SWE-bench Verified + 60.0%→72.2% Terminal-Bench 2.0 at 2.7–4.3% composition cost; Tool 55.8%→75.1% ToolBench, Code 0.318→0.513 delivery, Agent 58.8%→75.3% mean, Navigation 45.6%→58.3% GAIA-Text-103, Math 84.2%→95.0% Putnam hit@5, Knowledge +14.3 over Hybrid RAG. `heelo.dev` MCP: 9/46→39/35 tasks, ~2× less time, 1.55× lower cost per completed task. Analysis: gain is *inside* the primitive; the *task* decides which primitives run.
-
-### 1.2 Freehand in one page
-
-**Thesis — bitter lesson for harnesses.** Every harness preset is a decision made *before the model sees the task*. For weak models presets are a crutch; for frontier models they become a cage. Audit of 8 harnesses on three axes: **A1** strategy guidance (multi-K-word prompts, prescribed research→strategy→execute lifecycles, reminders), **A2** action/observation interfaces (10–34 built-in tools + MCP, fixed timeouts), **A3** memory (threshold auto-compaction at 80–90%). All three are fixed pre-task; the model decides with in-task evidence.
-
-**Design — one line: give the model a shell, its own memory, and a meter; let it decide everything else.** (~200-word runtime description, no workflow rules.) *Shell with model-controlled time*: one general `bash` execution primitive, caller-chosen `timeout` per command (long synchronous waits replace polling loops). *Memory as a file*: conversation history lives in the environment as editable `transcript.json` in the provider's native message format — pruning, subtask-boundary resets, checkpointing, even inserting screenshots become ordinary shell actions. *Meter not rules*: per-turn footer reports context/token/cost/elapsed; host enforces hard ceilings (permissions, sandbox, total budgets) but never dictates strategy. One general mechanism replaces file tools, image viewers, compactors, memory interfaces.
-
-**Headline evidence (5 domains × 3 frontier families, 11 settings):** +5.1pp mean over first-party harnesses at 49% lower cost and fastest mean runtime (17–62% longer for others in lockstep rerun); beats OpenCode/Pi/DeepSeek/mini-swe-agent everywhere. Ablations isolate causes: removing self-management keeps accuracy, +19%/+7% cost (memory saves cost on long horizons, ~zero overhead on short: 0.2% edit rate on AutomationBench → 78–92% on OSWorld); restoring Codex prompt+tools −3.8pp/−2.5pp at +68%/+53% cost (prescription is the score+cost driver); bash-only-but-fixed mini-swe-agent −3.5pp at +35% cost (control, not simplicity, matters). Lower-tier models reverse (first-party wins by 5–7pp) — crutch-to-cage interaction confirmed. Trajectories: bespoke scripts over tool-chaining, wait-instead-of-poll, sawtooth memory (48.7K peak vs 241.6K monotonic, −66% cost on exemplar).
-
-### 1.3 What we combine, what we refuse
-
-**Combine:** HEELO's *reusable competence architecture* (resource-owning primitives, task-specific graphs, directed messages, evidence VERIFY, selective revision, validated publishing) with Freehand's *decision authority principle* (minimal model-facing surface, general execution, model-controlled memory/time, meter visibility vs host enforcement, capability-adaptive scaffolding).
-
-**Structural resolution of the tension:** available structure ≠ mandatory structure. The primitive library, graph representation, relevance assessment, verification profiles, multi-pattern coordination are *available services* the model may invoke through the shell; they are never mandatory stages. The Freehand observe–reason–act loop stays the only loop. This is exactly `primitive_design1.md` §19's recommendation: do not make HEELO the outer loop.
-
-**Refuse:** anything requiring the inference backend to expose or merge hidden states: latent-operator composition, KV-cache export/import/concatenation, RoPE re-indexing, cross-attention aggregation, shared-parameter alignment assumptions. Rationale: Metamind's `mm-llm`/`mm-agentstream` gateway serves API-model providers (no cache access), and both design docs stage latent support as optional/backend-gated (`primitive_design2.md` §6.8: text patterns first, latent last, never a dependency of the runtime). We implement `AgentFrame` stage 1 only.
+Primary sources: `design/primitive/HEELO.html` (Jin et al., arXiv 2611.07461), `design/primitive/Freehand.html` (Zeng et al., arXiv 2612.02442), `design/primitive/primitive_design1.md`, `design/primitive/primitive_design2.md`.
 
 ---
 
-## 2. Metamind integration — primitive system as service provider
+## 1. Fidelity ledger — what the paper requires the build to contain
 
-Metamind today (README + `crates/`): `POST /api/turns` → coordinator `mm-agent-runtime` runs `mm-agent-yoagent` loop (yoagent 0.27.9 stateless `agent_loop`, `Sequential` tools, no sub-agents/MCP/skills/auto-compaction — already Freehand-lean) against a `RuntimeEnvironment` (`mm-runtime-bashkit` in-process virtual shell or `mm-runtime-container` OCI isolation; identical frozen `v1:bash:1` tool). Every model call goes through `mm-agentstream::LlmGateway` (journaled `llm.request`/deltas, `prompt.rendered`, `internal.action/error`, `state.updated`, `run.*` lifecycle). `mm-agent` owns loop contracts (`AgentLoop`, `AgentRunServices`: `ArtifactStore`, `ContextService`, `PolicyGate`, `ToolExecutor`), `mm-prompt` owns prompt tree, `mm-serve` owns HTTP/SSE.
+This section is the contract the rest of the plan is checked against. If a phase does not build an item here, it is out of scope; if an item here has no phase, the plan is incomplete.
 
-**Integration rule:** primitives never bypass the gateway, never become extra model tools, never fork the loop. They are *workspace-resident services* reachable through the one `bash` tool plus a tiny read-only registry CLI, with authoritative checks enforced outside the model:
+### 1.0 What the two papers establish
 
-```
-yoagent loop (mm-agent-yoagent)  ←→  LlmGateway (mm-agentstream)   [only model path]
-       ↕ bash tool only
-RuntimeEnvironment (bashkit/container)  — task workspace: transcript.json (editable copy),
-  task.json, state.json, artifacts/, evidence/, primitives/ (registry cache), scripts/
-       ↕ localhost service calls (no model path)
-Primitive service (new crates, §3) — registry, *Frames, VERIFY, composer/compiler,
-  validator/publisher — reads workspace + artifact store, writes evidence/reports
-       ↕ events
-agentstream log (immutable audit) + mm-serve snapshot/SSE + coordinator budgets/policy
-```
+**HEELO — the last mile.** Frontier models inside their own harnesses still fail ordinary end-to-end tasks (Terminal-Bench 4.0: GPT-5.6 Sol + Codex 37.3%, Claude Opus 5 + Claude Code 51.8%). The failure is not reach but *application*: a call must ground its arguments (often in an earlier result) and obey environment rules; retrieved code must fit its target and its dependents; a proof method applies only where its conditions hold; an answer must stay faithful to its source. The paper names three aspects — application in context, composition (what one step returns or requires must reach the steps that consume it), and evidence-driven revision (a failure must be traced to the work it implicates) — and observes that existing systems keep the resource but leave the competence with the caller, so every harness rebuilds it and nothing learned survives the task.
 
-Concretely: (a) discovery is `primitives search/inspect` shell commands returning compact descriptors, *not* prompt-injected catalogs; (b) invocation is shell-invoked (`primitives invoke …` or running a primitive's script) with typed JSON boundary, so the transcript stays native and small; (c) VERIFY/diagnosis run as host services whose reports land in `evidence/` + `internal.action` events — the model can request them but cannot override `fail`; (d) graphs/messages are workspace files (`graph.json`, `mailbox/`) the model edits, scheduled by a service; (e) publishing writes to a versioned library outside the task workspace after independent `VALIDATE`.
+**The construct.** An agent-native primitive equips a reusable resource with a resident LLM and an interface: `P_i=(a_i,M,d_i)`, invoked as `(r_i,m_i)=M([a_i;c_i;x_i])`. The resident is what makes it agent-native: it gives the resource a natural-language interface, applies it in context, and emits messages to other primitives. One base model can serve a whole library conditioned on different resources; where an exact procedure exists, code replaces the resident. Resources become active participants rather than passive artifacts.
+
+**The three mechanisms.** `COMPOSE` selects candidates through their interfaces or their own relevance assessments and builds a task-specific graph `Π_t=({(i,x_i)},E_t)`; only activated primitives run, so cost tracks `|A_t|`, not library size. Execution runs the graph in rounds, integrates task state, `EXECUTE`s what the task can run, and `VERIFY`s against that evidence into `(v_t,φ_t)` with `φ_t=(e_t,I_t,u_t)`; revision re-plans only what `φ_t` implicates, within `B` rounds. Between tasks, `VALIDATE` admits new or improved primitives through a path separate from task success.
+
+**The theory.** Activation is bounded by demand (`|A_q| ≤ K(q) ≤ ρD(q) ≤ min{|L_q|,ρD(q)}`); per-task composition beats the best fixed harness exactly when its utility-weighted selection loss is below `Γ_fixed=Σ min(μ_i ḡ_i,(1−μ_i)κ̄_i)`; and any reranker of a similarity-retrieved pool is capped by that pool's recall, which is why whole-library self-assessment escapes the ceiling.
+
+**The eight families and their evidence.** Tool (25,519 ToolFace schemas; 55.8%→75.1% ToolBench), Code (1,424 components, 0.318→0.513 delivery, with carried tests and the five primitive fields carrying most of the margin), Math (82 Lean-checked contracts; 84.2%→95.0% Putnam hit@5, 5.8%→12.5% downstream proving), Knowledge (source models; +14.3 over Hybrid RAG, gains on both touched and untouched regions), Agent (reusable Review/Voting/Planning patterns; 58.8%→75.3% mean, with structure selection rather than organizer model driving the gain), Dev (files as components; 37.3%→55.5% Terminal-Bench 4.0; messages and diagnosis each worth several points), Navigation (territories + Need Graph; 45.6%→58.3% GAIA-Text-103; 16× space grows participation only 1.23×), Harness (validated control ops + compiler; 73.0%→80.5% SWE-bench Verified, 60.0%→72.2% Terminal-Bench 2.0 at 2.7–4.3% composition cost). The heelo.dev platform, exposing real-world actions through MCP, moves two frontier agents from 9/46 completed tasks to 39 and 35, at roughly half the time and 1.55× lower cost per completed task.
+
+**The analysis lessons.** The gain lives inside the primitive (budget-matched self-refinement over raw schemas reaches 34.2% against 75.1%; read-only access to the same components reaches 0.3544 against 0.5134); what the primitive carries matters (withholding carried tests drops delivery to 0.4796); channels must keep their meaning (removing Dev messages costs 5.7 points on Terminal-Bench 4.0); excess activation costs accuracy, not just calls; and a strong model pays off most in diagnosis, while a smaller model can do the work inside primitives at much lower cost.
+
+**Freehand — presets become cages.** Every harness preset is a decision made before the model sees the task. Audited across eight harnesses: multi-thousand-token behavioural prompts (A1), 10–34 built-in tools with fixed timeouts (A2), and threshold auto-compaction (A3). For weaker models these are a crutch; for frontier models they override better in-task decisions. The alternative is one line — a shell, the model's own memory, and a meter — with the host keeping only boundaries: permissions, sandbox, total budgets. Evidence: +5.1 points on average across 11 settings at 49% lower cost and fastest mean runtime; restoring a first-party prompt and tool suite inside the same loop *lowers* score and raises cost by 53–68%; a bash-only harness that still fixes workflow and timeouts trails at higher cost; and the ordering reverses on lower-tier models.
+
+**What that means for this plan.** HEELO supplies the reusable competence architecture; Freehand supplies the decision-authority constraint. The design therefore builds every HEELO mechanism as an *available service* with a non-primitive path beside it, keeps exactly one model-facing tool and one loop, and treats the mandatory-composition arm as a measured negative control rather than a default.
+
+### 1.1 The formal objects
+
+| Paper object | Meaning | Where it is built |
+|---|---|---|
+| `P_i = (a_i, M, d_i)` (Def. 3.1) | resource, resident LLM/deterministic executor, interface | `mm-primitive-core` descriptor; per-family resource types |
+| `(r_i,m_i) = M([a_i; c_i; x_i])` (Eq. 2) | result **plus** directed messages | `PrimitiveOutput{result,messages,…}`; messaging bus |
+| `P_i(x_i;c_i^t)` (Eq. 5) | invocation inside a round, with routed context | frame invoke path + `PrimitiveContext` |
+| `Π_t = COMPOSE(q,C_t;L) = ({(i,x_i)}_{i∈A_t}, E_t)` (Eq. 4) | activation set, localized requests, edges | Phase 5 graph service + per-family composers |
+| `(s_i,u_i) = M_assess(P_i,x,C_t)` (Eq. 3) | self-assessed relevance + proposed use | Phase 2 discovery protocol; per-family assessors |
+| `o_t = EXECUTE(S_t)` | run what the task can run, record evidence | Phase 1 exec + Phase 4 evidence collector |
+| `(v_t,φ_t)=VERIFY(q,Π_t,S_t,o_t)`, `φ_t=(e_t,I_t,u_t)` | verdict, failures, implicated primitives, guidance | Phase 4 verifier + per-family profiles |
+| `C_{t+1}=C_t∪{φ_t}`, `Π_{t+1}=COMPOSE(q,C_{t+1};L,Π_t,φ_t)` (Eq. 6) | selective revision on evidence | Phase 5 scheduler + Phase 12b revision manager |
+| `L_{k+1}=L_k⊕{P̃: VALIDATE(P̃)=pass}` (Eq. 7) | validated library growth | Phase 12c publish pipeline |
+| `|A_q| ≤ K(q) ≤ ρD(q) ≤ min{|L_q|, ρD(q)}` (Prop. 3.1) | demand-bounded activation | Phase 9 counters; Phase 12e checks |
+| `Γ_fixed = Σ min(μ_i ḡ_i, (1−μ_i)κ̄_i)` (Prop. 3.2) | when per-task composition beats fixed | Phase 11 fixed arms; Phase 12e estimator |
+| `hit@k ≤ 1[S_m(q)∩U_q ≠ ∅]` (Prop. 3.3) | retrieval ceiling | Phase 2 retrieval accounting; Phase 10/12e |
+
+### 1.2 Behaviours the system must exhibit (numbered obligations, each mapped to a test)
+
+- **O1 — competence travels with the resource.** Calling a primitive must not require the caller to hold the resource's schema, contract, source model, or proof scaffold in its own context. Test: caller context token count is invariant to resource size (ArtifactRef only).
+- **O2 — natural-language request, typed boundary.** Each family accepts a localized NL request `x_i` and returns a typed result; argument/schema/contract checks are deterministic.
+- **O3 — grounded values only.** No invented values; unresolvable inputs return `ClarificationNeeded` (or family equivalent) with a resumable session.
+- **O4 — carried validation.** A primitive validates its own step before returning (schema, carried tests, contract compile, citation support, need resolution, contract wiring) and reports structured failure.
+- **O5 — directed messages.** A primitive can emit requirements/context to named primitives; the recipient owns its own artifact and applies them; messages are delivered verbatim, possibly within the same round.
+- **O6 — activation is a choice.** Only the activation set runs; cost scales with `|A_t|`; a primitive that is not activated consumes no model calls.
+- **O7 — assessment is a proposal.** Applicability is judged by the primitive (or a shared assessor), returned as data, never auto-activated.
+- **O8 — evidence outranks opinion.** A failed build/test/compile/schema check is authoritative; `Inconclusive` never counts as pass.
+- **O9 — revision is selective.** Only work implicated by `φ_t` is redone; unaffected artifacts are preserved and identifiable.
+- **O10 — task success ≠ library admission.** Publishing requires independent `VALIDATE` with domain evidence; versions immutable.
+- **O11 — library growth is bounded in effect.** Adding irrelevant primitives must not increase per-task activation or prompt size.
+- **O12 — harness decisions stay with the model.** No mandatory graph, no prescribed workflow, no threshold compaction, no fixed command timeout beyond the host ceiling.
+- **O13 — boundaries are host-enforced.** Permissions, sandbox, budget ceilings, and irreversible-action approvals do not depend on prompt obedience.
+- **O14 — one model path.** Every model call of every frame goes through `mm-agentstream::LlmGateway`; no frame holds provider credentials or an HTTP client.
+
+### 1.3 Family mechanism matrix (the load-bearing detail per family)
+
+| Frame | Resource `a_i` | Interface `d_i` | COMPOSE | VERIFY | Revision | Library life |
+|---|---|---|---|---|---|---|
+| Tool | schema–function `(s_i,f_i)` | schema descriptor | decompose → semantic search over descriptors → value resolution (each result feeds next) | per-step result validation on 4 criteria | re-plan from feedback, `B=3` | built ahead (ToolFace 25,519), immutable during task |
+| Code | `(C_i,I_i,D_i,V_i,X_i)` + resident | contract `I_i` | DECOMPOSE requirements → top-2 assess → MATCH smallest compatible set | carried tests `V_i` + synthesized target tests + diagnosis | reactivate implicated, ≤5 rounds/module | built ahead (CodeFace 1,424), grows from verified runs |
+| Math | Method Contract `(x_c, Pre_c, G_c, S_c, Obl_c)` | selection side | self-advertisement over whole library, commitment gate, tiered ranking, optional runoff top-10 | Lean compiles each attempt | whole-proof repair, ≤10 compilations | 82 contracts, admitted only when Lean artifacts compile |
+| Knowledge | source model `M` of authoritative `D` | source scope + entity/unit index | activation `A_B(M,q)`: whole model if ≤B, else relevant regions | grounded reconstruction + preservation gate; audits | revise implicated regions, recalibrate representation policy | one primitive per source; grows on publish path |
+| Agent | recurring MAS computation pattern | pattern contract | Organizer maps query → composition plan using Knowledge Pool | in-primitive critic/selector | inside pattern (critic feedback loop) | fixed library of patterns (text-only here) |
+| Dev | repository component (default: file) | repository itself (activation reads repo) | dynamic activation: localize → dependency expand → local objectives | bug diagnosis `φ=(e,c,u)` from task-visible checks | re-plan within `B=3`, preserve uncontradicted work | induced by the repository; new files become primitives |
+| Navigation | one territory of the information space | WorkerCard | one unresolved need → ≤1 worker per step; Need Graph update | need-resolution assessment: resolved/partial/unresolved | reframe / reroute / fallback, ≤ρ routings per need | induced per query; partition fixed during execution |
+| Harness | implemented control operation (fixed at test time) | application scope + composition contract | composer reads whole catalog → intent; deterministic compiler wires seed graph | candidate-graph structural validity + in-run checks | diagnostics back to composer, bounded; else seed harness | mined offline from failures; admitted on tests + matched-run gain |
+
+### 1.4 What is deliberately *not* built
+
+- **Agent latent transport.** The paper's Agent Primitives exchange KV caches on one shared model with RoPE re-indexing. Metamind's gateway serves API providers without cache access; re-creating this would require a private inference server and would violate O14. Replacement: the same three patterns with explicit `PrimitiveMessage` payloads (candidate text, critique, evidence) and a `KnowledgePool` of structural records. The *reported* effect of Agent Primitives (structure selection, not organizer model) is preserved and tested; the latent-transport mechanism and its ablation are out of scope.
+- **Paper numbers as acceptance thresholds.** We do not require 0.5134 delivery or 0.975 hit@5 on our fixtures. We require the *directional* effects and the *invariants* (O1–O14), plus reproducible measurement apparatus so real numbers can be obtained on real libraries.
+- **Mandatory HEELO-as-loop.** Eq. 4–6 are implemented as services invoked by the model or host policy, never as an obligatory pipeline. This is the Freehand reconciliation and is itself tested (Phase 12e "mandatory-graph" arm must show the predicted penalty).
+
+### 1.5 Freehand constraints that gate every phase
+
+`A1` no prescribed workflow in the prompt; `A2` one general execution interface with model-chosen timeout (host ceiling only); `A3` memory is an editable file in native message format, no threshold auto-compaction; meter reports, host enforces; minimal static prefix. Each phase's exit gate re-checks: (a) model-facing tool count, (b) static prefix tokens, (c) absence of new mandatory stages, (d) presence of a non-primitive path for every primitive-assisted capability.
 
 ---
 
-## 3. New crate layout (additive, workspace members)
+## 2. Architecture
+
+### 2.1 Topology
 
 ```
-crates/mm-primitive-core/        # PrimitiveId/Ulid, family enum, descriptor, request/response,
-                                 #   message kinds, evidence/verification/report types, budgets
-crates/mm-primitive-registry/    # ToolFace/CodeFace-style catalogs, search (FTS+vector optional),
-                                 #   versioning, dependency resolution, local cache
-crates/mm-primitive-discovery/   # relevance assessment protocol (proposal, not activation)
-crates/mm-primitive-messaging/   # typed bus over workspace mailbox/ + mpsc; Result/Requirement/
-                                 #   Context/Warning/RevisionRequest; same-round delivery
-crates/mm-primitive-verify/      # VERIFY engine, Evidence model, per-family profiles,
-                                 #   failure attribution (direct vs suspected)
-crates/mm-primitive-runtime/     # task-graph service (optional DAG), scheduler, revision manager,
-                                 #   workspace layout, resource meter snapshot
-crates/mm-primitive-validate/    # VALIDATE + publish pipeline, immutable versions, provenance
-crates/mm-tool-frame/            # ToolFrame + ToolFace catalog + ToolRequestOrchestrator coordinator
-crates/mm-code-frame/            # CodeFrame + CodeFace mining + ASSESS/ADAPT
-crates/mm-math-frame/            # MathFrame Method Contracts + Lean orchestration (no proving in Rust)
-crates/mm-knowledge-frame/       # KnowledgeFrame SourceLearn + grounding/preservation gates
-crates/mm-agent-frame/          # AgentFrame TEXT-ONLY patterns + KnowledgePool (no latent/ KV)
-crates/mm-dev-frame/             # DevFrame RepositoryChangeCoordinator: index/activate/modify/collaborate/diagnose
-crates/mm-navigation-frame/      # NavigationFrame NeedDrivenSearchCoordinator: territories/NeedGraph/route/recover
-crates/mm-harness-frame/         # HarnessFrame HarnessComposer: scope+contract ops + deterministic compiler
+POST /api/turns
+   │
+mm-agent-runtime (coordinator: budgets, policy, lifecycle)
+   │
+mm-agent-yoagent loop  ──►  mm-agentstream::LlmGateway  ──►  provider   [only model path]
+   │  one tool: bash (v1:bash:1)
+   ▼
+RuntimeEnvironment (bashkit virtual | container OCI)
+   │  workspace/: task.json transcript.json state.json graph.json mailbox/ artifacts/ evidence/ scripts/ logs/
+   │
+   │  shell-invoked CLI + localhost service calls (never a model path)
+   ▼
+Primitive services: registry · discovery · messaging · verify · graph/scheduler · revision
+                    tool-frame · code-frame · math-frame · knowledge-frame
+                    agent-frame · dev-frame · navigation-frame · harness-frame
+   │
+   └──► evidence/, graph.json, mailbox/, internal.action events ──► agentstream (immutable) ──► SSE/snapshot
 ```
 
-Shared: `mm-core` Ulid/ids, `mm-agent::services::{ArtifactStore,ContextService,PolicyGate}` traits, `mm-runtime-environment` execution/files, `mm-agentstream` event types, `mm-graph`/`mm-substrate` for persisted relations where useful (descriptors/dependencies/provenance — never tensors/payloads). All new crates `#![forbid(unsafe_code)]`, async-trait boundaries, `serde_json` only at the outer boundary (Math/Dev/Nav keep structured internals).
+Rules: frames never call the provider directly; frames never add model tools; frames write only their own artifacts plus `evidence/` and `mailbox/`; the coordinator owns budgets and lifecycle; the agentstream log is the audit record while `transcript.json` is the editable model copy.
+
+### 2.2 Crates and dependency direction
+
+```
+mm-primitive-core      ← no deps on frames; ids, descriptors, messages, evidence, budgets, errors
+mm-primitive-registry  ← core, mm-graph/substrate, artifact store
+mm-primitive-discovery ← core, registry, resident model
+mm-primitive-messaging ← core, workspace mailbox
+mm-primitive-verify    ← core, environment, artifact store
+mm-primitive-runtime   ← core, registry, messaging, verify, environment (graph, scheduler, revision)
+mm-primitive-validate  ← core, registry, verify (publish pipeline)
+
+mm-tool-frame          ← core, registry, discovery, verify, environment
+mm-code-frame          ← core, registry, discovery, verify, environment, sandboxed mining
+mm-dev-frame           ← core, registry, messaging, verify, environment
+mm-math-frame          ← core, registry, discovery, verify, lean-runner
+mm-knowledge-frame     ← core, registry, verify, mm-graph, mm-context
+mm-navigation-frame    ← core, registry, discovery, verify, retrieval index
+mm-agent-frame         ← core, messaging, verify  (text-only patterns)
+mm-harness-frame       ← core, registry, verify, coordinator policy hooks
+```
+
+No frame depends on another frame; cross-family work happens through `core` contracts plus messaging. Shared types live once in `core`; family-specific types never leak into `core`.
+
+### 2.3 Core data contracts (normative)
+
+```rust
+pub struct PrimitiveId(pub Ulid);
+pub struct PrimitiveVersion { major: u32, minor: u32, patch: u32 }
+pub enum PrimitiveFamily { Tool, Code, Math, Knowledge, Agent, Dev, Navigation, Harness }
+
+pub struct PrimitiveDescriptor {
+    pub id: PrimitiveId, pub name: String, pub description: String,
+    pub family: PrimitiveFamily, pub version: PrimitiveVersion,
+    pub interface: InterfaceDescriptor,          // selection-side only
+    pub resources: Vec<ResourceRef>,             // handles, never payloads
+    pub dependencies: Vec<PrimitiveDependency>,
+    pub constraints: Vec<Constraint>,
+    pub validation_profile: ValidationProfileId,
+    pub provenance: Provenance,
+}
+
+pub enum ResourceHandle {
+    Tool(ToolResourceRef), Code(CodeResourceRef), Knowledge(SourceModelRef),
+    Method(MethodContractRef), AgentPattern(PatternRef), RepoComponent(ComponentRef),
+    Territory(TerritoryRef), HarnessOp(HarnessOpRef), Custom(ArtifactRef),
+}
+
+pub struct PrimitiveRequest {
+    pub task_id: TaskId, pub node_id: Option<NodeId>,
+    pub objective: String, pub inputs: serde_json::Value,
+    pub context: Vec<ContextFragment>, pub budget: InvocationBudget,
+}
+pub struct PrimitiveOutput {
+    pub result: ResultEnvelope,          // Success | Partial | Clarification | Unauthorized | Failed | Inconclusive
+    pub summary: Option<String>,
+    pub messages: Vec<PrimitiveMessage>,
+    pub artifacts: Vec<ArtifactRef>,
+    pub evidence: Vec<EvidenceId>,
+    pub usage: UsageRecord,              // model calls, tokens, cost, wall time, executions
+    pub session: Option<SessionId>,
+}
+
+pub struct PrimitiveMessage {
+    pub id: MessageId, pub task_id: TaskId, pub round: u32,
+    pub from: PrimitiveId, pub to: PrimitiveId,
+    pub kind: MessageKind,               // Result | Requirement | Context | Warning | RevisionRequest
+    pub payload: MessagePayload,         // Text | Structured | Artifact | Evidence
+    pub correlation: Option<NodeId>, pub created_at: DateTime<Utc>,
+}
+
+pub struct RelevanceAssessment {
+    pub primitive_id: PrimitiveId, pub applicable: bool,
+    pub proposed_use: String, pub prerequisites: Vec<String>,
+    pub expected_outputs: Vec<String>, pub uncertainty: f32,
+    pub evidence: Vec<EvidenceId>,
+}
+
+pub struct Evidence {
+    pub id: EvidenceId, pub task_id: TaskId, pub round: u32,
+    pub source: EvidenceSource,          // Compiler | TestRunner | Runtime | ExternalService |
+                                         // SchemaValidator | ModelAssessment | HumanApproval | Diff
+    pub result: EvidenceResult,          // Pass | Fail | Warning | Inconclusive
+    pub subject: EvidenceSubject,        // artifact/component/need/citation set under test
+    pub command: Option<String>, pub exit_code: Option<i32>,
+    pub artifacts: Vec<ArtifactRef>, pub provenance: Provenance,
+}
+
+pub struct VerificationReport {
+    pub verdict: Verdict,                // Pass | Fail | Inconclusive
+    pub failures: Vec<ObservedFailure>,
+    pub implicated: Vec<ImplicatedPrimitive>,   // { id, certainty: Direct|Suspected, rationale }
+    pub guidance: Vec<RevisionGuidance>,
+    pub evidence: Vec<EvidenceId>,
+    pub profile: ValidationProfileId,
+}
+
+pub struct Activation { pub node: NodeId, pub primitive: PrimitiveId,
+                        pub request: String, pub state: ActivationState }
+pub struct Dependency { pub from: NodeId, pub to: NodeId, pub channels: ChannelSet }
+pub struct TaskGraph { pub id: GraphId, pub task_id: TaskId,
+                       pub nodes: BTreeMap<NodeId, Activation>, pub edges: Vec<Dependency>,
+                       pub revision_round: u32 }
+```
+
+### 2.4 Persistence
+
+- **Relational/embedded** (registry, versions, validation records, usage ledger): tables `primitives`, `primitive_versions`, `resources`, `dependencies`, `assessments`, `validations`, `activations`, `messages`, `evidence`, `reports`, `usage`.
+- **Graph** (`mm-graph`/`mm-substrate`, named graphs): descriptor relations, family membership, dependency edges, provenance, validation lineage, knowledge-frame entities/units/citations. Never store executable payloads or tensors.
+- **Object store** (content-addressed): implementations, contracts, source snapshots, Lean scaffolds, territory indexes, test bundles. `ArtifactRef{id,version,hash,media_type,size}` is the only handle that crosses a boundary.
+- **Workspace** (per task, model-visible): `task.json`, `transcript.json`, `state.json`, `graph.json`, `mailbox/`, `artifacts/`, `evidence/`, `scripts/`, `logs/`, `checkpoints/`.
+- **Immutable audit**: agentstream JSONL. Every frame action writes `internal.action{frame, primitive_id, version, node, outcome, usage}`; failures write `internal.error`; commits write `state.updated`.
+
+### 2.5 CLI surface (the model's only door to primitives)
+
+```
+primitives search --family tool --query "..." --limit 5 [--json]
+primitives inspect <id> [--version x.y.z] [--interface-only]
+primitives assess <id> --request "..." [--json]
+primitives invoke <id> --request "..." [--inputs @file] [--session <id>] [--json]
+primitives session resume <id> --answer "..."
+graph init|add-node|add-edge|set-request|run|status|abandon|explain
+verify run --profile <p> [--subject ...] | verify explain <report-id>
+mailbox list|show|send|ack
+meter snapshot
+library validate <candidate> | library publish <candidate> | library status
+```
+All commands are bounded-output, support `--json`, and never inject data into the prompt automatically. Exit codes: 0 success, 2 usage, 3 clarification required, 4 authorization required, 5 verification fail, 6 budget exhausted, 7 unavailable.
+
+### 2.6 Budgets and accounting
+
+`InvocationBudget{model_calls, input_tokens, output_tokens, wall_time, executions, cost_micros}`; per-task `ResourceBudget` aggregates invocations + revisions. Every frame returns `UsageRecord`; the coordinator enforces ceilings before each model call and each execution. Accounting distinguishes: library construction, composition/assessment, primitive execution, adaptation, verification, revision, publishing. Reports must let an evaluator recompute per-completed-task cost.
+
+### 2.7 Concurrency and scheduling
+
+Graph nodes with satisfied dependencies run concurrently, bounded by `max_parallel`; message-only edges never block completion; artifact writes are staged then committed; per-artifact locks (component path, source region, territory) prevent conflicting writes; a global scheduler enforces round boundaries so verification observes a consistent `S_t`.
+
+### 2.8 Security
+
+Deny-by-default network/host; per-task `CapabilityGrant{filesystem,network,secrets,operations}`; frames receive least privilege (a ToolFrame gets only its tool's secret; a mining job gets no credentials); irreversible operations require policy approval independent of the model; all external calls logged with request/response hashes.
+
+### 2.9 Error taxonomy
+
+`PrimitiveError::{NotFound, VersionMismatch, ResourceUnavailable, InvalidRequest, SchemaViolation, ClarificationRequired, Unauthorized, BudgetExhausted, ExecutionFailed, ValidationFailed, ContractViolation, CycleDetected, Deadlock, Internal}`. Every variant maps to a `ResultEnvelope` status and a CLI exit code; none is silently swallowed.
+
+### 2.10 Determinism and replay
+
+Fixtures pin: model responses (recorded), retrieval indexes, artifact hashes, clock, RNG seed. Replaying a task from `agentstream` + workspace must reproduce the same verification verdicts and the same activation set (given same assessment inputs). Nondeterministic components (LLM sampling, Lean timing) are isolated behind `ModelBackend`/`Runner` traits with recorded doubles.
+
+---
+
+## 3. Test and validation infrastructure (built once, used by every phase)
+
+### 3.1 Layers
+
+1. **Unit** — pure functions: resolvers, validators, rankers, gates, compilers, graph checks. Fast, no I/O.
+2. **Property** — invariants over generated inputs (activation bound, DAG acyclicity, budget monotonicity, message delivery, idempotent replay).
+3. **Contract/golden** — serialized descriptors, reports, compiled harness plans, evidence bundles compared against checked-in goldens.
+4. **Integration** — frame + registry + environment + verifier on a fixture task, with recorded model responses.
+5. **Adversarial/negative** — the failure cases each phase must reject.
+6. **Evaluation/benchmark** — small but real task sets measuring the paper's directional effects.
+7. **Soak/perf** — concurrency, long-horizon memory, library-size scaling.
+
+### 3.2 Fixtures and doubles
+
+- `FixtureEnv`: bashkit-backed workspace with scripted files and deterministic command outputs.
+- `RecordedModel`: replays `llm.request → llm.response` pairs captured from a real run; supports fault injection (timeout, malformed JSON, partial stream, schema-violating args, hallucinated citation, invalid Lean, wrong tool choice).
+- `FakeToolServer`: local HTTP with schema-conformant and deliberately broken endpoints, latency and failure modes.
+- `FixtureRepo`: small Rust workspace with cross-file dependencies (`user_id` type ripple), carried tests, a broken variant, and a held-out test set unavailable to the agent.
+- `FixtureCorpus`: documents with regions, distractor expansion, contradictions, and a citation oracle.
+- `LeanStub`: fast accept/reject oracle for CI plus a container-gated real Lean job.
+- `TerritorySet`: M territories with controlled evidence density and distractors.
+- `HarnessOpSet`: three control ops with contracts, one intentionally invalid.
+
+### 3.3 CI gates (per PR and nightly)
+
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace                      # unit+property+contract+integration (mock)
+cargo test -p <crate> --features container-live   # MM_CONTAINER_LIVE=1, nightly
+scripts/check-no-latent.sh                  # grep gate for KV/latent symbols
+scripts/check-static-prefix.sh              # fails if prompt/tool-schema tokens exceed budget
+scripts/check-descriptor-isolation.sh       # descriptor search must not load resources
+```
+
+Coverage expectations: every public contract type has a round-trip test; every error variant is produced by at least one test; every gate (grounding, preservation, commitment, contract, safety) has a positive and a negative test; every phase's acceptance list is executable.
+
+### 3.4 Statistical protocol (for evaluation phases)
+
+Task-paired comparisons; ≥3 rounds or ≥5 seeds for stochastic paths; report mean ± SD and paired permutation or cluster bootstrap by task family; pre-register pass criteria; report false-pass rates under the composed distribution, not only under each family's own fixtures; report cost components separately (composition vs execution vs revision).
+
+### 3.5 Adversarial corpora (shared)
+
+Prompt injection inside tool output/documents; malicious tool response; truncated evidence; contradictory sources; stale dependency closure; wrong relevance self-assessment; a graph with a cycle or unbounded loop; a harness candidate that violates its contract; a proof that "compiles" with `sorry`; a citation that does not entail its claim; a need that never resolves; a clarification loop; budget exhaustion mid-round; cancellation mid-execution.
 
 ---
 
 ## 4. The 12 phases
 
-> Each phase lists: **Goal · Paper grounding · Metamind touchpoints · Build · Acceptance**. A phase is done only when its acceptance checks pass; later phases may not weaken earlier Freehand minimalism (no new model tools, no mandatory stages, no threshold auto-compaction).
-
-### Phase 1 — Freehand substrate: shell + editable memory copy + meter (no new tools)
-
-**Goal:** Lock the minimal model-facing surface the whole plan preserves: one `bash` tool, ~200-word runtime description, model-chosen timeouts, editable working-memory copy, per-turn meter; host keeps all boundaries.
-
-**Grounding:** Freehand §3 + `primitive_design1.md` §§3–4, 9–10, 14. A1→no prescribed workflow in prompt; A2→single `ExecRequest{command,timeout,working_dir}` replacing tool fragmentation, Tokio async processes/sessions/streaming, output-to-file not forced-into-context; A3→`transcript.json` editable copy vs immutable audit log, native message format, no default threshold compaction; meter `ResourceSnapshot{turn,context_tokens,input/output totals,cost,elapsed,remaining,active_processes}` as footer; layered `Model→Runtime API→authz→sandbox→env` with `CapabilityGrant`.
-
-**Metamind touchpoints:** `mm-agent-yoagent` prompt hook (`MetaTurnHook`/`context_hook`) trims system prompt to runtime description + primitive-service pointer + security note; `mm-runtime-bashkit`/`mm-runtime-container` already expose frozen `v1:bash:1` — add per-call timeout passthrough within host max, session handles, streaming-to-file; workspace layout `task.json/transcript.json/state.json/artifacts/evidence/checkpoints/scripts/logs` under environment files; meter computed from gateway usage + env `ResourceUsage`, rendered as turn footer; `mm-agentstream` keeps immutable log (`prompt.rendered`, `llm.*`, `internal.action`, `state.updated`) while `transcript.json` is the model's editable copy — document the split explicitly.
-
-**Build:** (1) rewrite system prompt to ≤250 words describing env, `bash`+timeout semantics, transcript/meter locations, discovery CLI, boundaries; delete workflow/tool/memory prescriptions; (2) `ExecRequest/ExecResult{exit_code,stdout,stderr,elapsed,timed_out}` normalization + async session table (spawn/poll/input/kill, persist large output to file, return ref); (3) workspace initializer + `transcript.json` editor protocol (read/prune/summarize/checkpoint/insert-artifact-ref) with audit-log separation; (4) `ResourceSnapshot` footer after every turn + `meter snapshot` CLI; host ceilings (`ResourceLimits`, `RunLimits`, network deny-by-default, secret grants) unchanged and outside model control.
-
-**Acceptance:** prompt ≤250 words, single model tool, model timeout honored up to host max; short-task transcripts untouched (no auto-compaction), long-task sawtooth possible via shell; meter present every turn; all model calls still gateway-journaled; container + bashkit parity on a smoke task.
-
-### Phase 2 — Primitive substrate: identity, descriptor, registry, discovery-as-CLI
-
-**Goal:** A working primitive can be registered, discovered, inspected, loaded, invoked, versioned — without ever injecting the catalog into the prompt.
-
-**Grounding:** HEELO §3.2–3.3 + `primitive_design1.md` §§5–6 + `primitive_design2.md` §1. `P_i=(a_i,M,d_i)`; descriptor ≠ resource; `PrimitiveRequest{task,objective,inputs}/PrimitiveOutput{result,messages,artifacts,evidence}`; `RelevanceAssessment{applicable,proposed_use,prerequisites,expected_outputs,uncertainty}` as proposal; `PrimitiveRegistry{get,search,load}` + family/capability/constraint filtering + version selection + lazy resource load.
-
-**Metamind touchpoints:** new `mm-primitive-core/registry/discovery`; registry backed by `mm-graph`/`mm-substrate` relations + content-addressed artifact store (`ArtifactRef{id,version,hash,media_type}` via `mm-agent::services::ArtifactStore`); discovery exposed as `primitives search --family --query --limit` / `primitives inspect <id>` / `primitives load <id>` shell commands; search hits emit `internal.action{discovery}` events, never prompt mutations.
-
-**Build:** (1) `PrimitiveId(Ulid)`, `PrimitiveVersion`, `PrimitiveFamily` (8 variants), `PrimitiveDescriptor{id,name,description,family,version,interface,dependencies,constraints,validation_profile}`, `ResourceHandle` enum (Tool/Code/Knowledge/Method/AgentPattern/RepoComponent/Territory/HarnessOp/Custom) with resource stored separately from descriptor; (2) `PrimitiveExecutor::invoke(request,context)` async trait + `ResidentModel::generate` + `ModelProfileId` (shared base allowed) vs `Deterministic` executor enum; (3) registry with exact/semantic search over descriptors only, dependency resolution, immutable versions; (4) assessment endpoint returning `RelevanceAssessment` — model may invoke/reject/investigate, never auto-activates.
-
-**Acceptance:** register→search→inspect→invoke→version round-trip on a fixture primitive; descriptor search never loads full resource; prompt size unchanged as catalog grows (spot-check token counts); assessment reachable but non-binding.
-
-### Phase 3 — `ToolFrame`: NL tool invocation with resident argument grounding (ToolRequestOrchestrator + ToolFace)
-
-**Goal:** First complete resident-competence demonstration: caller states need in NL; the ToolFrame grounds typed args, executes, validates.
-
-**Grounding:** HEELO Tool family + App. B.1/C.1/D.1 + `primitive_design2.md` §2. Resource `(s_i,f_i)` schema–function; `T={(s_i,f_i)}`; pipeline NL→load schema→resident resolves args→deterministic validation→invoke `f_i`→validate response→result+summary+evidence; resolver handles coercion/enum/units/ranges/formats/defaults/binding-from-upstream, never invents missing values (→`ClarificationNeeded` session); ToolRequestOrchestrator: decompose→semantic search over descriptors→value resolution→invoke→per-step VERIFY (4 criteria)→targeted revision `B=3`; ToolFace 25,519-schema discipline (names/types/required/ranges/formats/enums/defaults/units/returns/side-effects, reviewed not inferred).
-
-**Metamind touchpoints:** `mm-tool-frame` + `ToolFace` catalog tables; `ToolImplementation::{Native,Http,Mcp,Process,Script}` executed via `RuntimeEnvironment` (bashkit/container) under `CapabilityGrant` (per-task secrets, network allowlist); `ResolvedArguments{values,provenance: UserRequest|PreviousResult{id,field}|ExplicitDefault|UserClarification}` persisted; `ToolStatus::{Success,ClarificationNeeded,NeedsAuthorization,SchemaResolutionFailure,ConstraintViolation,RuntimeFailure}` mapped to `internal.action/error` + evidence.
-
-**Build:** (1) `ToolResource{schema,implementation,execution_policy}`, `ToolSchema/Parameter/ReturnSchema`, JSON-Schema validation (`jsonschema`), `reqwest`/process executors; (2) strict resolver prompt contract (schema + localized NL + predecessor context → structured args) + deterministic gate (types/ranges/enums/required/grounding); (3) session persistence for clarification/auth multi-step; (4) ToolRequestOrchestrator coordinator as workspace service (decompose→retrieve→resolve→invoke→validate→revise), ToolFrame never calls sibling tools or rewrites global plan.
-
-**Acceptance:** grounds values from NL + upstream results; rejects missing/violating args with structured errors (no silent substitution); clarification sessions resume; output-schema validation; provenance auditable; ToolBench-style fixture: NL multi-step task passes with `|A_t|`-proportional cost.
-
-### Phase 4 — VERIFY: independent, evidence-backed, authoritative
-
-**Goal:** The part that stays strong even in the most minimal runtime: model proposes, evidence disposes. No model override of deterministic failure.
-
-**Grounding:** HEELO §3.3 Eqs. 5–6 + `primitive_design1.md` §11. `(v_t,φ_t)=VERIFY(q,Π_t,S_t,o_t)`, `φ_t=(e_t,I_t,u_t)`; `EXECUTE` runs what the task can run; local (carried: args/schema, component tests) vs task-level (integrated acceptance) levels; deterministic fail authoritative; per-step, end-of-round, or as-a-primitive placements; `Inconclusive` allowed internally for missing evidence (not a third HEELO verdict).
-
-**Metamind touchpoints:** `mm-primitive-verify` service + `Evidence{id,task_id,source: Compiler|TestRunner|Runtime|ExternalService|SchemaValidator|ModelAssessment|HumanApproval,observed_at,result: Pass|Fail|Warning|Inconclusive,artifacts,provenance}`; `VerificationReport{verdict: Pass|Fail|Inconclusive,failures,implicated,guidance,evidence}`; per-family profiles table (software→build/tests/lints; API→schema+resource state; math→Lean; research→coverage/consistency; knowledge→fidelity; nav→need-resolution; workflow→end-state); reports → `evidence/` + `internal.action{verification}` with `state.updated` only on commit.
-
-**Build:** (1) evidence collector (stdout/stderr/exit, test XML, compiler diags, HTTP/resource-state checks, model-assessment notes) with provenance; (2) profile registry + `VerificationEngine::verify(task,state,evidence)`; (3) failure record `{criterion,artifact,error,producer,consumers,edges,certainty: direct|suspected}` feeding Phase-5 revision; (4) `verify` CLI (`verify run --profile …`, `verify explain`) the model may call anytime; host pins mandatory checks for high-risk ops (destructive/financial/external) regardless of model preference.
-
-**Acceptance:** failing build/test/schema always yields `Fail` even if model claims success; missing evidence yields `Inconclusive` not `Pass`; `φ_t` names implicated IDs + guidance; profiles differ by domain fixture; verification path covered by unit + golden-report tests.
-
-### Phase 5 — Optional task graph + directed messaging (model-controlled composition)
-
-**Goal:** Make HEELO composition available without making it mandatory: simple tasks use shell/one primitive; complex tasks opt into an explicit dependency graph with directed requirement flow.
-
-**Grounding:** HEELO Eq. 4 + §3.3 + `primitive_design1.md` §§7–8. `Π_t=(A_t,E_t)` task-local (not template); incremental compose (need→discover→inspect→select→localize→edge→execute→extend); acyclic dataflow + message-only non-blocking edges + explicit iteration/revision boundaries + bounded waits + SCC check + iteration limits; three channels: result propagation, directed requirements (owner-only mutation), no latent channel (explicitly omitted); same-round delivery so mid-round requirements can still be met.
-
-**Metamind touchpoints:** `mm-primitive-runtime` (graph store `graph.json`) + `mm-primitive-messaging` (workspace `mailbox/` + in-process `mpsc`, persisted to agentstream); `TaskGraph{nodes: Activation{id,primitive_id,request,state},edges: Dependency{from,to,channels}}`; `PrimitiveMessage{from,to,task_id,kind: Result|Requirement|Context|Warning|RevisionRequest,payload: Text|Structured|Artifact|Evidence}`; scheduler runs independent nodes concurrently via `RuntimeEnvironment`, respects DAG + budgets.
-
-**Build:** (1) graph CRUD CLI (`graph init/add-node/add-edge/set-request/run-node/status/abandon`) + validator (reachability, termination, no unbounded loops, dependency satisfaction); (2) message bus with verbatim delivery (no central rewrite), per-component locks, transactional staging; (3) incremental composer helper (retrieval→assessment→compatibility subset) the model *may* call; (4) `abandon` path: graph discarded, direct execution continues with artifacts intact.
-
-**Acceptance:** model can solve fixture without any graph; can build/edit/run graph incrementally; diamond + fan-out dependencies route results correctly; requirement message revises recipient same-round; cycle rejected with diagnostic; unaffected artifacts survive graph edits.
-
-### Phase 6 — `DevFrame`: repository components as active participants (RepositoryChangeCoordinator-lite)
-
-**Goal:** Prove directed collaboration: each repo component owns its artifact, mutates only itself, and routes interface-change requirements along real dependencies.
-
-**Grounding:** HEELO Dev family + Apps. B.6/C.6/D.6 + `primitive_design2.md` §7. Files default granularity (later modules); dynamic activation from issue+repo (localize→dependency-expand, never instantiate per-file); `DevRequest{objective,component,incoming_messages,diagnostics}` → `DevOutput{updated_artifact?,messages,local_validation}` (participation without mutation allowed); verbatim message delivery, interleaved modify/collaborate; post-merge execution (build/test/lint/repro); diagnosis `φ=(e,c,u)` by non-mutating model, no override of compile/test fail; next round preserves uncontradicted work, drops stale, activates newly implicated.
-
-**Metamind touchpoints:** `mm-dev-frame`: indexer (`syn`+`cargo metadata`+`cargo check/test` diags, `rust-analyzer` optional) → dependency graph → candidate registry; transactional workspace snapshots (stage→detect-conflict→integrate→build/test→commit-version); held-out eval tests excluded from agent view where benchmarks require; per-component locks prevent concurrent same-file writes.
-
-**Build:** (1) indexer (files→symbols→imports/refs→callers/consumers→test association); (2) activation planner returning `A⊆{1..N}` with per-component `{local objective,deps,targets,action: inspect|modify|validate,plan}` — inactive ⇒ zero model calls; (3) local-modify prompt contract (own artifact + objective + incoming + diags only, never whole repo/global plan); (4) collaboration templates (interface/dep/field/representation/behavior/test-change messages) + execution harness + diagnosis model.
-
-**Acceptance:** multi-component fixture (e.g. `user_id: i64→ULID` rippling to API/auth/tests/migrations) routes requirements and converges; inactive files cost nothing; conflicting edits detected; diagnosis implicates correct components (direct vs suspected labeled); Terminal-Bench-style issue passes with preserved-work diff.
-
-### Phase 7 — `CodeFrame`: reusable components that adapt themselves (RepositoryAssembler + CodeFace)
-
-**Goal:** Reuse ≠ retrieval: the component owner adapts implementation/contract/deps/tests to the target; repo-level constraints stay at the coordinator.
-
-**Grounding:** HEELO Code family + Apps. B.2/C.2/D.2 + `primitive_design2.md` §3. `P_i=(C_i,I_i,D_i,V_i,X_i,M_i)`; mining: parse→`G_R=(V,E_call∪E_data∪E_struct)`→weighted community detection→semantic refine (merge/split, internalize helpers, record externals, attach tests/docs)→isolated compile+test gate; ASSESS (no mutation, `UNSUITABLE` when capability mismatch) vs ADAPT (may change impl/signatures/reps/deps/config, never silently replace capability); strict adapt prompt (own pack + requirement + target slice `{module_path,exports,sibling sigs}` + diags/messages; output full replacement + updated contract/deps + outgoing requirements + carried-test disposition + test log); coordinator RepositoryAssembler flow (decompose→retrieve k/req→assess→compatible-subset→localize→adapt→route→assemble→build/test→diagnose/reactivate); `TestDisposition::{Retained,Rewritten,DroppedDonorSpecific}` with justification gate.
-
-**Metamind touchpoints:** `mm-code-frame`: `CodeFace` library (content-addressed impls + contracts), mining jobs as container tasks (untrusted repos), `ComponentContract{exports,behavior,module_path}`, `DependencyClosure{internal,external}` completeness check before admission.
-
-**Build:** (1) Rust mining pipeline (`syn`, `cargo metadata`) + community-detection + refinement + isolation validator; (2) `assess`/`adapt` endpoints with strict I/O schemas; (3) test runner (component-then-repo + target-specific) + disposition ledger; (4) matching selector (mutual-compatibility subset, small-k retrieval + assessment rerank).
-
-**Acceptance:** mined component compiles alone with complete closure; `UNSUITABLE` correctly refuses capability-mismatch; adaptation preserves capability, updates contract/deps, carries or justifies every test; repo reconstruction fixture improves over retrieve-and-paste baseline with carried-test evidence.
-
-### Phase 8 — `KnowledgeFrame`: persistent source-grounded models (SourceLearn-lite)
-
-**Goal:** Long-lived, auditable understanding of authoritative sources: reusable structure learned once, cited always, source stays boss.
-
-**Grounding:** HEELO Knowledge family + Apps. B.4/C.4/D.4 + `primitive_design2.md` §5. `SourceModel{entities,relations,regions}` of `SemanticUnit{statement,properties,mechanisms,conditions,exceptions,relations,citations}`; lifecycle `M_0=Construct(D)` (partition→entities→relations→provisional+cites) → `M_S=SelfLearn` (gaps/exceptions/deps) → `M_T=TaskLearn(D,M_S;G)` (failures point back to source regions, never memorize answers); grounded reconstruction pipeline (signal→inspect region→compare→reconstruct→cite+entailment→preservation→commit/reject; negative claims need stating passages); `GroundingDecision{supported,citations,reason}`; activation = model fragments + direct source evidence under token budget (`ActivatedKnowledge{model_fragments,source_evidence,unresolved_questions}`).
-
-**Metamind touchpoints:** `mm-knowledge-frame` over `mm-graph`/`mm-substrate` (entities=RDF resources, units=versioned claims, citations=provenance edges, revisions=immutable versions) + object-store sources; fits `mm-context` budgets; every answer fragment traceable to `evidence/`.
-
-**Build:** (1) region partitioners (docs: sections; code: modules+deps) + entity/relation extractors; (2) three-stage learning jobs with cite-every-unit invariant; (3) grounding gate (entailment check incl. LLM-judge with excerpt spans) + preservation gate (prior supported meanings entailed or broadened, else withhold); (4) budget-aware activator (whole-model if fits else relevant-region slices preserving structure).
-
-**Acceptance:** every unit cited; unsupported edit rejected by grounding gate; regression edit rejected by preservation gate; task-answer injection without source support rejected; activation returns both learned structure + direct evidence within budget; source-fidelity eval beats cache-answers baseline.
-
-### Phase 9 — `NavigationFrame`: need-conditioned search (NeedDrivenSearchCoordinator-lite)
-
-**Goal:** Search cost follows unresolved needs, not corpus size: activate workers only where the Need Graph says evidence is missing.
-
-**Grounding:** HEELO Navigation family + Apps. B.7/C.7/D.7 + `primitive_design2.md` §8. Static substrate `T=P(I)={τ_1..τ_M}` + `WorkerCard{territory,description,content_types,topics,entities}` fixed per query; workers share one search interface, differ by territory, return `WorkerReport{evidence,progress,uncertainty,suggested_needs}`; Need Graph `G_t=(N_t,Δ_t)`, `InformationNeed{description,status: Unresolved|Partial|Resolved,evidence,attempts,progress,dependencies}`; revise (resolve/refine/add/dep/merge/prune) + evidence selection; routing `n_t=Select(G_t)`, `i_t=Route(n_t,G_t,C)` (stage-1 non-LLM sparse+exact+dense+RRF bounded candidates → stage-2 LLM territory pick with deps), `r_t=Exec(w_{i_t},n_t,τ_{i_t})`; recovery `{Reframe,Reroute,Fallback}` mutates the *need*, never worker/map; synthesis checks support/deps/conflicts/residual/confidence; budgets (per-need attempts, total worker calls, per-worker actions, territory depth, need-expansion cap).
-
-**Metamind touchpoints:** `mm-navigation-frame`: territory indexes (doc collections, repo subtrees, DB regions, spec sets) as registry entries; routing loop as workspace service with `Need Graph` file + worker-call ledger → `internal.action{navigation}` events.
-
-**Build:** (1) deterministic partitioner + WorkerCard generator + territory indexes; (2) `NavigationWorker::search(need,territory)` impls (bounded, territory-scoped); (3) Need-Graph store + revision rules + two-stage router; (4) recovery policies + synthesis checker with support matrix.
-
-**Acceptance:** distractor-growth fixture (16× space, ~constant evidence) shows ~flat worker activations; two-stage routing finds correct territory within candidate bound; recovery reframes/reroutes stalled needs; synthesis refuses with unresolved needs listed; GAIA-style fixture resolves with cited evidence under budget.
-
-### Phase 10 — `MathFrame`: self-advertised proof methods + Lean authority
-
-**Goal:** Methods compete to explain how they'd prove *this* goal; Lean alone decides what counts as proved.
-
-**Grounding:** HEELO Math family + Apps. B.3/C.3/D.3 + `primitive_design2.md` §4. Method Contract `Pre_c(θ)∧Obl_c(θ) ⇒^{Action_c} G_c(θ)`; two-sided: selection side (name/explanation, typical target, applies/excludes, verified-material manifest, id — no Lean) vs execution side (scaffold, compiled example, Mathlib decls, preconditions, obligations, target, verification record); `MethodProposal{target_instance,action,required_facts,supporting,offers,role: Main|Support,score}` with concrete commitments; commitment gate (offers + grounded target + concrete op + cited material, else demote; lexicographic role→score→stable-id); optional neighbor runoff; Lean loop (instantiate→preconditions→generate→compile→repair from diags, configurable budget ~10) — Rust orchestrates, never reimplements kernel.
-
-**Metamind touchpoints:** `mm-math-frame`: contract registry + Lean sandbox (containerized `lake env lean`, artifact cache, diag→location mapping); proposals/attempts → `evidence/` + reports.
-
-**Build:** (1) `MethodContract` schema + two-sided serializers + verification-record attachment; (2) self-advertisement fan-out (all contracts propose, no top-k pre-cut) + gate + ranker + runoff; (3) Lean service (filegen→compile→capture→map errors→persist success→repair loop); (4) contract validator (scaffold compiles, example valid, preconditions explicit, obligations non-omitted).
-
-**Acceptance:** unsupported main nomination demoted; ranking deterministic on ties; generated proof compiles in sandbox; contract without compiling scaffold rejected; Putnam-style holdout: annotated reference method in top-5 at target rate on fixture set.
-
-### Phase 11 — `HarnessFrame`: validated control ops + deterministic task-specific harness compiler (HarnessComposer-lite)
-
-**Goal:** Task harnesses composed from *implemented, tested, proven-useful* control parts — never generated control code per task.
-
-**Grounding:** HEELO Harness family + Apps. B.8/C.8/D.8/E + `primitive_design2.md` §9. `HarnessResource{operation,scope: ApplicationScope{positive,exclusion,expected_effects},contract: CompositionContract{inputs,outputs,env_setup,deps},implementation,tests,validation}`; offline library growth (baseline runs→failures→deficiency groups→mechanism→impl→mechanism tests→matched A/B→admit w/ scope+contract); composer (task req + exec spec + budget + seed workflow + available interfaces → intent; model chooses, compiler checks) → deterministic compiler (resolve→contract-validate→wire→control-flow check (reachability/termination/no-unbounded-loops/deps/branch-continuation)→typed Rust plan→structural validate; bounded intent-revision, else seed harness); exemplar ops (State Guard, Check Replay, First-Failure Localizer, Contract-Case Explorer, Discriminating-Oracle Runner, Domain-Trace Template, Environment-Capability Runner); runtime isolation (controls enforced by runtime, not prompt-obeyed).
-
-**Metamind touchpoints:** `mm-harness-frame`: operation registry + `HarnessGraph{nodes{nodes: HarnessNode{id,primitive_id,operation,config}},edges{condition: Always|OnSuccess|OnFailure|Predicate},entry,termination}` compiled to coordinator policy (shared execution state: history + intermediates); State Guard snapshots/restores protected paths around actor actions (host-enforced, actor cannot disable via script).
-
-**Build:** (1) scope+contract schema + op SDK (deterministic or validated-impl); (2) deficiency-mining job from agentstream failure clusters; (3) composer + compiler passes + structural validator + seed fallback; (4) initial ops: State Guard + First-Failure Localizer + Check Replay (each with behavioral tests + matched-run evidence).
-
-**Acceptance:** each op admitted only with passing tests + scope + complete contract + positive matched-run delta; invalid intent fails compilation with diagnostics and falls back to seed (never runs invalid controls); State Guard restores protected files and reports paths; compiled plan passes reachability/termination/loop checks.
-
-### Phase 12 — `AgentFrame` text-only + publishing/evolution + adaptive autonomy + joint evaluation
-
-**Goal:** Close the loop with reusable multi-agent *patterns* (no hidden-state tricks), a trustworthy publish path, capability-aware scaffolding, and the ablation discipline that proves each piece earns its keep.
-
-**Grounding:** HEELO Agent family minus latent (§5.2/B.5/C.5/D.5, `primitive_design2.md` §6 shorn of §6.5–6.6) + HEELO §§3.3/5.4/analysis + Freehand §§5–6 + `primitive_design1.md` §§12–13, 15, 17–18 + `primitive_design2.md` §§10–12, 14.
-
-**12a. `AgentFrame` text-only.** Patterns as reusable operators over explicit messages only: `Review{solver,critic,max_iters,termination}` (critic evaluates, solver revises), `VotingSelection{solvers,selector,candidate_limit,selection_contract}` (selector reads *candidate texts+evidence*, never caches), `PlanningExecution{planner,executor,feedback}` (plan→execute→refine). Organizer per-query selects composition (never one fixed team); `KnowledgePool{task_signature,selected_patterns,composition_graph,outcome}` stores compact which-structure-worked records (not transcripts) as structural guidance. **Hard ban restated:** no `export_cache/import_cache`, no `KvCacheHandle`, no concatenation, no RoPE/position surgery, no cross-attention, no same-weights requirement — backend capability for latent state is *not defined*; proposals to add it are rejected at review.
-
-**12b. Selective revision (cross-family).** `RevisionManager{task,acceptance,graph/trajectory,report,artifacts/evidence,preserved}` surfaces `φ_t` to the model; model chooses edits within remaining `B`; artifact versioning + graph state preserved (`PRESERVED` vs `REVISED` vs `RE-RUN` discipline, §12.3 example); verification ≠ publishing (§12.4).
-
-**12c. Validation + publishing + evolution.** Pipeline `task artifact → candidate → VALIDATE → versioned library`: domain checks (compile, carried tests, schema, closure completeness, dev-task A/B, provenance/license, prev-version behavior diff) → `ValidationReport{candidate,verdict,checks,provenance}` → immutable version + compat note → historical reproducibility. Candidate sources: successful scripts/workflows, adapted components, validated integrations, knowledge artifacts, repeated patterns. Model may propose; registry never accepts on recommendation alone.
-
-**12d. Adaptive autonomy.** `AutonomyProfile{model_id,reasoning_tier,guidance: Minimal|Moderate|Structured}` — stronger models get leaner discovery text, fewer suggestions, terse feedback; weaker models get guided discovery, explicit dependency hints, structured feedback. Decided by measured evidence per model×task-class (primitive pick rate, graph quality, missed deps, verification catch rate, cost/time per success), never by size threshold alone. Learn from `agentstream` + meter ledgers.
-
-**12e. Evaluation (prove it, don't assume it).** Controlled ablation matrix from `primitive_design1.md` §18 (each row is a run config): exec-only (Freehand baseline) → +library → +mandatory-graph (expect cost: tests prescription penalty) → +model-controlled-graph → +messaging → +evidence-revision → +editable-memory → +adaptive-scaffolding. Metrics: completion/acceptance rates, cost+time per success, tokens/task, activations (+unnecessary), verification FP/FN, revision success + preserved-work ratio, reuse across tasks, memory overhead. Include the two key contrasts: mandatory vs model-chosen composition; full-library retrieval vs assessment-first selection (coverage ceiling). Mirror paper stats: multi-round means ± SD, task-paired permutation + cluster bootstrap, cost at unified list prices, normalized net time with lockstep rerun. Ship `heelo.dev`-analog: expose read-only primitive actions over the existing MCP-less surface (documented CLI + `mm-serve` evidence endpoints) on 40+ real-world tasks with pre-fixed pass criteria; report per-completed-task time/cost deltas.
-
-**Metamind touchpoints:** `mm-agent-frame` (patterns + organizer + pool), `mm-primitive-validate` publish UI (review queue in console), `AutonomyProfile` in server config, eval harness under `tests/` (workspace-gated, container-gated where needed), `export_agentstream_bindings` extended for new `internal.action` payloads.
-
-**Acceptance:** text-only Review/Voting/Planning fixtures pass with message transcripts as sole coordination evidence; KnowledgePool improves structure selection on repeated task signatures; publish path rejects unvalidated candidates and versions accepted ones immutably; autonomy profiles change scaffolding without changing loop/tools; ablation report shows each addition's marginal score/cost/time with significance notes; no latent/KV code paths exist (`grep -ri "kvcache\|kv_cache\|export_cache\|rope" crates/mm-agent-frame` empty — enforced in CI).
+Each phase is specified as: **Goal · Paper grounding · Design · Build steps · Interfaces · Config & defaults · Telemetry · Failure modes · Acceptance · Test plan (unit / property / contract / integration / adversarial / evaluation / perf) · Exit gate.**
 
 ---
 
-## 5. Cross-cutting requirements (all phases)
+### Phase 1 — Freehand substrate: one shell, editable memory, meter
 
-* **Security/resources outside the model:** deny-by-default network/host, per-task `CapabilityGrant{filesystem,network,secrets,operations}`, sandbox (bashkit virtual / container OCI), CPU/mem/time/cost ceilings, explicit approval for destructive/financial/irreversible ops (policy-enforced, never prompt-enforced). Primitives receive least privilege.
-* **Auditability:** immutable `agentstream` log vs editable `transcript.json` (§1.3 split); every primitive invoke/verify/revise/publish emits `internal.action/error` with IDs, versions, hashes; `state.updated` only on commit; SSE/snapshot parity preserved.
-* **Determinism where it counts:** arg validation, contract checks, compiler, test runners, scope/contract wiring, grounding/preservation gates, commitment gate — all deterministic; models propose, code disposes.
-* **No prompt bloat:** descriptors stay out of the system prompt; discovery is on-demand CLI with bounded returns; full resources load lazily. Track static prefix tokens per release (Freehand Table-1 discipline: report `~0.35K` equivalent).
-* **Cost/model allocation:** shared base models allowed across primitives; record per-primitive activation + execution costs in meter; allow distinct profiles for activation vs execution vs diagnosis (HEELO §5.4 analysis).
+**Goal.** Fix the model-facing surface for the whole system: one `bash` tool with model-chosen timeouts, a ~200-word runtime description, an editable working-memory copy in native message format, a per-turn meter, and host-enforced boundaries. Nothing later may widen this surface.
 
-## 6. Risks and mitigations
+**Paper grounding.** Freehand §3 and Appendices B (verbatim prompt, tool schema, editing protocol) and C (accounting); `primitive_design1.md` §§3–4, 9–10, 14. Three audited presets to avoid: A1 behavioural guidance, A2 specialized tool suites + fixed timeouts, A3 threshold compaction.
 
-| Risk | Mitigation |
+**Design.**
+1. **Prompt.** ≤250 words: what the environment is; that `bash` takes `command`, optional `timeout_s`, optional `cwd`; where `transcript.json`, `state.json`, `task.json`, `meter`, and `primitives` live; that primitives exist and are optional; what is forbidden by policy. No workflow, no tool preferences, no memory instructions, no verification ritual.
+2. **Execution.** `ExecRequest{command, timeout_s, cwd, env_allowlist}` → `ExecResult{exit_code, stdout_ref, stderr_ref, elapsed, timed_out, truncated, pids}`. Long output goes to files with a returned path plus a bounded preview; interactive sessions get handles with `stdin`, `poll`, `signal`; the model chooses duration up to `host_max_timeout`. Cancellation propagates to child processes.
+3. **Memory.** `transcript.json` is the provider-native message array (roles, tool calls, multimodal blocks) stored in the workspace and editable by ordinary shell commands. `agentstream` keeps the immutable record. A documented invariant: the model may rewrite its working copy but cannot delete evidence or audit records; `verify` reads evidence from `evidence/` and artifact hashes, not from the transcript.
+4. **Meter.** After each turn: context tokens, cumulative input/output tokens, cost estimate, elapsed, execution time, remaining budget, running processes, active primitives. Visibility only; ceilings enforced by the coordinator.
+5. **Boundaries.** Filesystem scopes, network policy, secret grants, per-run `RunLimits`, irreversible-action approvals. All host-side.
+
+**Build steps.**
+- 1.1 Rewrite the prompt template in `mm-prompt`; add a golden test asserting word count and absence of banned phrases ("first", "you must", "always", "step 1", "plan then").
+- 1.2 Extend `mm-runtime-environment` execution types with timeout/session/streaming-to-file; implement in both bashkit and container backends; keep the frozen `v1:bash:1` tool schema (only the argument schema gains optional fields).
+- 1.3 Workspace initializer with the layout in §2.4; transcript serializer that preserves native blocks and rejects lossy conversions.
+- 1.4 Meter computation from gateway usage + environment `ResourceUsage`; footer renderer; `meter snapshot` CLI.
+- 1.5 Audit separation tests: editing `transcript.json` must not alter `agentstream` records or `evidence/` hashes.
+
+**Design rationale.** One tool rather than a suite: every additional tool both widens the static prefix and narrows the action space (Freehand's A2 finding), and the shell can express file reads, searches, patches, builds, tests, and GUI scripting at the granularity the task needs. Timeout is a per-call argument rather than a policy because the correct duration is task evidence the model has and the host does not; the host keeps only a ceiling. Memory is a file rather than an API because editing a file is already a skill the model has, and the native message format means pruning, checkpointing, and multimodal insertion need no new interface. The meter exists because a model cannot trade cost against progress it cannot see; it reports and never prescribes.
+
+**Edge cases.** Empty command → no-op with exit 0 and no session. Command producing no newline for minutes → streamed to file, preview returns the head and tail. Binary output → base64 preview plus artifact ref, never inline. Timeout exactly at the ceiling → allowed, marked `timed_out=false` if it finished. Cwd outside the workspace → policy error, not a silent clamp. Environment variable request outside the grant → `Unauthorized` with the variable name. Transcript edit that removes the last assistant message → next turn re-sends the system prompt and the remaining messages, audit unchanged.
+
+**Rollback.** The phase ships as a prompt/exec/workspace change behind `primitive.enabled=false`. If the A/B on the current suite regresses, revert the prompt template and the workspace initializer; execution and meter changes are additive and remain.
+
+**Interfaces.** `mm-agent::services::{ToolExecutor, ContextService}`, `mm-runtime-environment::{ExecutionRequest, ExecutionResult, ResourceUsage}`, `mm-agentstream` events.
+
+**Config.** `prompt.max_words=250`, `exec.host_max_timeout_s=3600`, `exec.preview_bytes=8192`, `meter.enabled=true`, `memory.auto_compaction=false`.
+
+**Telemetry.** `prompt.rendered{words,tokens,hash}`, `run.tool_call/result{timeout_s,timed_out,output_bytes}`, `meter.snapshot`, `transcript.edited{bytes_before,bytes_after,op}`.
+
+**Failure modes.** Timeout honored but host ceiling exceeded → clamp + warn in result. Session leak → reaped at run end. Transcript malformed by edit → next turn fails with a clear repair hint, audit intact. Meter drift → reconcile against gateway usage totals.
+
+**Acceptance.** Prompt ≤250 words; exactly one model tool; model timeout respected; output > preview goes to file; short tasks show zero transcript edits; long task can sawtooth; meter present every turn; editing transcript cannot change evidence; both environments pass the same smoke task.
+
+**Test plan.**
+- *Unit*: timeout clamping; preview truncation; native-format round-trip for text, tool call, image block.
+- *Property*: for any command sequence, sum of reported usage equals gateway totals within tolerance; transcript edits never reduce evidence count.
+- *Contract*: golden prompt; golden meter footer; golden `ExecResult` JSON.
+- *Integration*: scripted 12-turn task in bashkit and container; verify identical event shape and reply.
+- *Adversarial*: edit transcript to claim success while test fails → verification still fails; command that ignores SIGTERM → killed at host ceiling; huge output → no context blowup.
+- *Perf/soak*: 200-turn run with periodic transcript pruning; peak context bounded; no fd/process leaks.
+
+**Exit gate.** Freehand invariants A1–A3 and minimal-prefix budget are asserted in CI; every later phase inherits `check-static-prefix.sh`.
+
+---
+
+### Phase 2 — Primitive substrate: identity, descriptor, registry, discovery
+
+**Goal.** A primitive can be registered, discovered, inspected, assessed, loaded, invoked, and versioned — with the catalog never entering the prompt and resources loaded lazily.
+
+**Paper grounding.** Def. 3.1; Eq. 2–3; §3.2 (interface `d_i` read instead of the resource); §3.3 library `L`; Prop. 3.3 (assessment reach vs retrieval ceiling); `primitive_design1.md` §§5–6; `primitive_design2.md` §1.
+
+**Design.**
+1. **Descriptor vs resource.** Descriptor holds selection-side data only: name, one-paragraph capability statement, when it applies / when it does not, input/output contract summary, cost class, constraints, validation profile, provenance, version. Resource bytes live in the artifact store and load only on `invoke`.
+2. **Families.** Eight `PrimitiveFamily` variants with family-specific `ResourceHandle`; a `PrimitiveExecutor` trait with `assess`, `invoke`, `validate_local`. Family crates implement it; `core` never enumerates family logic.
+3. **Registry.** Exact id/version lookup; filtered search (family, constraint, capability tag, cost class); dependency resolution with cycle detection; version pinning and "latest compatible"; tombstones for withdrawn versions.
+4. **Discovery.** Two modes, both recorded: (a) similarity retrieval over descriptors (FTS + optional embeddings) returning top-`m` with scores; (b) whole-library assessment (`assess` per candidate, batched) which escapes the Prop. 3.3 ceiling. Discovery returns compact records; `inspect` returns the full interface; `load` materializes the resource.
+5. **Assessment protocol.** `assess(primitive, request, context) → RelevanceAssessment`. Deterministic pre-filter (family/constraint/availability) before any model call. Assessment cost is metered and attributed to composition, not execution.
+6. **Invocation envelope.** Normalizes `Success | Partial | Clarification | Unauthorized | Failed | Inconclusive`, always carrying `messages`, `artifacts`, `evidence`, `usage`, optional `session`.
+
+**Build steps.**
+- 2.1 `mm-primitive-core` types (§2.3) + error taxonomy + `ResultEnvelope` + `UsageRecord`.
+- 2.2 Registry storage: SQL tables + graph projection; migration scripts; content-addressed resource writes.
+- 2.3 `primitives` CLI (`search/inspect/assess/invoke/load`) with bounded output and `--json`.
+- 2.4 Discovery service with retrieval adapter trait (`RetrievalIndex`) and batch assessor; per-query `hit@m`, `recall@m`, assessment cost recorded.
+- 2.5 Fixture primitives: one deterministic (echo/transform), one model-resident (schema grounding), one failing-on-purpose.
+- 2.6 `scripts/check-descriptor-isolation.sh`: search/inspect must not open resource blobs (assert via instrumented store).
+
+**Consistency and caching.** Descriptor writes are transactional with their graph projection; a descriptor is readable only after its resource blob is committed and hashed. `load` caches by `(id, version, resource_hash)` with an LRU bound; cache entries are invalidated by hash change, never by name. Search indexes are rebuilt on publish and are versioned so an evaluation can pin the index it used. A withdrawn version remains resolvable for historical tasks but is excluded from discovery and from new activations.
+
+**Explicitly out of scope here.** Ranking quality (family-specific selection lives in the frames), authorization of the caller (the coordinator's policy gate), and any semantic interpretation of a request (assessment only). Keeping these out is what lets the registry stay a catalog rather than becoming an agent.
+
+**Interfaces.** `PrimitiveRegistry{get,search,load}`, `PrimitiveExecutor`, `ResidentModel`, `ArtifactStore`.
+
+**Config.** `registry.search.top_m=20`, `registry.assess.batch=50`, `discovery.mode=retrieval|whole_library|hybrid`, `discovery.max_assessments_per_task=200`.
+
+**Telemetry.** `internal.action{discovery,mode,candidates,assessed,cost}`, `registry.hit{id,version}`, `primitive.invoke{id,duration,usage}`.
+
+**Failure modes.** Descriptor/version mismatch → `VersionMismatch`; resource missing → `ResourceUnavailable` with a repair hint; assessment timeout → skip candidate with recorded reason; duplicate registration → reject with existing id.
+
+**Acceptance.** Register→search→inspect→assess→invoke→version round-trip; search never loads resources; prompt tokens unchanged as the catalog grows from 10 to 10,000 descriptors; assessment reachable but never auto-activating; every envelope variant produced by a fixture.
+
+**Test plan.**
+- *Unit*: filter semantics; version resolution; cycle detection in dependencies; envelope mapping.
+- *Property*: for random catalogs, `search` returns ≤ limit and never returns withdrawn versions; `load` is idempotent and hash-stable.
+- *Contract*: golden descriptor JSON; golden assessment JSON; stable CLI output schemas.
+- *Integration*: 1,000 synthetic descriptors; retrieval top-10 recall measured against planted gold; whole-library assessment recall compared to retrieval-only (must be ≥).
+- *Adversarial*: descriptor claiming capability it lacks (assessment must be able to say no); resource swapped after registration (hash mismatch blocks invoke); 10k distractors added (prompt tokens flat, search latency bounded).
+- *Evaluation*: instrument `hit@m` and `recall@m` for later Prop. 3.3 checks.
+- *Perf*: search p95 < 100 ms at 10k descriptors; inspect < 20 ms.
+
+**Exit gate.** O1, O6, O7, O11 demonstrated by test; CLI documented; no descriptor text in the system prompt.
+
+---
+
+### Phase 3 — `ToolFrame`: natural-language invocation with resident grounding
+
+**Goal.** The first complete resident-competence path: caller states a need; the `ToolFrame` grounds typed arguments against its own schema, validates, invokes, and returns a structured result with provenance.
+
+**Paper grounding.** Tool family (§3.4, App. B.1, C.1, D.1); `ToolRequestOrchestrator` COMPOSE = request decomposition (asks the user for missing details, writes an invocation plan) + semantic search over schema descriptors + value resolution grounded in the query and earlier results, each step's result becoming the next step's context; VERIFY = per-step result validation on four criteria; targeted revision `B=3`; ToolFace discipline of manually authored schemas; heelo.dev session/clarification semantics.
+
+**Design.**
+1. **Resource.** `ToolResource{schema: ToolSchema, implementation: ToolImplementation, execution_policy}`; `ToolSchema{name,description,parameters[{name,type,required,constraints,default,units,description}],returns,side_effects}`; implementations: `Native`, `Http`, `Mcp`, `Process`, `Script`.
+2. **Resolution.** Prompt contract: given (schema, localized request, predecessor results, task constraints), emit arguments **plus** per-argument provenance (`UserRequest | PreviousResult{node,field} | ExplicitDefault | UserClarification`). Deterministic gate then enforces: type coercion, enum membership, numeric range, string format, unit normalization, required presence, unknown-field rejection, and "grounded" check — a value with no provenance is rejected.
+3. **Clarification.** Unresolvable required field → `ClarificationNeeded` with one precise question, a `SessionId`, and the partial arguments; `session resume` continues rather than starting over; sessions expire per policy.
+4. **Four validation criteria.** (i) task completion — does the result answer this step's request; (ii) argument consistency — do returned fields contradict what was sent; (iii) execution validity — status/exit/HTTP code and shape; (iv) constraint satisfaction — policy, rate, quota, side-effect rules. Each criterion yields `Evidence`, and the step verdict is `Fail` if any hard criterion fails.
+5. **Orchestrator.** Plan → for each step: retrieve candidates (descriptor search) → per-candidate assessment → choose → localize request → resolve → invoke → validate → on failure revise (re-plan step, re-bind values, or ask user), `B=3`. The orchestrator is a workspace service; it never lets a `ToolFrame` call another tool or rewrite the global plan.
+6. **Provenance ledger.** Every invocation persists arguments + provenance + tool version + endpoint + response hash. Auditable after the fact.
+
+**Build steps.**
+- 3.1 Schema types + JSON-Schema validation (`jsonschema`) + unit normalization table.
+- 3.2 Resolver prompt + deterministic gate + provenance extractor; reject-on-ungrounded rule.
+- 3.3 Executors: `reqwest` HTTP with retry/timeout policy, process/script via `RuntimeEnvironment`, MCP client adapter gated by capability.
+- 3.4 Session store + `session resume` CLI + expiry.
+- 3.5 Four-criterion validator producing `Evidence`; result summarizer.
+- 3.6 `ToolRequestOrchestrator` with plan artifact (`plan.json`), per-step records, revision loop `B=3`.
+- 3.7 `ToolFace` catalog loader: strict schema authoring checks (description present, types valid, side-effects declared, example invocation compiles against schema).
+
+**Schema authoring rules (ToolFace discipline).** A schema is admissible only if: every parameter has a type, a description, and either `required` or a default; every enum is closed and documented; units are named (`usd_cents`, `seconds`, `iso8601_date`) rather than implied; formats are declared (`email`, `url`, `uuid`, `ulid`); numeric ranges are explicit when the API enforces them; side effects are declared (`none | idempotent | destructive | financial | external_communication`); the return shape is described including error shapes; and one example invocation validates against the schema. Schemas are authored or generated from a specification and then reviewed; they are never inferred from prose documentation at invocation time.
+
+**Worked flow.** Request: "email the March invoice from Acme to our accountant and log it." Plan: (1) `mail.search` with `{from: "acme", subject_contains: "invoice", month: 3}`; (2) `mail.get_attachment` with `{message_id: <step1.id>, name_contains: "invoice"}`; (3) `drive.upload` with `{path: <step2.artifact>, folder: "invoices"}`; (4) `mail.send` with `{to: <contact from task>, attachment: <step3.file_id>}`. Step 2's `message_id` provenance is `PreviousResult{node:1, field:"results[0].id"}`; step 4's `to` is `UserRequest`. If the accountant address is absent, the orchestrator stops before step 4 with one clarification and a session id, keeping steps 1–3 results bound; resuming supplies only the missing field.
+
+**Cost model.** Resolution and validation calls are charged to composition; the tool invocation itself to execution; a clarification round to composition. The orchestrator records all three so an evaluator can compute the composition share, which must stay a small fraction of a completed task (the paper's harness analogue is 2.7–4.3% of one actor attempt).
+
+**Interfaces.** `mm-tool-frame::{ToolResource, Resolver, ToolValidator, ToolRequestOrchestrator}`; uses `CapabilityGrant` for secrets and network allowlists.
+
+**Config.** `tool.resolve.max_repairs=2`, `tool.revision.rounds=3`, `tool.sessions.ttl_s=3600`, `tool.http.timeout_s=30`, `tool.validation.criteria=[completion,consistency,execution,constraint]`.
+
+**Telemetry.** `tool.plan{steps}`, `tool.resolve{attempts,ungrounded_rejected}`, `tool.invoke{tool_id,version,status,latency}`, `tool.validate{criterion,result}`, `tool.session{opened,resumed,expired}`.
+
+**Failure modes.** Model invents an account id → gate rejects, one retry with the explicit missing-field question. Tool returns extra fields → consistency check warns, schema check fails if strict. Auth missing → `NeedsAuthorization` with the exact scope. Rate limit → `Warning` + policy-driven backoff, not silent retry. Endpoint drift → `SchemaResolutionFailure` recorded as a candidate primitive defect.
+
+**Acceptance.** Grounds values from NL and from upstream results; never substitutes an ungrounded value; clarification resumes; all four criteria produce evidence; provenance complete for every argument; multi-step task passes on fixtures; `|A_t|`-proportional cost.
+
+**Test plan.**
+- *Unit*: coercion matrix (string→int, "3 days"→duration, currency units); enum/format/range rejection; provenance validator.
+- *Property*: for generated schemas and requests, accepted argument sets always satisfy the schema; rejected sets never invoke the implementation.
+- *Contract*: golden resolver prompts and outputs; golden `ToolResult` for each status.
+- *Integration*: 5-step nested task (search → detail → create → update → verify) against `FakeToolServer`, including one step whose input comes from step 2's nested field.
+- *Adversarial*: hallucinated required value; prompt injection in tool output attempting to change the plan; tool returning 200 with wrong shape; expired session; duplicate side-effect request (idempotency key).
+- *Evaluation*: budget-matched control — same model calls spent on self-refinement over raw schemas vs `ToolFrame` grounding; `ToolFrame` must win on the fixture suite (directional replication of the paper's 34.2% vs 75.1% contrast).
+- *Perf*: resolution p95 < 2 s at 20-candidate retrieval; 100 sequential invocations without fd growth.
+
+**Exit gate.** O2, O3, O4 for the tool family; sessions and provenance audited; no tool schemas in the system prompt.
+
+---
+
+### Phase 4 — VERIFY: independent, evidence-backed, authoritative
+
+**Goal.** A verification service whose verdict the model cannot override, with per-family profiles, direct-vs-suspected attribution, and usable revision guidance.
+
+**Paper grounding.** §3.3 `EXECUTE`/`VERIFY`, Eq. 5–6; `φ_t=(e_t,I_t,u_t)`; "a failed build or test sets `v_t=fail`, and no model judgment overrides it"; verification may run per-step, end-of-round, or as a primitive; App. E.3 (three-valued need assessment, false-pass measurement, hidden checks stronger than task grading); `primitive_design1.md` §11.
+
+**Design.**
+1. **Evidence model.** Sources: compiler, test runner, runtime, external service, schema validator, model assessment, human approval, diff. Subject points at the artifact/component/need under test. Command + exit code retained where applicable.
+2. **Profiles.** `software` (build, tests, lints, repro), `api` (response schema + resource state), `math` (Lean compile), `knowledge` (citation support + preservation), `navigation` (need resolved/partial/unresolved), `workflow` (end-state predicates), `harness` (graph structural validity), `repo-change` (diff scope + task-visible tests).
+3. **Verdict rule.** Any hard `Fail` ⇒ `Fail`. All required checks `Pass` ⇒ `Pass`. Missing required evidence or only soft results ⇒ `Inconclusive`. Human approval is a first-class evidence source with recorded identity.
+4. **Attribution.** `ObservedFailure{criterion, artifact, error, producer, consumers, edges, certainty}`. Direct: the failing artifact is produced by exactly one activated primitive and the error names it (compiler error in generated file). Suspected: integration/runtime failures with multiple candidate producers; list ranked candidates with rationale.
+5. **Guidance.** Machine-usable `RevisionGuidance{action: Replan|Rebind|Reactivate|ActivateNew|RequestClarification|Escalate, targets, rationale}` that Phase 5 and 12b consume directly.
+6. **Placement.** `verify run` callable anytime; end-of-round verification by the scheduler; per-step validation inside frames; verification itself registerable as a deterministic primitive.
+
+**Build steps.**
+- 4.1 `mm-primitive-verify` with `EvidenceStore`, `VerificationEngine`, profile registry.
+- 4.2 Collectors: process (exit/stdout/stderr/timeout), test XML/JUnit, compiler diagnostics parser (rustc JSON), HTTP/resource-state probe, diff scope checker.
+- 4.3 Attribution engine using the graph's producer/consumer edges and artifact hashes.
+- 4.4 `VerificationReport` serialization + golden tests; `verify explain` human renderer.
+- 4.5 Host-mandatory check policy: per task class, checks that always run regardless of model request (e.g. secret exfiltration scan, destructive-op approval, held-out-safe grading).
+- 4.6 False-pass study harness: hidden checks stronger than the task criterion, measured on the composed distribution.
+
+**Report lifecycle.** A report is immutable once written; a re-check creates a new report referencing the previous one and the evidence it supersedes. Reports are addressable (`verify explain <id>`), diffable (verdict and failure changes), and linked from the revision ledger. A report whose evidence hashes no longer match the current artifacts is marked `stale` and cannot be used to justify a pass; the scheduler re-runs required checks before accepting it.
+
+**Profile detail.** `software`: build, unit/integration tests, lints, reproduction script, diff scope. `api`: response schema, status semantics, resource state read-back, idempotency key honored. `math`: kernel acceptance only, plus forbidden-token scan. `knowledge`: per-claim citation support, preservation of prior meanings, contradiction scan. `navigation`: need status with evidence ids, residual unresolved list, support matrix completeness. `workflow`: end-state predicates over declared artifacts, each predicate independently checkable. `harness`: compiled graph structural validity + guard integrity at termination.
+
+**Interfaces.** `VerificationEngine::verify(task,state,evidence,profile)`, `EvidenceStore`, `PolicyGate` for mandatory checks.
+
+**Config.** `verify.required_evidence.<profile>`, `verify.inconclusive_policy=block|warn`, `verify.hidden_checks=true`, `verify.mandatory.<task_class>`.
+
+**Telemetry.** `internal.action{verification,profile,verdict,failures,implicated,evidence_count}`, `verify.false_pass{hidden_check}`, `verify.mandatory_override{check}`.
+
+**Failure modes.** Test runner crashes → `Inconclusive` + infrastructure evidence, never `Pass`. Compiler unavailable → `Inconclusive` with reason. Evidence stale (artifact hash mismatch) → reject evidence, re-run required check. Conflicting evidence → `Fail` with both records.
+
+**Acceptance.** Deterministic failure always wins; `Inconclusive ≠ Pass`; attribution labels direct vs suspected; guidance is machine-consumable; profiles differ on fixtures; mandatory checks cannot be bypassed by model instruction; false-pass measurement apparatus exists.
+
+**Test plan.**
+- *Unit*: verdict combination table (all 3^N combinations for N=3 checks); attribution ranking; stale-evidence rejection.
+- *Property*: adding a `Fail` never yields `Pass`; removing required evidence never yields `Pass`.
+- *Contract*: golden reports for software/math/navigation/knowledge profiles.
+- *Integration*: fixture repo with one broken test → `Fail` naming the producing component; fixture with no tests → `Inconclusive`.
+- *Adversarial*: model writes "all tests passed" in transcript (verdict unchanged); test binary exits 0 while printing failure (parser catches); forged evidence file (hash mismatch); time-of-check/time-of-use artifact swap.
+- *Evaluation*: inject known defects, measure attribution precision/recall and false-pass rate; target ≥0.95 precision, and every false pass recorded.
+- *Perf*: verification of a 500-test suite < 60 s on fixture.
+
+**Exit gate.** O8, O9-inputs, O13 for verification; reports consumable by Phase 5 and 12b; false-pass metric wired into evaluation.
+
+
+---
+
+### Phase 5 — COMPOSE service: optional task graph, directed messages, round execution
+
+**Goal.** Implement HEELO's composition mechanism as a service the model may use: an activation set with localized requests, dependency edges that carry results and messages, round-scoped execution, and evidence-driven replanning — while direct shell work and single-primitive calls remain fully supported.
+
+**Paper grounding.** Eq. 4 and Eq. 6; §3.3 ("a primitive sees only the request it is handed"; a dependency carries an earlier result, a message, or state; a need with no covering primitive is left to the harness itself); Prop. 3.1 premises (activation only by routing one unresolved need, ≤ρ routings); §5.3 (excess activation *lowers* accuracy: 9.6→28.7 calls and −1.2..3.0 points); `primitive_design1.md` §§7–8 (acyclic dataflow, message-only edges, SCC checks, iteration limits).
+
+**Design.**
+1. **Graph.** `TaskGraph` is task-local, never a template. Nodes: `Activation{node, primitive, request (localized NL), state, budget, attempt}`. Edges: `Dependency{from,to,channels}` where channels ⊆ {Result, Requirement, Context, Warning}. A node may exist without edges (single-primitive use inside a graph) and a graph may contain one node.
+2. **Composition inputs.** `COMPOSE(q, C_t; L, Π_{t-1}, φ_{t-1})` may be driven by: the model editing `graph.json` directly; the incremental helper (`compose step --need "..."`); or a host-policy planner for structured tasks. All three write the same structure and pass the same validator.
+3. **Incremental procedure.** need → retrieve candidates over descriptors → per-candidate assessment → pick → write localized request → add edges for results/requirements → run → extend as new needs appear. Composition never requires a complete upfront plan.
+4. **Validation.** Reachability of every node from an entry; termination node(s) or explicit "until verification passes" bound; acyclic dataflow channels; message-only edges exempt from ordering; SCC detection; per-node attempt limits; global `max_nodes` and `max_rounds`.
+5. **Round execution.** Topological scheduling with parallelism; each node receives `PrimitiveContext{predecessor results, inbound messages, task state slice, budget}`; messages delivered to recipients before the round ends (so a requirement discovered mid-round can be satisfied in the same round); artifact writes staged; at round end `EXECUTE` integrates `S_t`, then `VERIFY`.
+6. **Revision.** `φ_t` is merged into `C_{t+1}`; revision may (a) change a node's localized request, (b) re-activate an implicated primitive with new context, (c) activate newly implicated primitives, (d) drop nodes no longer needed, (e) reframe a need for navigation, (f) escalate. Unaffected nodes and artifacts keep their state and hashes; revision budget `B` configurable, default 3.
+7. **Abandon.** `graph abandon` returns control to direct execution with all artifacts preserved; the graph is archived for audit but stops running.
+8. **Demand accounting.** Every activation records the routing that caused it (`need_id`, `routing_index`). This makes Prop. 3.1 measurable per run: `|A_q|`, `K(q)`, `D(q)`, `ρ`.
+
+**Build steps.**
+- 5.1 Graph store (`graph.json` + relational mirror), CRUD CLI, schema validation, diff/undo.
+- 5.2 Scheduler with dependency resolution, parallelism bounds, per-node timeouts and cancellation, staged artifact commits.
+- 5.3 Messaging service: `mailbox/<node>/` files + in-process bus; verbatim delivery; ack/read tracking; dedupe by message id; persistence to agentstream.
+- 5.4 Revision manager (Phase 12b formalizes policy; here: apply `φ_t`, enforce `B`, preserve state).
+- 5.5 Incremental composer helper with assessment and compatibility checks.
+- 5.6 Instrumentation of demand/routing counters and an offline checker for Eq. 8.
+
+**Interfaces.** `mm-primitive-runtime::{GraphStore, Scheduler, RevisionManager, ComposeHelper}`, `mm-primitive-messaging::MessageBus`.
+
+**Config.** `graph.max_nodes=32`, `graph.max_parallel=4`, `graph.max_rounds=8`, `graph.revision_budget=3`, `messages.same_round_delivery=true`, `graph.requires_entry_point=true`.
+
+**Telemetry.** `graph.created/edited/validated/abandoned`, `graph.round{round,nodes_run,edges_fired,messages}`, `graph.revision{trigger,implicated,preserved}`, `graph.demand{A_q,K,D,rho}`.
+
+**Failure modes.** Cycle → reject with the SCC path. Unreachable node → validation error naming it. Node fails while dependents wait → dependents get `Inconclusive` context and the round verifies with that evidence. Message to a non-activated primitive → queued with a warning, delivered on activation if within the round. Round budget exhausted → stop, verify, return partial with reason. Deadlock (all remaining nodes blocked on message-only edges) → detected by timeout, reported as `Deadlock`.
+
+**Acceptance.** A task can be solved with no graph; a graph can be built incrementally; diamond and fan-out route correctly; a requirement message changes a recipient's work in the same round; cycles rejected; revision preserves unimplicated artifacts by hash; abandon leaves artifacts usable; `|A_q| ≤ ρ·D(q)` holds on the navigation fixture.
+
+**Test plan.**
+- *Unit*: validator (reachability, termination, SCC, attempt limits); message routing; revision application.
+- *Property*: generated DAGs never schedule a node before its data dependencies; any accepted graph terminates within `max_rounds`; graph edits are idempotent when replayed.
+- *Contract*: golden `graph.json` schemas; golden compiled execution plan; golden demand record.
+- *Integration*: three-family fixture (tool → dev → verify) with two parallel branches and a join; a messaging-only coordination fixture where a `DevFrame` change requires an API-frame and a test-frame update in the same round.
+- *Adversarial*: cycle; self-edge; message storm (bounded); revision that tries to change verification criteria (rejected); model asks to activate 200 nodes (budget refusal with explanation); concurrent edits to `graph.json` (last-writer detection + merge or reject).
+- *Evaluation*: **mandatory-graph arm** (host forces composition on every task) vs model-controlled graph on the same suite. The mandatory arm must be measurably worse in cost and no better in score; this is the Freehand reconciliation test. Also measure excess activation: keep all initially discovered nodes active vs prune — score must drop in the excess arm (paper: 1.2–3.0 points).
+- *Perf*: 32-node graph, 4-way parallel, 8 rounds < 10 min on fixture; scheduler overhead < 2% of node time.
+
+**Exit gate.** O5, O6, O9-dispatch, O12 (optionality) proven; Eq. 8 instrumented; abandon path tested; no phase may later make the graph mandatory.
+
+---
+
+### Phase 6 — `DevFrame`: repository components as active participants
+
+**Goal.** Each repository component becomes a primitive that owns its artifact, edits only itself, and routes interface-change requirements to the components that must follow — with repository-level verification and diagnosis.
+
+**Paper grounding.** Dev family (§3.4, App. B.6, C.6, D.6); `(a_i', m_i) = M([a_i; x_i; C_i])` with `C_i` the received messages; activation reads the repository *in place of* an interface; `RepositoryChangeCoordinator` dynamic activation = localize → expand along dependencies → assign local objectives; collaboration in one round; task-visible checks on the modified repo; bug diagnosis realizing VERIFY; `B=3`; a persistent file created during the task becomes a new primitive; ablations: no messages costs 5.7 points on Terminal-Bench 4.0 and 2.8 on SWE-bench Verified; one editor at matched compute scores 45.5% vs 51.8%; excess activation costs 1.2–3.0 points; removing diagnosis costs 10.6 points.
+
+**Design.**
+1. **Resource.** `DevResource{repository, component{path, language, symbols, dependencies, consumers, tests}, artifact, relationships}`. Granularity defaults to file; module/package granularity allowed when the component is coherent.
+2. **Index.** Files → symbols (functions/types/consts) → imports/references → dependency edges (imports, calls, shared types, config keys) → consumers → test association. Index is refreshed on activation, not assumed complete; activation expands lazily along discovered edges.
+3. **Activation.** Input: issue/objective, repo snapshot, index, prior `φ`. Output: `A ⊆ {1..N}` with per-component `{local_objective, deps, expected_action: Inspect|Modify|Validate, plan}` and communication targets. Inactive components receive **zero** model calls. The planner records why each component was included.
+4. **Local modification.** Prompt contract gives only: own artifact, local objective, incoming messages verbatim, relevant diagnostics, and (optionally) a declared interface delta. Output: `DevOutput{updated_artifact?, messages, local_validation}`. A component may participate without editing (e.g. confirm a dependency is unaffected).
+5. **Collaboration.** Message templates: interface change, dependency change, added/removed field, representation change, behavior requirement, test requirement. Messages are delivered verbatim; the sender does not edit the recipient's file; the recipient decides its own change. Interleaving: a recipient may receive and apply a requirement in the same round.
+6. **Execution.** Apply staged edits to a snapshot, then run build/tests/lints/repro commands; record evidence with exit codes and truncated output files; held-out evaluation tests remain unavailable where the benchmark requires it.
+7. **Diagnosis.** Non-mutating model receives issue, activation record, modified repo, evidence. Returns `φ=(e, c, u)` where `c` is the component set with direct/suspected labels. Diagnosis cannot override a compile/test failure.
+8. **Next round.** Preserve edits not contradicted by evidence; update objectives; drop stale components; activate newly implicated ones; re-run. Budget `B=3`.
+9. **Induced library.** Every persistent file is a candidate primitive; a file created during the task is registered as a new `DevFrame` with provenance "created in task X" (not published — Phase 12c decides that).
+
+**Build steps.**
+- 6.1 Indexer (`syn`, `cargo metadata`, diagnostics parser) with incremental refresh.
+- 6.2 Activation planner + justification record.
+- 6.3 Local-modify contract, output parser, artifact staging, per-path locks.
+- 6.4 Message templates + verbatim delivery + same-round application test.
+- 6.5 Execution harness (build/test/lint/repro) producing evidence.
+- 6.6 Diagnosis model + `φ` schema + reactivation planner.
+- 6.7 Snapshot/transaction layer (stage → conflict detect → integrate → test → commit version).
+
+**Interfaces.** `mm-dev-frame::{RepositoryIndex, ActivationPlanner, ComponentEditor, Collaborator, Diagnoser}`; uses Phase 4 evidence and Phase 5 messaging.
+
+**Config.** `dev.granularity=file`, `dev.max_activated=24`, `dev.revision_budget=3`, `dev.parallel_edits=1`, `dev.holdout_tests=hidden`.
+
+**Telemetry.** `dev.activation{A_size,justifications}`, `dev.edit{component,bytes,kind}`, `dev.message{from,to,kind}`, `dev.execute{cmd,exit,elapsed}`, `dev.diagnosis{implicated,certainty}`, `dev.round{preserved,revised,activated}`.
+
+**Failure modes.** Two components edit the same path → lock conflict, second is asked to re-plan. Message targets a non-activated file → activation planner adds it or records a deferred requirement. Index stale after a new import → activation refresh triggers on build failure. Held-out test leakage attempt → policy denies read. Diagnosis blames everything → guidance is capped and ranked; revision still budgeted.
+
+**Acceptance.** A cross-file type change propagates through messages and converges; inactive files cost zero model calls; conflicting edits detected; diagnosis labels direct vs suspected; diagnosis removal degrades the fixture (replicating the paper's mechanism drop); a file created during the task becomes a registered primitive; preserved-work diff computed per round.
+
+**Test plan.**
+- *Unit*: index correctness (imports, callers, tests); planner inclusion/exclusion; message template rendering; lock manager.
+- *Property*: a component never modifies a path outside its ownership; every activated component has a non-empty local objective; round count ≤ B.
+- *Contract*: golden activation plan; golden `DevOutput`; golden diagnosis `φ`; golden preserved-work diff.
+- *Integration*: fixture repo where `user_id: i64 → Ulid` ripples to model struct, API handler, auth service, tests, migration. Assert every consumer receives a requirement, all edits are component-local, build passes, held-out tests hidden but used for grading.
+- *Adversarial*: agent writes to a sibling file via a script (ownership guard rejects); message that contradicts the issue (recipient flags conflict, diagnosis resolves); repo with a very large generated file (activation excludes it); stale dependency edge after refactor.
+- *Evaluation*: four arms — full, no-messages, excess-activation, single-editor-at-matched-compute. Reproduce direction: no-messages and excess both worse; single editor worse at matched compute. Report scores and call counts.
+- *Perf*: 200-file repo index < 5 s; round with 12 components < 3 min on fixture.
+
+**Exit gate.** O5 (verbatim, same-round), O6, O9 for the repo family; held-out separation verified; induced-library registration recorded but unpublished.
+
+---
+
+### Phase 7 — `CodeFrame`: components that adapt themselves
+
+**Goal.** Reuse becomes adaptation: a component owns its implementation, contract, dependency closure, carried tests, and provenance, and rewrites itself for the target repository; the assembler handles cross-component compatibility.
+
+**Paper grounding.** Code family (§3.4, App. B.2, C.2, D.2); `a_i=(C_i,I_i,D_i,V_i,X_i)` + resident `M_i`; `RepositoryAssembler` COMPOSE = DECOMPOSE capability requirements → top-two candidates assess → MATCH smallest mutually compatible set; adaptation reruns `V_i` and sends consumers `μ_{i→j}`; execution feedback synthesizes target tests; DIAGNOSE realizes VERIFY; revision ≤5 rounds per module; delivery metric Eq. 11 with admissibility `c(T)−f(T) ≥ 5`, execution completion, provenance confirming tests exercised generated code; field ablation: generic editor 0.4093 → +V,I,X,D 0.5039; withholding `V_i` → 0.4796; read-only context 0.3544; vendored unchanged 0.3430; structured-schema adaptation 0.4974; `GPT-OSS-20B` resident+diagnosis keeps 95.1% at −24% cost.
+
+**Design.**
+1. **Resource.** Implementation artifact, `ComponentContract{exports, behavior, module_path}`, `DependencyClosure{internal, external}`, carried tests, configuration, docs, provenance (donor repo, commit, license).
+2. **Mining pipeline.** Parse repo → graph `G_R=(V, E_call ∪ E_data ∪ E_struct)` → weighted community detection → semantic refinement (merge tightly coupled, split independent, internalize helpers, record externals, attach tests/docs) → isolated compile+test → register only if it compiles with a complete closure and its carried tests pass.
+3. **ASSESS vs ADAPT.** `assess` is read-only and returns `Suitable | Unsuitable{reason}`; it must return `Unsuitable` when the requested capability differs fundamentally, dependencies are incompatible, or the contract cannot be preserved. `adapt` may change implementation, signatures, representations (e.g. `i64`→`Ulid`), dependencies, and configuration, but must not silently replace the capability.
+4. **Adaptation contract.** Input: own pack (all five fields), requirement, narrow target context `{module_path, required_exports, sibling signatures}`, prior diagnostics, incoming messages. Explicitly *not* provided: whole repo, native test suite of the target, global plan, central diagnosis. Output: complete replacement implementation, updated exports/behavior contract, updated dependency closure, outgoing requirements, `TestDisposition` per carried test, and a test execution log.
+5. **Test disposition.** `Retained | Rewritten | DroppedDonorSpecific`. Dropping requires a donor-specific justification (e.g. tested donor-only API surface) and is reviewed by the validator; "it failed" is not a justification.
+6. **Assembly.** Requirement decomposition → retrieve top-2 per requirement → assess → choose smallest mutually compatible set (contract + dependency + version compatibility) → localize → adapt in parallel where independent → route cross-component requirements via messaging → assemble → build → run target tests → diagnose → reactivate implicated, ≤5 rounds per module.
+7. **Delivery metric.** Implement Eq. 11 exactly for evaluation: identity ceiling from original sources, floor from empty tree, admissibility rules, zero-score rate; plus provenance check that tests exercised generated code.
+
+**Build steps.**
+- 7.1 Mining pipeline with community detection and refinement heuristics; isolation validator.
+- 7.2 `ComponentContract` serializer + compatibility checker (exports, types, versions, dependency ranges).
+- 7.3 `assess` and `adapt` endpoints with strict schemas + output validation.
+- 7.4 Carried-test runner, disposition ledger, synthesized target tests.
+- 7.5 Assembler coordinator (decompose, retrieve-k, match, localize, adapt, route, assemble, verify, revise).
+- 7.6 Library growth from verified construction runs (candidate, not auto-published).
+
+**Config.** `code.retrieve_k=2`, `code.revision_rounds_per_module=5`, `code.adapt.max_context_files=8`, `code.tests.require_disposition=true`.
+
+**Telemetry.** `code.mine{candidates,admitted,rejected_reason}`, `code.assess{result,reason}`, `code.adapt{changed_fields,tests_retained,rewritten,dropped}`, `code.assemble{requirements,chosen,conflicts}`, `code.delivery{score,admissible,zero_reason}`.
+
+**Failure modes.** Closure incomplete → mining rejects with the missing edge. Interface drift after adaptation → compatibility checker fails, requirement message sent. Carried test failing for donor-specific reason → must be dropped with justification; otherwise adaptation fails. Conflicting requirements on one module → assembler splits or escalates. License/provenance missing → candidate blocked.
+
+**Acceptance.** Mined components compile alone with complete closures; `Unsuitable` refuses capability mismatch; adaptation preserves capability and updates contract/deps; every carried test retained/rewritten/dropped-with-justification; assembly produces a buildable repo on the fixture; delivery metric computable and reproducible.
+
+**Test plan.**
+- *Unit*: contract compatibility matrix; disposition validator; delivery-score arithmetic.
+- *Property*: every admitted component compiles in isolation; every adaptation output's exports match its declared contract; no test disappears without a disposition.
+- *Contract*: golden component pack; golden adapt prompt; golden delivery report.
+- *Integration*: reconstruct a small package from a mined library; include one requirement satisfied by two candidates where only one is compatible.
+- *Adversarial*: adaptation that guts behavior to pass tests (capability-preservation check); test deleted silently; dependency closure lying about an external crate; donor-specific test rewritten to pass trivially; license-missing donor.
+- *Evaluation*: five arms — generic editing, retrieval+editing, read-only context, adaptation with `V` withheld, full adaptation. Full must beat all; withholding `V` must drop; read-only context must be near no-library. Also run small-resident-model arm (`GPT-OSS-20B`-class) and report retention ratio and cost delta.
+- *Perf*: mine 500 files < 10 min; adapt 6 components in parallel < 5 min.
+
+**Exit gate.** O1 for code (caller never sees source), O4 carried tests, O10 (harvested components stay candidates); Eq. 11 evaluation implemented.
+
+---
+
+### Phase 8 — `KnowledgeFrame`: persistent source-grounded models
+
+**Goal.** One authoritative source gains a persistent, revisable, cited model that carries reusable understanding into many tasks — while the source stays the authority for facts.
+
+**Paper grounding.** Knowledge family (§3.4, App. B.4, C.4, D.4); resource = source model `M` organized around entities with units citing `D`; COMPOSE = activation `A_B(M,q)` (whole model if it fits `B=24k` tokens, else task-relevant regions); solver `ŷ = F(q, R(D,q), A_B(M,q))`; Self-Directed Source Learning deepens unresolved aspects and connects knowledge fragmented across entities; Task-Guided Source Learning revises regions implicated by incorrectly answered guidance tasks and recalibrates `M` under a learned representation policy; grounded source reconstruction = VALIDATE (reject unless the source supports it **and** previously supported meaning is preserved); audit numbers: 13.3%/3.3% unsupported units in two models, 65.0%→84.2% fully supported after learning; gain concentrated on touched regions (+14.9pp) but also untouched (+12.1pp).
+
+**Design.**
+1. **Resource.** `SourceModel{version, entities, relations, regions, representation_policy}`; `SemanticUnit{statement, properties, mechanisms, conditions, exceptions, relations, citations[]}`; every unit cites source spans; easy-to-look-up facts stay in the source, not duplicated.
+2. **Stage 1 Construct.** Partition into regions (documents: sections/chapters; code: modules/deps; specs: clauses), identify entities, extract relations/procedures/conditions, attach citations, mark coverage gaps explicitly.
+3. **Stage 2 SelfLearn.** For each region: list what the model does not explain well (missing mechanisms, exceptions, cross-entity links), read the source, add/repair units, connect fragmented knowledge across entities. No task signals used.
+4. **Stage 3 TaskLearn.** Guidance tasks with known outcomes; on a wrong answer, locate the implicated regions, **reconstruct from the source** (never memorize the answer), then re-run the guidance task. A "representation policy" records which representation (units granularity, indexing keys, activation ordering) worked; recalibration changes representation, not facts.
+5. **Grounding gate.** For each proposed unit: cited spans must entail the statement (span-level check + model judge with the excerpt only); negative claims require a passage that states the denial; unsupported ⇒ reject.
+6. **Preservation gate.** Before committing a rewrite: every previously supported meaning must remain represented (directly, by entailment, or by a broader unit). Failure ⇒ withhold the update and report which meaning would be lost.
+7. **Activation.** If the whole model fits budget, activate it; otherwise select relevant regions while preserving internal structure (no fragment soup), plus direct retrieval `R(D,q)` from the source. Return `ActivatedKnowledge{model_fragments, source_evidence, unresolved_questions, budget_used}`.
+8. **Answering.** The solver composes answer from activated structure **and** direct evidence; every claim in the answer maps to a unit or a retrieved span; unresolved questions are surfaced rather than guessed.
+
+**Build steps.**
+- 8.1 Source ingestion (text/PDF/HTML/code), region partitioners, stable span ids.
+- 8.2 Entity/relation/unit extractors with citation attachment; unit schema validation.
+- 8.3 Construct/SelfLearn/TaskLearn jobs with resumability and per-stage provenance.
+- 8.4 Grounding gate (entailment + span judge) and preservation gate (meaning-set comparison).
+- 8.5 Representation policy store + recalibration procedure.
+- 8.6 Activation service with token budget and structure-preserving region selection.
+- 8.7 RDF projection: entities/units/citations/relations as versioned graph; immutable revisions.
+
+**Config.** `knowledge.activation_budget_tokens=24000`, `knowledge.region_min_units=3`, `knowledge.grounding.require_span=true`, `knowledge.preservation.block_on_loss=true`, `knowledge.tasklearn.max_rounds=5`.
+
+**Telemetry.** `knowledge.construct{regions,entities,units,uncited}`, `knowledge.selflearn{added,repaired,linked}`, `knowledge.tasklearn{guidance_tasks,failed,regions_revised}`, `knowledge.gate{grounding,preservation,result}`, `knowledge.activation{regions,budget_used,fallback_to_source}`.
+
+**Failure modes.** Citation points to a span that does not exist (ingestion drift) → reject unit, flag source version mismatch. Source updated → model marked stale per region; revalidation required before publish. Preservation gate deadlock (two units each block the other's rewrite) → batch evaluation with a minimal-loss choice, human-review flag. Budget too small for structure → return fewer regions with explicit "structure truncated" warning rather than fragments.
+
+**Acceptance.** Every unit cited; unsupported update rejected; meaning-loss update rejected; task-answer memorization rejected; activation returns structure + direct evidence within budget; guidance-task revision improves the guidance set without contaminating held-out answers; audit tooling reports fully-supported share.
+
+**Test plan.**
+- *Unit*: span ids; entailment gate with positive/negative/neutral cases; preservation comparator; budget selector.
+- *Property*: no committed unit lacks a citation; no commit removes a previously supported meaning; activation never exceeds budget.
+- *Contract*: golden source model for a small corpus; golden activation bundle.
+- *Integration*: small spec corpus (30 pages) with a contradiction, an exception buried in an appendix, and a negative claim; construct → selflearn → tasklearn → answer 10 guidance questions with citations.
+- *Adversarial*: guidance answer injected as a unit (must be rejected — no source support); citation to a plausible but non-entailing paragraph; "absence of evidence" used as a negative claim; source edit that invalidates 20 units.
+- *Evaluation*: compare against (a) retrieval-only with equal token budget, (b) retrieval + summary memory. Report gain on touched and untouched regions separately (paper's 14.9/12.1 split), plus fully-supported share before/after learning, and an unsupported-unit audit on a sample.
+- *Perf*: 500-page corpus construct < 20 min; activation p95 < 300 ms.
+
+**Exit gate.** O4 (grounded validation), O10 (source model revisions only via publish path), source-authority invariant tested; audit report produced.
+
+---
+
+### Phase 9 — `NavigationFrame`: need-conditioned search over large spaces
+
+**Goal.** Search cost follows unresolved needs, not corpus size: a fixed territory map, a revisable Need Graph, one-need-at-a-time routing, and recovery that moves the need rather than rebuilding the map.
+
+**Paper grounding.** Navigation family (§3.4, App. B.7, C.7, D.7); resource = one territory, interface = WorkerCard; library induced per query by a deterministic partition, bounded regions fixed during execution; `NeedDrivenSearchCoordinator` keeps `G_t` (status, evidence, attempts, progress) and composes one need at a time; `G_{t+1}=U(G_t,r_t)` realises VERIFY with three-valued resolution; recovery reframes/reroutes/falls back within `ρ` routings per need; Prop. 3.1 empirical anchors: 16× space → 1.23× participation (vs 15.29×/15.33×), calls 1.21×, cost 6.90× (vs 14.22×/16.11×); 16 evidence units → 8.0 workers; removing recovery drops 512K F1 from 84.03 to 60.12.
+
+**Design.**
+1. **Partition.** Deterministic function over the information space (paths, sections, tables, sites) producing `T={τ_1..τ_M}` with bounded size/depth; partition fixed for the query's lifetime; stable ids so evidence and recovery can reference territories.
+2. **WorkerCard.** `{territory_id, description, content_types, topics, searchable_entities, size, freshness}` — the only thing routing reads; no worker content leaks into the coordinator.
+3. **Worker.** `search(need, territory) → WorkerReport{evidence[], progress, uncertainty[], suggested_needs[]}`; bounded by per-worker action budget; may propose new needs but never edits `G_t`.
+4. **Need Graph.** `InformationNeed{id, description, status: Unresolved|Partial|Resolved, evidence[], attempts[], progress, dependencies[], origin}`. Update rules: resolve; keep partial with narrowed description; refine into more specific needs; add needs revealed by evidence; add dependencies; merge duplicates; prune redundant; never silently drop an unresolved need.
+5. **Routing.** `n_t = Select(G_t)` (highest value unresolved need, respecting dependencies and marginal information gain); `i_t = Route(n_t,G_t,C)`: stage 1 non-LLM ranking of WorkerCards (sparse/lexical + dense + RRF, bounded top-`m`), stage 2 LLM decision using need + `G_t` + candidate cards. At most one worker per step.
+6. **Resolution assessment.** After each report: `resolved` (evidence satisfies the need and no contradiction), `partial` (progress but gaps), `unresolved` (no progress). Record the rationale and the evidence ids.
+7. **Recovery.** Triggered when a need stalls (no progress for `k` attempts or repeated empty reports): `Reframe` (rewrite the need more specifically), `Reroute` (choose a different territory), `Fallback` (delegate to a general tool/web search with explicit provenance). Counted against `ρ`.
+8. **Synthesis.** When all required needs are resolved: build an answer with a support matrix (claim → evidence → need). Check conflicts across evidence, unsatisfied dependencies, residual unresolved needs, and confidence justification. Refuse to answer claims with no supporting evidence; list open needs.
+9. **Budgets.** Per-need routings (`ρ`), total worker calls, per-worker actions, max unresolved-need expansion, max territory depth, wall clock.
+
+**Build steps.**
+- 9.1 Partitioner + territory index builder + WorkerCard generator (deterministic; golden-tested).
+- 9.2 `NavigationWorker` trait + local corpus/HTTP/DB implementations with bounded actions.
+- 9.3 Need Graph store + update rules + validator (no cycles in dependencies).
+- 9.4 Two-stage router (index + LLM decision) with candidate logging.
+- 9.5 Recovery policies + stall detector.
+- 9.6 Synthesis engine + support matrix + refusal path.
+- 9.7 Demand instrumentation: `D(q)`, routing count `K(q)`, activated workers `|A_q|`.
+
+**Config.** `nav.rho=3`, `nav.stall_attempts=2`, `nav.route_candidates=8`, `nav.max_workers=32`, `nav.max_need_expansion=3`, `nav.synthesis.require_support=true`.
+
+**Telemetry.** `nav.partition{territories,sizes}`, `nav.need{added,refined,merged,resolved,partial,stalled}`, `nav.route{need,candidates,chosen,stage1_scores}`, `nav.report{evidence,progress}`, `nav.recovery{action,need,count}`, `nav.synthesis{claims,supported,conflicts,residual}`.
+
+**Failure modes.** Need cannot be resolved → fallback with explicit "unresolved" in synthesis. Evidence contradicts → keep both, mark need partial, flag conflict. Territory index stale → re-index on drift signal, record version. Router picks an empty territory twice → stall detector fires. Need explosion → cap expansion, merge near-duplicates.
+
+**Acceptance.** Distractor growth leaves activations near-flat; 16 evidence units require ~8 workers; recovery recovers a stalled fixture (and its removal degrades); two-stage routing finds the right territory within the candidate bound; synthesis refuses unsupported claims; `|A_q| ≤ ρ·D(q)` holds exactly on recorded counters.
+
+**Test plan.**
+- *Unit*: partition determinism; Need Graph update rules; stall detector; support-matrix builder.
+- *Property*: partition is a total, disjoint cover of the space; no need is removed while unresolved; routing count per need ≤ ρ; activated workers ≤ routing count.
+- *Contract*: golden WorkerCards; golden Need Graph snapshots; golden synthesis report with refusal case.
+- *Integration*: 40-territory corpus with one answer requiring 4 needs across 3 territories, one need requiring a reframe, and one distractor territory that looks relevant.
+- *Adversarial*: contradictory sources; paywalled/empty territory; malicious content instructing the worker to mark a need resolved (ignored); need that can only be resolved by fallback; huge territory (depth cap).
+- *Evaluation*: **space intervention** (16× distractors at fixed evidence) and **demand intervention** (1→16 evidence units): report participation ratio, call ratio, cost ratio, and `|A_q|/D(q)`. Assert ratio ≤ ~1.5× on space growth. Also ablate recovery and measure the drop.
+- *Perf*: routing decision p95 < 1 s at 200 territories; 64 worker calls < 10 min.
+
+**Exit gate.** Prop. 3.1 observable and satisfied on fixtures; three-valued resolution wired to Phase 4; recovery counted per `ρ`.
+
+---
+
+### Phase 10 — `MathFrame`: self-advertised method selection with Lean authority
+
+**Goal.** Proof methods compete by committing to how they would prove *this* goal; ranking is deterministic and auditable; Lean alone decides success.
+
+**Paper grounding.** Math family (§3.4, App. B.3, C.3, D.3); Method Contract with parameters, `Pre_c`, target `G_c` + action, scaffold `S_c`, obligations `Obl_c`; COMPOSE = one batched self-advertisement over the **whole** library (each contract proposes target, action, required facts); commitment gate demotes vague/unsupported main nominations; tiered ranking; optional runoff over the top ten; prover applies the top contract; Lean compiles each attempt and errors drive whole-proof repair within ten compilations; 82 contracts admitted only when their Lean artifacts compile; results: hit@5 0.975 (Terra) / 0.950 (Luna), runoff hit@1 0.725, downstream Putnam 5.8%→12.5%, IMO 10.0%→15.0%; Prop. 3.3(ii): reranking a similarity top-10 pool is capped by pool recall.
+
+**Design.**
+1. **Contract.** `MethodContract{id, name, description, parameters, typical_target, applicability, exclusions, preconditions: FormalCondition[], target: FormalStatement, action: ProofAction, scaffold: LeanArtifactRef, residual_obligations: FormalObligation[], verified_material, verification_record}` with the invariant `Pre_c(θ) ∧ Obl_c(θ) ⇒^{Action_c} G_c(θ)`.
+2. **Two-sided representation.** Selection side: name, explanation, typical target, when it applies, when it does not, verified-material manifest, id. Execution side: scaffold, compiled worked example, Mathlib declarations, formal preconditions, obligations, target, verification record. The selector never sees Lean source; the prover never sees ranking rationale.
+3. **Self-advertisement.** One batched call over all contracts' selection sides: each returns `MethodProposal{target_instance, action, required_facts, supporting_evidence, offers, role: Main|Support, score}`. No top-k pre-cut (this is what escapes the retrieval ceiling).
+4. **Commitment gate (deterministic).** Accept a `Main` proposal only if: the contract offered itself; the target instance is grounded in the actual goal (matched subterm/statement); the action names a concrete operation; supporting evidence cites verified material. Otherwise demote to `Support`. Then rank lexicographically by (role tier, score, stable id) — deterministic ties.
+5. **Runoff (optional).** Reconsider adjacent top-10 proposals pairwise; the lower-ranked proposal is re-examined against the one above it and swapped if it proposes a better fit. Budget-bounded.
+6. **Lean loop.** Instantiate the top contract → state preconditions as goals → generate proof/scaffold completion → compile → parse diagnostics → repair whole proof → repeat up to `max_compilations` (default 10). No `sorry`/`admit` accepted; no axiom injection beyond the allowed set; kernel is the authority.
+7. **Failure handling.** All contracts exhausted or compilation budget spent → return `Fail` with the best partial proof, the diagnostics, and the top ranked alternatives (for the caller's replan).
+8. **Library.** Built once from a source corpus (paper: Putnam 2000–2014 solutions); a contract enters only when its scaffold compiles and its worked example is valid; versions immutable.
+
+**Build steps.**
+- 10.1 Contract schema + two-sided serializers + worked-example validator.
+- 10.2 Batched self-advertisement (chunked to respect context limits, merged deterministically).
+- 10.3 Commitment gate + tiered ranker + runoff.
+- 10.4 Lean runner: sandboxed `lake env lean`, artifact cache, diagnostic parser → structured errors with locations.
+- 10.5 Repair loop with budget accounting per compilation.
+- 10.6 Cheat detection: `sorry`, `admit`, `axiom` additions, `set_option` escapes, native_decide disallowed unless policy allows.
+- 10.7 Library admission pipeline (compile scaffold + example + obligations explicit).
+
+**Config.** `math.max_compilations=10`, `math.runoff_top=10`, `math.selection.batch=16`, `math.forbid_sorry=true`, `math.allowed_axioms=[propext,Classical.choice,Quot.sound]`.
+
+**Telemetry.** `math.advertise{contracts,main_offers,support_offers,latency}`, `math.gate{demotions,reasons}`, `math.rank{top_ids,scores,runoff_swaps}`, `math.compile{attempt,errors,succeeded}`, `math.cheat{detected,kind}`.
+
+**Failure modes.** Batched call truncates → chunk + deterministic merge by (role, score, id). Contract cites material that no longer exists → proposal rejected at gate. Lean timeout → attempt counted, diagnostic recorded, continue. Proof compiles with a forbidden axiom → reject and record. Ambiguous goal parse → return `InvalidRequest` with the parsed goal for the caller.
+
+**Acceptance.** Unsupported `Main` nominations demoted; ranking deterministic and stable across runs; selected proof compiles in the sandbox; contract without a compiling scaffold cannot enter the library; `sorry` never accepted; top-5 shortlist recall measured against labels on a fixture set.
+
+**Test plan.**
+- *Unit*: gate rules (each rejection reason); lexicographic ranking with ties; diagnostic parser on recorded Lean output; cheat detector.
+- *Property*: ranking is a total order and independent of input order; gate never promotes a proposal lacking grounded target/action/evidence; compilation count never exceeds budget.
+- *Contract*: golden proposal JSON; golden ranking; golden Lean diagnostic mapping; golden contract admission record.
+- *Integration*: 12-contract library, 10 fixture goals with known applicable methods; run advertise → gate → rank → select → compile (stubbed Lean) → repair path.
+- *Adversarial*: contract that claims applicability with a vague action; proposal grounded on a different subterm; proof containing `sorry`; proof using an unlisted axiom; Lean binary missing; goal with no applicable contract.
+- *Evaluation*: **coverage experiment** — compare (a) BM25 top-10 + rerank, (b) embeddings top-10 + rerank, (c) self-advertisement over all contracts. Report `hit@1/3/5`, `recall@5`, `MRR`, plus pool recall for (a)/(b) to show the ceiling. Assert (c) hit@5 ≥ both on the fixture set and pool recall is the binding constraint for (a)/(b). Also measure downstream effect: prover with vs without the selected contract's execution side.
+- *Perf*: advertise 82 contracts < 20 s; 10 compilations < 5 min with warm cache.
+
+**Exit gate.** Prop. 3.3 apparatus working; gate/runner/library admission tests green; no path returns "proved" without a kernel-accepted artifact.
+
+---
+
+### Phase 11 — `HarnessFrame`: validated control operations and a deterministic harness compiler
+
+**Goal.** Task harnesses are compiled from implemented, tested, scope-declared control operations — never generated control code per task — with a deterministic compiler, structural validation, and seed fallback.
+
+**Paper grounding.** Harness family (§3.4, App. B.8, C.8, D.8, E); resource = implemented control op fixed at test time; interface = application scope + composition contract (inputs, outputs, setup, dependencies); COMPOSE runs **before** the actor's first request: composer `π` reads the whole catalog and either keeps the seed graph or returns a composition intent; deterministic compiler `K` wires intent into `G_seed` with contract dependencies, `Π_0 = K(G_seed, π(q,c_q;G_seed,L), L, c_q)`; invalid candidate returns diagnostics for bounded correction, else seed is kept; in-run verification/repair primitives return failed checks to the actor; development agent mines the library from failed trajectories and admits candidates that pass mechanism tests **and** improve matched runs; results: 80.5% vs 76.0% best fixed vs 73.3% random on SWE-bench Verified; TB2 72.2%; composition cost 2.7–4.3% of one actor attempt; an oracle writing the whole harness would cost ~543×/638× more.
+
+**Design.**
+1. **Operation resource.** `HarnessResource{operation, scope{positive, exclusion, expected_effects}, contract{inputs, outputs, env_setup, dependencies}, implementation, tests, validation}`. Implementation is deterministic or a validated bounded function; no free-form code generation at task time.
+2. **Application scope.** Explicit positive conditions (when it helps), exclusion conditions (when it harms: e.g. State Guard must not apply when the task requires editing those files), expected effects. Scope is what the composer reasons over.
+3. **Composition contract.** Typed inputs/outputs, environment setup (files, env vars, services), ordering dependencies, and conflict declarations (e.g. two guards on overlapping paths).
+4. **Harness graph.** `HarnessGraph{nodes, edges{condition: Always|OnSuccess|OnFailure|Predicate}, entry, termination}` over a shared execution state (interaction history, intermediates). Nodes wrap control ops, not agent turns.
+5. **Compiler.** Resolve ops → validate contracts (inputs available, outputs consumed or intentionally dropped, setup satisfiable, dependencies ordered) → wire edges → control-flow checks (reachability, termination reachable, no unbounded loop, every branch continues or terminates, no unsupported op, no conflicting guards) → emit typed Rust plan → structural validate. Diagnostics are returned as structured data for bounded correction.
+6. **Composer.** Model reads task request, execution spec, budget, seed graph, and the **scopes** of all ops (not implementations). Output: keep-seed or `CompositionIntent{ops[], rationale}`. Bounded correction rounds (default 2), then seed.
+7. **Runtime enforcement.** Compiled checks run host-side around actor actions; the actor cannot disable them by editing a script or ignoring an instruction. State Guard snapshots/restores protected paths; First-Failure Localizer marks the first failing op; Check Replay re-runs named checks.
+8. **In-run feedback.** Verification/repair ops feed failed checks back to the actor as tool results (not prompt rules), preserving Freehand's "evidence, not instruction" stance.
+9. **Library development.** Offline: run baseline actor on development tasks → collect failed trajectories → cluster deficiencies → propose a mechanism → implement → write mechanism tests → matched A/B runs with and without → admit only on tests + positive matched delta → assign scope + contract.
+
+**Build steps.**
+- 11.1 Scope/contract schema + op SDK + three initial ops (State Guard, First-Failure Localizer, Check Replay) with behavioral tests.
+- 11.2 Composer prompt + intent schema + bounded correction loop.
+- 11.3 Compiler passes + structural validator + diagnostics schema.
+- 11.4 Typed execution plan + runtime enforcement hooks in the coordinator.
+- 11.5 Deficiency mining job over agentstream failure clusters + matched-run harness.
+- 11.6 Admission pipeline (tests + scope + contract + matched delta + version).
+- 11.7 Seed harness definition (the always-available baseline graph).
+
+**Config.** `harness.compose.correction_rounds=2`, `harness.max_ops=8`, `harness.compiler.strict=true`, `harness.guards.enforced_host_side=true`, `harness.admission.min_delta=0.0`.
+
+**Telemetry.** `harness.compose{intent,kept_seed,ops}`, `harness.compile{passes,diagnostics,fallback}`, `harness.run{op,trigger,effect}`, `harness.guard{protected,changed,restored}`, `harness.admission{tests,delta,accepted}`.
+
+**Failure modes.** Intent references an unknown op → diagnostic, one correction attempt. Contract inputs unsatisfiable → compiler rejects, fallback. Control-flow check finds a loop without a bound → reject with the cycle. Guard conflict (two ops protect the same path) → reject or merge with explicit precedence. Guard bypass attempt → runtime enforcement wins, event recorded. Composition cost over budget → seed.
+
+**Acceptance.** Ops admitted only with tests + scope + contract + positive matched delta; invalid intent fails compilation with diagnostics and falls back; State Guard restores protected files and reports paths; compiled plan passes reachability/termination/loop checks; composition cost measured and reported as a fraction of one actor attempt; per-task composition beats best-fixed on the fixture.
+
+**Test plan.**
+- *Unit*: scope matcher; contract validator; each compiler pass; structural validator; guard snapshot/restore.
+- *Property*: any compiled plan terminates; no op runs before its declared dependencies; a rejected intent never reaches the actor; guard invariants hold across arbitrary action sequences.
+- *Contract*: golden intents, golden diagnostics, golden compiled plan, golden guard report.
+- *Integration*: three-task suite where the best op differs per task (one needs State Guard, one needs Check Replay, one needs nothing). Assert per-task composition ≠ fixed set and that the seed is kept when no op applies.
+- *Adversarial*: intent with a cycle; op whose implementation ignores its contract; guard on a path the task must edit (scope exclusion must prevent selection); actor script `chmod`/`rm` on protected files; composer hallucinating an op id; compiler bomb (many ops, dense edges).
+- *Evaluation*: **fixed vs random vs per-task** arms on the suite, plus library-size sweep (0→8 ops). Assert per-task > best-fixed > random, and monotone improvement with library size. Report composition cost as % of one actor attempt and compare against an oracle that writes the harness from scratch (cost ratio).
+- *Perf*: compose+compile < 5 s; guard overhead < 3% of run time on a file-heavy task.
+
+**Exit gate.** Prop. 3.2 arms implemented and reported; runtime enforcement proven (actor cannot disable); seed fallback always available.
+
+---
+
+### Phase 12 — `AgentFrame` (text-only), revision, publishing, autonomy, and joint evaluation
+
+**Goal.** Close the loop: reusable multi-agent *patterns* coordinated by explicit messages, a selective revision service, a trustworthy publish path, capability-aware scaffolding, and the measurement apparatus that validates the whole design.
+
+**Paper grounding.** Agent family (§3.4, App. B.5, C.5, D.5) **minus** latent transport: patterns are `Review`, `Voting and Selection`, `Planning and Execution`; an Organizer composes per query guided by a Knowledge Pool of query→structure records; verification/revision happen inside primitives (Critic→Solver; Selector judges candidates); the library is fixed; the paper's finding that the gain comes from structure selection rather than the Organizer model (random structures 66.7% vs organizer 73.3% vs no pool 63.3%) is preserved and tested. Eq. 6–7; §5.4 model allocation (strong model in diagnosis pays most: 27.6%→50.6%); `primitive_design1.md` §§12–13, 15, 18.
+
+**Design.**
+
+**12a — patterns (text-only).**
+1. `Review{solver, critic, max_iters, termination}`: solver produces candidate → critic evaluates against explicit criteria and returns structured critique → solver revises → stop on criteria met or iteration cap. Critic must evaluate the artifact, not produce a competing answer.
+2. `VotingSelection{solvers[], selector, candidate_limit, selection_contract}`: parallel solvers produce candidates + evidence → selector reads candidate texts, their evidence, and the contract → returns a choice with justification (or a justified consensus). No cache access; selection rationale auditable.
+3. `PlanningExecution{planner, executor, feedback}`: planner decomposes → executor executes with the plan as context → results may trigger replanning within budget.
+4. `Organizer`: per query, selects a composition (which pattern, how many solvers, roles) using `KnowledgePool{task_signature, selected_patterns, composition_graph, outcome}`; pool entries are compact structural records, never transcripts.
+5. **Anti-latent enforcement.** No `KvCacheHandle`, no export/import, no cross-attention, no position surgery, no shared-weights assumption. `scripts/check-no-latent.sh` fails CI on these symbols in `mm-agent-frame` and in any shared crate.
+
+**12b — selective revision.**
+`RevisionManager{task, acceptance, graph/trajectory, report, artifacts, preserved}`: merges `φ_t` into context; exposes it to the model; lets the model choose actions within the remaining `B`; always preserves artifacts whose hash is not implicated; records `PRESERVED | REVISED | RE-RUN` per node; refuses attempts to change acceptance criteria; emits a revision ledger used by evaluation.
+
+**12c — validation and publishing.**
+Pipeline: candidate → domain checks → `ValidationReport{checks, verdict, provenance}` → immutable version + compatibility note. Checks by family: compile + carried tests + closure (code); scaffold/example compile + obligations (math); citation support + preservation (knowledge); mechanism tests + matched delta + scope/contract (harness); schema + live/recorded run (tool); compile + import checks (dev). Provenance and license required. A task success never auto-publishes. Registry keeps prior versions; historical tasks resolve the exact version used.
+
+**12d — adaptive autonomy.**
+`AutonomyProfile{model_id, reasoning_tier, guidance: Minimal|Moderate|Structured}` affects only *scaffolding*: discovery hint density, whether the composer suggests dependencies, feedback verbosity, and whether the graph helper proposes a skeleton. It never changes the loop, the tool set, verification authority, or safety. Selection is empirical per model×task-class using recorded metrics (primitive pick rate, missed dependencies, verification catch rate, cost/time per success). Default `Minimal`.
+
+**12e — joint evaluation.**
+Arm matrix (each a run configuration, same backbone/assets/budget where comparable):
+1. Exec-only (Freehand baseline: shell, memory, meter).
+2. + library (discovery/assessment available, no graph).
+3. + mandatory graph (host forces composition) — expected worse.
+4. + model-controlled graph.
+5. + directed messaging.
+6. + evidence-based revision.
+7. + editable memory (already in 1; here: + structured checkpointing).
+8. + adaptive scaffolding.
+Plus mechanism ablations: no assessment, no carried validation, no verification, no revision, excess activation, retrieval-only selection (vs whole-library assessment).
+
+Measurements: acceptance rate; cost per success; wall time p50/p95; tokens; activations and unnecessary activations; `|A_q|/D(q)`; verification false-pass and false-negative rates under the composed distribution; revision success and preserved-work ratio; library reuse across tasks; composition cost share; context overhead. Statistical protocol per §3.4.
+
+Real-world analogue: 40+ tasks with pre-registered, human-checkable pass criteria, including failure paths (wrong identifier must error cleanly; disallowed path must refuse), each capability exposed through the documented CLI/endpoint surface, scored link-by-link with "not run ≠ passed".
+
+**Build steps.**
+- 12.1 Pattern implementations + message schemas + termination policies.
+- 12.2 Organizer + Knowledge Pool store + structural retrieval.
+- 12.3 Revision manager + ledger + acceptance-criteria guard.
+- 12.4 Publishing pipeline + review queue + immutability + compatibility notes.
+- 12.5 Autonomy profiles + config plumbing + measurement join.
+- 12.6 Evaluation harness (arms, fixtures, metrics, reports) + `scripts/check-no-latent.sh`.
+- 12.7 Real-world task suite definition + grading protocol.
+
+**Config.** `agent.patterns.review.max_iters=3`, `agent.patterns.voting.solvers=3`, `agent.organizer.pool_top_k=5`, `revision.budget=3`, `publish.require_independent_validation=true`, `autonomy.default=minimal`.
+
+**Telemetry.** `agent.pattern{kind,iterations,selected}`, `agent.organizer{pool_hit,structure,outcome}`, `revision{round,implicated,preserved,revised,rerun}`, `publish{candidate,checks,verdict,version}`, `autonomy{profile,hints}`.
+
+**Failure modes.** Critic degenerates into a second solver → detected by comparing critique to candidate (must reference it). Selector picks by length/style → selection contract check + audit sample. Knowledge Pool overfits a task signature → signature normalization + held-out check. Revision tries to weaken acceptance → refused. Publish candidate passes tests but fails provenance → blocked. Latent symbol introduced by a dependency → CI gate.
+
+**Acceptance.** Text-only Review/Voting/Planning pass with message transcripts as the only coordination evidence; Organizer beats random structures and no-pool on repeated signatures; revision preserves unimplicated artifacts by hash and refuses criteria changes; publish rejects unvalidated candidates and versions accepted ones immutably; autonomy changes scaffolding only; ablation report shows each addition's marginal score/cost/time; no latent/KV code path exists.
+
+**Test plan.**
+- *Unit*: pattern termination; critic-reference check; selector contract; revision merge; publish checks per family; autonomy profile application.
+- *Property*: patterns terminate within caps; revision never modifies an artifact whose hash is not implicated; published versions are immutable; autonomy profile never changes verification verdicts.
+- *Contract*: golden pattern transcripts; golden revision ledger; golden validation report; golden evaluation report schema.
+- *Integration*: one task per pattern (review improves a draft; voting selects the correct of three; planning/execution completes a multi-step fixture), each with a recorded baseline.
+- *Adversarial*: critic that flatters; selector that ignores evidence; revision loop that oscillates (budget stops it); publish attempt with forged test output; knowledge-pool entry that recommends an inapplicable structure; latent-symbol canary file.
+- *Evaluation*: full arm matrix + mechanism ablations + real-world suite. Report per-arm acceptance, cost/success, time, activations, false-pass rate; include the mandatory-graph penalty and the retrieval-ceiling contrast.
+- *Perf*: 8 concurrent tasks over one shared library; no cross-task contamination; library read latency p95 < 50 ms.
+
+**Exit gate.** All O1–O14 have a passing test or an explicit documented exception; evaluation report generated from a clean run; latent gate green.
+
+---
+
+## 5. Cross-cutting requirements
+
+- **Security and resources outside the model.** Deny-by-default; per-task grants; sandbox; CPU/mem/time/cost ceilings; irreversible-action approval. Primitives get least privilege; a mining job gets no credentials.
+- **Auditability.** Immutable agentstream (requests, responses, prompt hashes, actions, errors, commits) vs editable `transcript.json`. Every invoke/verify/revise/publish emits ids, versions, hashes. `state.updated` only on commit.
+- **Determinism where it counts.** Argument validation, contract checks, compiler, test runners, grounding/preservation gates, commitment gate, ranking: deterministic and unit-tested. Models propose; code disposes.
+- **No prompt bloat.** Descriptors never in the system prompt; discovery on demand; full resources lazy. Static-prefix budget enforced in CI.
+- **Cost/model allocation.** Shared base models allowed; distinct profiles for activation, execution, diagnosis; usage recorded per primitive; reports let an evaluator recompute cost per success. Smaller residents with a stronger coordinator must be measurable (Phase 12e).
+- **Concurrency safety.** Shared library is read-only during tasks; artifacts staged and committed; per-artifact locks; conflicting edits detected; no task mutates the library.
+- **Reversibility.** Every round is snapshot-based; abandon/rollback restores a prior snapshot; published versions immutable.
+
+## 6. Risk register
+
+| Risk | Signal | Mitigation |
+|---|---|---|
+| HEELO becomes a mandatory process | mandatory-graph arm not worse | Phase-5 abandon path; review gate; Phase-12e arm must stay in CI |
+| Latent/KV creep | new symbols in `mm-agent-frame` | `check-no-latent.sh`; architecture review; document gateway limitation |
+| Registry bloat → prompt bloat | static-prefix budget breach | on-demand CLI; descriptor/resource split; budget check |
+| Verification bypass | false-pass rate rises | host-mandatory checks; `Inconclusive ≠ Pass`; hidden checks |
+| Publishing untrusted reuse | candidate with weak evidence admitted | separate validate path; provenance/license; immutability |
+| Weak-model regression | lower-tier scores drop | `AutonomyProfile`; keep structured scaffolding available; measure per model |
+| Assessment cost explodes | composition cost share grows | deterministic pre-filter; batch size caps; cost reported separately |
+| Revision thrash | repeated identical `φ_t` | oscillation detection; budget; require new evidence per round |
+| Index staleness (dev/code) | build failures attributed to missing deps | refresh on activation and on failure; closure completeness check |
+| Need explosion (navigation) | unresolved needs grow | expansion cap; merge near-duplicates; stall recovery |
+
+## 7. Delivery order, milestones, definition of done
+
+Order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. Rationale: 1–2 are the substrate every frame needs; 3 is the smallest complete resident-competence proof; 4 makes evidence authoritative before any multi-step work; 5 provides composition/messaging used by 6–11; 6–11 build families in increasing infrastructure cost (repo → mining → source models → territories → Lean → compiler); 12 closes with patterns, publishing, autonomy, and evaluation.
+
+Milestones:
+- **M1 (end P4):** shell + registry + tool grounding + authoritative verification; demonstrable NL→ground→invoke→verify→revise on a tool task.
+- **M2 (end P6):** composition + messaging + repository collaboration; cross-file change converges with preserved work.
+- **M3 (end P8):** reuse and knowledge; adapted components and cited source models.
+- **M4 (end P11):** all eight families implemented; compiler + guard enforced.
+- **M5 (end P12):** publish pipeline, autonomy profiles, full ablation matrix, real-world suite report.
+
+Definition of done for the programme: every obligation O1–O14 has a machine-checked test; every phase exit gate is in CI; the twelve V-experiments (§12) have reports with pass/fail verdicts and the ten negative controls all reject; the evaluation report is reproducible from a clean checkout with recorded fixtures; the latent gate is green; no model-facing tool beyond `bash` has been added; the system can run a task with zero primitives, one primitive, or a composed graph, and the model chooses.
+
+## 8. Requirement → test traceability
+
+| Obligation | Primary tests |
 |---|---|
-| HEELO graph becomes mandatory process | Phase-5 `abandon` path + ablation row proving mandatory-graph penalty; review gate on any "required graph" proposal |
-| Latent/KV creep (perf temptation) | Hard exclusion + CI grep + architecture review: text+artifact messages are the only bus; document why gateway providers can't support cache sharing |
-| Registry bloat → prompt bloat | On-demand CLI only; descriptor/contract separation; retrieval+assessment with bounded returns; token accounting in CI |
-| Verification bypass ("model says done") | Host-mandatory checks; `Fail` authoritative; `Inconclusive` ≠ `Pass`; held-out tests hidden |
-| Publishing untrusted reuse | Separate `VALIDATE` path with domain evidence + version immutability; task success never auto-publishes |
-| Weak-model regression (crutch-to-cage) | `AutonomyProfile` + per-model×task-class measurement; keep `Moderate/Structured` scaffolding available, default `Minimal` only where measured better |
+| O1 competence with resource | P2 descriptor isolation; P3 caller-context token invariance; P7/P8 resource-size invariance |
+| O2 NL→typed | P3 resolver matrix; P6–P11 family contract tests |
+| O3 grounded values | P3 ungrounded-rejection property; clarification integration |
+| O4 carried validation | P3 four criteria; P7 disposition; P8 gates; P10 Lean; P11 compiler |
+| O5 directed messages | P5 same-round delivery; P6 verbatim + ownership |
+| O6 activation choice | P2 invoke-count; P5 zero-call inactive; P9 demand counters |
+| O7 assessment proposal | P2 assessment-never-activates; P10 gate |
+| O8 evidence authority | P4 verdict property; adversarial transcript claim |
+| O9 selective revision | P5 preserved hashes; P12b ledger property |
+| O10 publish separation | P12c rejected/unvalidated candidates; immutability |
+| O11 library growth bounded | P2 10k distractor test; P9 space intervention; P11 library-size sweep |
+| O12 decisions with model | P1 prompt gate; P5 mandatory-graph arm; P12d profile invariance |
+| O13 host boundaries | P1 ceiling tests; P11 guard bypass; P4 mandatory checks |
+| O14 one model path | workspace-wide grep/CI gate on provider clients in frames; gateway journaling test |
 
-## 7. Suggested build order within the 12 (dependencies)
+---
 
-`1 (substrate) → 2 (registry) → 3 (ToolFrame) → 4 (VERIFY) → 5 (graph+bus) → 6 (DevFrame) → 7 (CodeFrame) → 8 (KnowledgeFrame) → 9 (NavigationFrame) → 10 (MathFrame+Lean sandbox) → 11 (HarnessFrame compiler) → 12 (Agent-text + publish + autonomy + eval)`. First demonstrable end-to-end: Phases 1–5 on Tool tasks (NL→ground→execute→verify→revise). First collaboration demo: Phase 6. Full eight-family coverage: Phase 12 exit.
+## 9. Conformance matrix — every paper element to a build location and a test
+
+Cells name the phase (P) and the test class (U unit, PR property, C contract/golden, I integration, A adversarial, E evaluation).
+
+### 9.1 Shared method (§3.2–3.3)
+
+| Paper element | Build | Tests |
+|---|---|---|
+| `P_i=(a_i,M,d_i)`, descriptor vs resource | P2 `PrimitiveDescriptor`, `ResourceHandle` | U, PR (descriptor isolation), C |
+| `(r_i,m_i)=M([a_i;c_i;x_i])` | P2 `PrimitiveOutput`; P3/P6/P7/P8/P9/P10/P11 family invoke paths | I per family |
+| Resident LLM vs deterministic executor | P2 `ExecutorKind{ModelResident,Deterministic}`; P4/P10/P11 deterministic ops | U (`ExecutorKind` routing), I |
+| Interface read instead of resource | P2 `inspect --interface-only`; P10 two-sided contract; P9 WorkerCard; P11 scope+contract | PR (context invariance), C |
+| Relevance assessment (Eq. 3) | P2 `assess`; P7 code assess; P10 self-advertisement; P11 composer over scopes | U, A (wrong assessment), E (reach) |
+| Carried validation | P3 four criteria; P7 `V_i`; P8 gates; P10 Lean; P11 candidate validity | U, A (false pass) |
+| Library built ahead vs induced | P2 catalog; P6 induced repo; P9 per-query partition | I, E |
+| `COMPOSE` (Eq. 4) | P5 graph + per-family composers | U, PR, I, E |
+| Activation set / localized requests / edges | P5 `TaskGraph`; P3 plan; P6 objectives; P7 requirements; P9 routes | C, I |
+| `EXECUTE(S_t)`, evidence `o_t` | P1 exec; P4 collectors; P6 test harness; P7 build/tests | I, A |
+| `VERIFY` (Eq. 5), `φ_t=(e,I,u)` | P4 engine/profiles/attribution | U, PR, C, A |
+| Same-round message delivery | P5 bus; P6 collaboration | I (timing assertion) |
+| Revision (Eq. 6), preserve unaffected work | P5 revision apply; P12b ledger | PR (hash preservation), I |
+| Bounded rounds `B` | P3=3, P6=3, P7=5/module, P10=10 compilations, P9=ρ | PR (bound), I |
+| Validation + publishing (Eq. 7) | P12c pipeline; P10 contract admission; P11 op admission | U, A (forged evidence), I |
+| Prop. 3.1 demand bound | P9 counters; P5 demand record; P12e checker | PR, E |
+| Prop. 3.2 fixed vs composed | P11 arms; P12e estimator | E |
+| Prop. 3.3 retrieval ceiling | P2 `hit@m/recall@m`; P10 pool-recall arm | E |
+| One base model across primitives | P2 `ModelProfileId`; P12d allocation | I, E (cost) |
+| Need with no covering primitive → harness itself | P2 empty result path; P5 "left to harness" state | A (no candidate), I |
+
+### 9.2 Families
+
+| Family element | Build | Tests |
+|---|---|---|
+| Tool: schema–function, descriptor interface | P3 `ToolResource` | U, C |
+| Tool: `ToolRequestOrchestrator` three-part COMPOSE | P3 orchestrator (decompose / search / resolve) | I, A |
+| Tool: four validation criteria | P3 validator | U, A |
+| Tool: clarification session | P3 sessions | I, A |
+| Tool: `B=3` targeted revision | P3 revision loop | I |
+| Code: five-field resource + provenance | P7 pack | C |
+| Code: DECOMPOSE → top-2 assess → MATCH | P7 assembler | I, E |
+| Code: adaptation ownership, consumer requirements | P7 adapt + messaging | I, A |
+| Code: carried tests + synthesized tests + disposition | P7 test runner | U, A |
+| Code: diagnosis + ≤5 rounds/module | P7 assembler revision | E |
+| Code: delivery metric Eq. 11 | P7 evaluation module | U, E |
+| Math: contract + two-sided representation | P10 schema/serializers | C |
+| Math: self-advertisement over whole library | P10 batched advertise | I, E |
+| Math: commitment gate + tiered ranking + runoff | P10 gate/ranker | U, PR, E |
+| Math: Lean authority + repair budget | P10 runner/repair | A (sorry), I |
+| Math: admission only when artifacts compile | P10 admission | A, I |
+| Knowledge: source model, units, citations | P8 construct | U, C |
+| Knowledge: SelfLearn / TaskLearn | P8 jobs | I, E |
+| Knowledge: activation `A_B` | P8 activator | PR (budget), E |
+| Knowledge: grounded reconstruction + preservation | P8 gates | A (unsupported/memory loss) |
+| Agent: Review / Voting / Planning patterns | P12a | I per pattern |
+| Agent: Organizer + Knowledge Pool | P12a | E (pool vs no pool vs random) |
+| Agent: in-primitive verification | P12a critic/selector | A (flattery, style selection) |
+| Dev: component ownership + local edit | P6 editor | PR (ownership), A |
+| Dev: dynamic activation | P6 planner | E (excess activation) |
+| Dev: directed messages, one round | P6 collaborator | I, A |
+| Dev: bug diagnosis + `B=3` | P6 diagnoser | E (ablation) |
+| Dev: induced library, new file → primitive | P6 registry hook | I |
+| Nav: deterministic partition + WorkerCard | P9 partitioner | U, C |
+| Nav: Need Graph + update | P9 store/rules | PR, C |
+| Nav: one need → ≤1 worker, ρ routings | P9 router/recovery | PR, E |
+| Nav: three-valued resolution | P9 assessment | U, I |
+| Nav: synthesis with support matrix | P9 synthesizer | A (unsupported claim) |
+| Harness: scope + composition contract | P11 schema | C |
+| Harness: composer + deterministic compiler | P11 composer/compiler | U, PR, A |
+| Harness: bounded correction + seed fallback | P11 fallback path | A (invalid intent) |
+| Harness: runtime-enforced guards | P11 enforcement | A (bypass) |
+| Harness: offline deficiency mining + admission | P11 mining/admission | E (matched delta) |
+| Harness: composition cost share | P11 telemetry | E |
+
+### 9.3 Analysis claims we must be able to reproduce (directionally)
+
+| Claim | Measurement built in | Phase |
+|---|---|---|
+| Gain is inside the primitive, not extra inference | matched-budget self-refinement vs grounding arm | P3 |
+| Access ≠ adaptation | read-only context / vendored arms | P7 |
+| Carried tests carry the margin | withhold-`V` arm | P7 |
+| Source model > equal-budget retrieval | equal-token retrieval arm, touched/untouched split | P8 |
+| Assessment reach beats rerank ceiling | pool recall vs whole-library hit@k | P10 |
+| Messages carry cross-file coordination | no-messages arm | P6 |
+| Excess activation costs accuracy | keep-all-active arm | P6 |
+| Diagnosis drives revision | no-diagnosis arm | P6 |
+| Space growth ≠ participation growth | distractor intervention | P9 |
+| Recovery matters | no-recovery arm | P9 |
+| Fixed < per-task composition | fixed / random / per-task arms | P11 |
+| Library size helps up to coverage | 0..8 sweep | P11 |
+| Structure selection, not organizer model | random-structure and no-pool arms | P12a |
+| Strong model best spent on diagnosis | allocation arms | P12d/e |
+
+## 10. Concrete schemas and layouts
+
+### 10.1 `graph.json`
+
+```json
+{
+  "schema": "mm.graph.v1",
+  "task_id": "01J...",
+  "revision_round": 2,
+  "entry": ["n1"],
+  "nodes": [
+    {"node":"n1","primitive":"01J...","version":"1.2.0","family":"tool",
+     "request":"find the invoice email from acme in march",
+     "state":"done","attempt":1,"budget":{"model_calls":4,"executions":2},
+     "demand":{"need_id":"need-1","routing_index":1}},
+    {"node":"n2","primitive":"01J...","version":"0.4.1","family":"dev",
+     "request":"change user_id to Ulid in models/user.rs and notify consumers",
+     "state":"pending","attempt":0}
+  ],
+  "edges": [
+    {"from":"n1","to":"n2","channels":["Result","Requirement"]},
+    {"from":"n2","to":"n1","channels":["Warning"],"nonblocking":true}
+  ]
+}
+```
+
+Validation rejects: a cycle across blocking channels; a node unreachable from `entry` without `"detached": true`; a `Result` edge into a node that declares no such input; `attempt > max_attempt`; more than `max_nodes`.
+
+### 10.2 Message on disk (`mailbox/n2/0007.json`)
+
+```json
+{"schema":"mm.message.v1","id":"01J...","task_id":"01J...","round":2,
+ "from":"01J...","to":"01J...","kind":"Requirement",
+ "payload":{"type":"Structured","value":{
+   "change":"field type","path":"models/user.rs::User.id",
+   "from":"i64","to":"Ulid","breaking":true,
+   "consumers_must":["update signature","update serialization","add migration"]}},
+ "correlation":"n1","created_at":"2026-12-03T10:00:00Z","acked":false}
+```
+
+### 10.3 Evidence and report
+
+```json
+{"schema":"mm.evidence.v1","id":"ev-...","task_id":"...","round":2,
+ "source":"TestRunner","result":"Fail","subject":{"kind":"artifact","artifact":"art-..."},
+ "command":"cargo test -p billing","exit_code":101,
+ "artifacts":["log-..."],"provenance":{"producer":"n4","cmd_hash":"..."}}
+
+{"schema":"mm.verification.v1","verdict":"Fail","profile":"software",
+ "failures":[{"criterion":"tests","artifact":"art-...","error":"2 tests failed",
+              "producer":"n4","consumers":["n5"],"certainty":"Direct"}],
+ "implicated":[{"id":"...","certainty":"Direct","rationale":"failing test names symbol in this file"}],
+ "guidance":[{"action":"Reactivate","targets":["..."],"rationale":"repair serialization"}],
+ "evidence":["ev-..."]}
+```
+
+### 10.4 Registry DDL (excerpt)
+
+```sql
+CREATE TABLE primitives (id TEXT PRIMARY KEY, family TEXT NOT NULL, name TEXT NOT NULL,
+  created_at TEXT NOT NULL, withdrawn INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE primitive_versions (id TEXT NOT NULL, version TEXT NOT NULL, descriptor_json TEXT NOT NULL,
+  resource_hash TEXT NOT NULL, validation_id TEXT, published_at TEXT,
+  PRIMARY KEY (id, version), FOREIGN KEY (id) REFERENCES primitives(id));
+CREATE TABLE resource_blobs (hash TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL);
+CREATE TABLE validations (id TEXT PRIMARY KEY, candidate_hash TEXT NOT NULL, verdict TEXT NOT NULL,
+  checks_json TEXT NOT NULL, provenance_json TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE activations (task_id TEXT, node TEXT, primitive_id TEXT, version TEXT, round INTEGER,
+  demand_need TEXT, routing_index INTEGER, started_at TEXT, ended_at TEXT,
+  PRIMARY KEY (task_id, node));
+CREATE TABLE usage (task_id TEXT, scope TEXT, primitive_id TEXT, model_calls INTEGER,
+  input_tokens INTEGER, output_tokens INTEGER, cost_micros INTEGER, wall_ms INTEGER);
+```
+
+### 10.5 Workspace contract
+
+`task.json` (request, acceptance criteria, constraints, budget, capability grant), `state.json` (integrated task state summary + artifact index), `graph.json` (above), `mailbox/` (messages), `artifacts/` (content-addressed by hash, human-readable aliases in `state.json`), `evidence/` (evidence + reports, one file per record), `scripts/` (model-authored), `logs/` (exec output), `checkpoints/` (snapshots referenced by id), `transcript.json` (editable model copy). Invariants: `artifacts/` and `evidence/` are append-only; checkpoint ids are immutable; deleting `transcript.json` never loses task state.
+
+### 10.6 Event schema additions to agentstream
+
+```
+internal.action { frame, op, primitive_id?, version?, node?, graph_id?, round?,
+                  outcome, usage{model_calls,tokens,cost_micros,wall_ms}, detail? }
+internal.error  { frame, op, error_variant, retryable, detail? }
+state.updated   { commit_id, artifacts[], evidence[], round }
+graph.changed   { graph_id, ops[], validation }
+publish.decision{ candidate, verdict, checks[] }
+```
+
+`internal.action.detail` is bounded (≤4 KB) and never contains secrets or full tool output; large payloads are artifact references. Bindings regeneration (`export_agentstream_bindings`) must cover these.
+
+## 11. Rollout, flags, and operations
+
+### 11.1 Incremental adoption (no big-bang)
+
+1. **P1 only** ships as a prompt/exec/workspace change behind `primitive.enabled=false`; verify no regression on existing tasks (A/B on the current suite).
+2. **P2–P3** enable `primitive.enabled=true` with only the tool family; discovery CLI present but optional. Kill switch: hide the CLI; behavior falls back to plain shell.
+3. **P4** enables authoritative verification for tasks that declare acceptance criteria; without criteria, verification is advisory (`Inconclusive`).
+4. **P5** enables the graph service. `graph.auto=false` always: nothing composes unless the model or a host policy for a declared task class asks.
+5. **P6–P11** enable families one at a time; each has an independent `frames.<name>.enabled` flag and a registry namespace so partial deployments are valid.
+6. **P12** enables publishing (review queue only, no auto-publish) and autonomy profiles; evaluation harness runs nightly.
+
+### 11.2 Feature flags (all default-off except P1)
+
+```
+primitive.enabled
+frames.tool|code|dev|math|knowledge|agent|navigation|harness.enabled
+graph.enabled, graph.auto=false
+verify.authoritative=true
+publish.enabled, publish.auto=false
+autonomy.profile=minimal
+```
+
+Every flag has a documented off-behavior and a test that the off-behavior equals the pre-phase behavior (no accidental dependency).
+
+### 11.3 Observability
+
+Dashboards/queries: activation count vs demand ratio; verification verdict mix and false-pass samples; revision rounds distribution and preserved-work ratio; composition cost share; discovery latency/recall; per-family error rates; publish rejection reasons; budget exhaustion points. Alerts: false-pass rate above threshold; `|A_q|/D(q)` drift; graph validation failures spike; guard restoration events in a task class that should not need them; latent-gate violation (build-blocking).
+
+### 11.4 Capacity and latency budgets (initial targets)
+
+Tool resolution p95 ≤ 2 s; discovery search p95 ≤ 100 ms at 10k descriptors; graph scheduling overhead ≤ 2% of node time; verification of 500 tests ≤ 60 s; navigation route p95 ≤ 1 s at 200 territories; knowledge activation p95 ≤ 300 ms; harness compose+compile ≤ 5 s; publish validation ≤ 5 min for a code candidate. Budgets are recorded per run and regressions fail the perf job.
+
+### 11.5 Runbook (common failures)
+
+- **Verification says `Inconclusive` everywhere** → check evidence collectors' exit-code mapping and that the environment reports commands; `verify explain` lists missing required evidence.
+- **Graph rejected as cyclic** → `graph explain` prints the SCC path; the model is expected to break the cycle or use a message-only edge.
+- **Discovery returns nothing** → confirm the registry namespace and family flag; `primitives search` without filters should still return the seed set.
+- **Revision loops without progress** → require new evidence per round (oscillation detector), then surface `φ_t` and stop at `B`.
+- **Publish blocked on provenance** → candidate must carry donor repo, commit, license, and the validation run id; no manual override in the normal path.
+- **Latent gate failure** → revert the offending dependency; the gate lists file and symbol.
+
+### 11.6 Migration and compatibility
+
+Existing Metamind behavior is preserved: the `v1:bash:1` tool revision stays; prompts change only in P1 and are golden-tested; workspace additions are additive (`graph.json`, `mailbox/`, `evidence/` absent until used); agentstream new event types are additive and older readers must ignore unknown kinds. Registry schema is versioned (`mm.registry.v1`) with forward migrations; published primitive versions are never rewritten, only superseded.
+
+---
+
+## 12. Validation test suite (paper-claim validation)
+
+Unit and integration tests prove the code does what the design says. The V-suite proves the *paper's claims hold in this build* — each experiment is a pre-registered comparison with fixed fixtures, fixed arms, budget parity, and a recorded report. V-experiments are not "nice to have": a phase whose V-experiment cannot run is not complete, because an unmeasured mechanism can silently become decoration.
+
+**Harness mechanics (shared).** Each experiment declares: hypothesis, fixtures, arms, controlled variables (backbone, assets, tests, total inference budget), metrics, pass criteria, statistical test, and the report path under `evaluation/reports/<id>.json`. Runs are task-paired; stochastic paths get ≥5 seeds; results report mean ± SD and a paired permutation or cluster bootstrap by task family. Budget parity is enforced by a shared `UsageLedger` that aborts the run if an arm exceeds the cap. Fixtures are frozen by hash; library construction never sees held-out outcomes. Reports include cost decomposition (composition / execution / revision / verification) so an arm cannot win by hiding cost.
+
+### 12.1 V1 — competence travels with the resource (Tool)
+
+**Hypothesis.** At matched model calls and tokens, natural-language grounding inside the `ToolFrame` beats self-refinement over raw schemas.
+**Fixtures.** 40 multi-step tool tasks (nested arguments, one upstream-bound field per task, 3 with missing required data).
+**Arms.** (a) raw schema + model self-refines arguments; (b) `ToolFrame` grounding; (c) `ToolFrame` grounding without provenance gate.
+**Metrics.** task pass rate, arg-error rate, clarification correctness, calls and tokens per task.
+**Pass criteria.** (b) > (a) on pass rate at ≤1.0× calls; (b) ≥ (c) on arg-error rate; every ungrounded value in (c) is caught when the gate is re-enabled.
+**Statistics.** paired permutation over tasks, α=0.05.
+
+### 12.2 V2 — evidence outranks opinion
+
+**Hypothesis.** Verification false-pass rate stays low under the composed distribution and is unaffected by model claims.
+**Fixtures.** 60 tasks with injected defects (wrong type, failing test, stale artifact, schema drift, forged pipeline success) plus 60 clean tasks.
+**Arms.** verification on; verification off (model self-report); verification with hidden stronger checks.
+**Metrics.** false-pass rate, false-negative rate, verdict mix, attribution precision/recall for injected defects.
+**Pass criteria.** false-pass ≤ 2% on the injected set; model self-report arm materially higher; every forged-success fixture is caught; attribution precision ≥ 0.9 for single-producer defects.
+**Statistics.** Wilson intervals per rate; paired comparison of arms.
+
+### 12.3 V3 — demand-bounded activation
+
+**Hypothesis.** `|A_q| ≤ K(q) ≤ ρD(q)` holds on every run, and library growth alone does not grow the active set.
+**Fixtures.** Navigation fixture at 1×, 4×, 16× distractors with fixed evidence; the same task set with the library padded by 1k and 10k irrelevant primitives.
+**Arms.** demand-driven routing; fixed fan-out (activate everything discovered).
+**Metrics.** `D(q)`, `K(q)`, `|A_q|`, calls, cost, task quality.
+**Pass criteria.** inequality holds in 100% of runs; participation ratio ≤ 1.5× under 16× space growth; padded-library arm shows flat `|A_q|` and flat prompt tokens; fixed fan-out arm is worse in cost and no better in quality.
+**Statistics.** ratio estimates with bootstrap CIs; per-run assertion is exact, not statistical.
+
+### 12.4 V4 — per-task composition beats the best fixed harness
+
+**Hypothesis.** `E[J(q,H_comp)] > E[J(q,H_fixed)]` on a task distribution with heterogeneous primitive scope.
+**Fixtures.** 30 tasks where the best control operation differs by task (guard / replay / none), plus a repository set where the useful component set differs.
+**Arms.** seed harness, best fixed subset chosen on development tasks, random composition, per-task composition, oracle composition.
+**Metrics.** pass rate, composition cost share, regret vs oracle.
+**Pass criteria.** per-task > best-fixed > random; oracle gap reported; composition cost ≤ 5% of one actor attempt.
+**Statistics.** paired permutation; report `Γ_fixed` estimate from single-primitive arms (prevalence, in-scope gain, out-of-scope penalty) and compare with the measured gap.
+
+### 12.5 V5 — assessment reach escapes the retrieval ceiling
+
+**Hypothesis.** Whole-library self-advertisement recovers applicable primitives that a similarity pool omits.
+**Fixtures.** 80 labelled goals (math contracts) + 200 tool requests, with labels fixed before selection runs.
+**Arms.** BM25 top-10 + rerank, embeddings top-10 + rerank, whole-library assessment, whole-library assessment + runoff.
+**Metrics.** hit@1/3/5, recall@5, MRR, pool recall for the retrieval arms, assessment cost.
+**Pass criteria.** pool recall bounds reranker hit@5 exactly as Eq. 10 predicts; whole-library hit@5 exceeds the best reranker; runoff improves hit@1 without lowering recall@5.
+**Statistics.** paired tests per metric; report per-backbone.
+
+### 12.6 V6 — messages carry cross-component coordination
+
+**Hypothesis.** Removing directed requirement messages degrades cross-file changes more than single-file changes.
+**Fixtures.** 20 cross-file change tasks, 20 single-file tasks (same repo, same tests).
+**Arms.** full collaboration; no messages (components edit in isolation); messages delivered only at round end.
+**Metrics.** pass rate by task class, requirement-application rate, preserved-work ratio.
+**Pass criteria.** cross-file drop > single-file drop; same-round delivery beats round-end delivery on at least the cross-file class; no arm edits outside ownership.
+**Statistics.** difference-in-differences with bootstrap CIs.
+
+### 12.7 V7 — excess activation costs quality
+
+**Hypothesis.** Keeping every discovered primitive active lowers quality and raises calls.
+**Fixtures.** 25 repository tasks.
+**Arms.** activation pruned to implicated components; keep-all-discovered active; keep-all plus extra validation pass.
+**Metrics.** pass rate, calls per task, cost, preserved-work ratio.
+**Pass criteria.** pruned ≥ keep-all on pass rate and strictly lower in calls; the effect is not explained by test time (report wall clock).
+**Statistics.** paired permutation.
+
+### 12.8 V8 — diagnosis drives selective revision
+
+**Hypothesis.** Evidence-attributed diagnosis improves outcomes over undirected retry, and revision preserves unaffected work.
+**Fixtures.** 30 tasks with injected single-component and multi-component defects.
+**Arms.** full diagnosis + selective revision; no diagnosis (retry whole plan); diagnosis but revision of everything.
+**Metrics.** pass rate, revision rounds, preserved-work ratio, cost per success.
+**Pass criteria.** full > no-diagnosis; full > revise-everything in cost and preserved-work; implicated sets match injected defects for ≥80% of single-component cases.
+**Statistics.** paired permutation; attribution accuracy with CIs.
+
+### 12.9 V9 — source grounding and preservation
+
+**Hypothesis.** A grounded source model beats equal-budget retrieval, and its gates prevent unsupported or lossy updates.
+**Fixtures.** three corpora (spec, code docs, policy) with contradictions, late exceptions, and negative claims; 40 guidance questions with held-out answers.
+**Arms.** retrieval-only at equal tokens; retrieval + summary memory; grounded source model; grounded model with preservation gate disabled.
+**Metrics.** answer accuracy on touched and untouched regions, citation support rate (audited sample), preservation violations, unsupported-unit rate.
+**Pass criteria.** grounded ≥ retrieval+summary on both region classes; gate-disabled arm shows measurable preservation violations while the gated arm shows none; unsupported-unit rate ≤ 5% on the audited sample; no guidance answer appears verbatim in the model.
+**Statistics.** paired tests per corpus; audit sample with two raters and adjudication.
+
+### 12.10 V10 — space grows, demand does not
+
+**Hypothesis.** Participation tracks evidence requirements, not corpus size.
+**Fixtures.** fixed 8-unit evidence set embedded in 1×/4×/16× distractor corpora; a second fixture scaling required evidence 1→16 in a fixed corpus.
+**Arms.** need-conditioned routing; partition-and-search-everything; flat retrieval with equal budget.
+**Metrics.** workers activated, calls, cost, accuracy, cost growth ratio.
+**Pass criteria.** participation ratio ≤ 1.5× at 16× space; workers ≈ 0.5× evidence units in the demand sweep (paper: 8.0 for 16 units); accuracy not lower than the flat baseline.
+**Statistics.** ratio with bootstrap CI; per-task pairing.
+
+### 12.11 V11 — library reuse and publishing integrity
+
+**Hypothesis.** A validated library improves repeated work, and nothing enters it without independent evidence.
+**Fixtures.** 25 task pairs sharing capabilities; a candidate set of 10 primitives (6 valid, 4 defective: failing test, missing provenance, contract mismatch, scope lie).
+**Arms.** fresh per task; shared library; shared library with unvalidated candidates admitted.
+**Metrics.** pass rate, cost per task, reuse count, candidate rejection reasons, post-publish regression rate.
+**Pass criteria.** shared ≥ fresh on pass rate at lower cost per task; all 4 defective candidates rejected with the correct reason; admitting them lowers pass rate measurably; published versions immutable under attempted overwrite.
+**Statistics.** paired cost comparison; exact rejection assertions.
+
+### 12.12 V12 — crutch-to-cage guardrail
+
+**Hypothesis.** Added scaffolding helps a weak model and hurts a frontier model, so guidance must be capability-adaptive rather than fixed.
+**Fixtures.** the same 20 tasks, two model tiers.
+**Arms.** minimal scaffolding; moderate; structured; mandatory composition.
+**Metrics.** pass rate, cost, turns, unnecessary activations.
+**Pass criteria.** on the frontier tier, minimal ≥ structured and mandatory composition is worse; on the weak tier, structured > minimal; the default stays minimal unless a task class shows otherwise. If the frontier ordering does not reproduce, the *autonomy defaults* are wrong and must be re-measured before release, not argued away.
+**Statistics.** interaction test (tier × scaffolding) with paired bootstrap.
+
+### 12.13 Negative controls (must fail)
+
+Each of these is a test that asserts a *bad* configuration is rejected, so a green suite cannot be achieved by weakening checks:
+
+- `NC1` a proof containing `sorry` is accepted (must be rejected).
+- `NC2` a test suite that did not run is reported as passed (must be `Inconclusive`/`Fail`).
+- `NC3` a knowledge unit citing a non-entailing span is committed (must be rejected).
+- `NC4` a graph with a data cycle compiles (must be rejected).
+- `NC5` a harness intent referencing an unknown op reaches the actor (must fall back to seed).
+- `NC6` an unvalidated candidate is published (must be blocked).
+- `NC7` a component edits a sibling artifact (must be blocked).
+- `NC8` a need is marked resolved by a worker without evidence (must stay unresolved).
+- `NC9` a primitive call injects text that changes the system prompt (must have no effect).
+- `NC10` a latent/KV symbol appears in `mm-agent-frame` (build must fail).
+
+### 12.14 Reporting and gates
+
+A release candidate ships with: the V-report bundle, the negative-control results, the static-prefix budget report, the false-pass audit sample, and the cost decomposition table. Phase exit gates consume V-results where the phase owns a mechanism (P3→V1, P4→V2, P5→V3/V7, P6→V6/V8, P7→V4-partial, P8→V9, P9→V10, P10→V5, P11→V4, P12→V11/V12). A mechanism with a failed V-result is either fixed, or explicitly downgraded in the design (feature-flagged off, documented as unvalidated) — never silently kept.
