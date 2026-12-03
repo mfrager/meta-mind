@@ -83,6 +83,8 @@ fn stage_package(root: &Path) -> PathBuf {
 fn test_cfg(dir: &Path) -> Config {
     let mut cfg = Config::for_data_dir(dir);
     cfg.graph.in_memory = true;
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     cfg.plugins.dir = dir.join("modules");
     cfg.plugins.build_dir = dir.join("build");
     std::fs::create_dir_all(&cfg.plugins.dir).unwrap();
@@ -286,7 +288,7 @@ async fn context_assemble_and_topic_serve_the_live_graph() {
         assembled["rdf_xml"]
             .as_str()
             .unwrap()
-            .contains("Configured Being Name"),
+            .contains("Test Being"),
         "{assembled}"
     );
 

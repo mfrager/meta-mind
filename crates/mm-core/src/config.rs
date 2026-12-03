@@ -119,6 +119,8 @@ pub struct GraphConfig {
     pub max_fragment_bytes: usize,
     /// Conversation tail length for the topic protocol.
     pub tail_messages: usize,
+    /// Maximum RDF/XML bytes for the inspector union export.
+    pub inspector_max_bytes: usize,
 }
 
 impl Default for GraphConfig {
@@ -129,6 +131,7 @@ impl Default for GraphConfig {
             in_memory: false,
             max_fragment_bytes: 65536,
             tail_messages: 12,
+            inspector_max_bytes: 262_144,
         }
     }
 }
@@ -141,10 +144,23 @@ impl GraphConfig {
     }
 }
 
+/// Generates a fake `First Last` name via `fake-rs` (English given +
+/// family names). Used when `[being]` names are blank so boot never fails
+/// on a missing name; the generated value is seeded into the RDF graph
+/// and persisted back to `server.toml` for future boots.
+pub fn generate_fake_name() -> String {
+    use fake::Fake;
+    use fake::faker::name::en::{FirstName, LastName};
+    let first: String = FirstName().fake();
+    let last: String = LastName().fake();
+    format!("{first} {last}")
+}
+
 /// Being and user identity (`[being]`).
 ///
-/// Names come from configuration only and are seeded into the RDF identity
-/// and user graphs at boot. They are never guessed from account labels.
+/// Names come from configuration when set; a blank name is auto-filled
+/// with a `fake-rs` generated `First Last` name at boot, seeded into the
+/// RDF identity/user graphs, and persisted back to `server.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BeingConfig {
@@ -159,10 +175,32 @@ pub struct BeingConfig {
 impl Default for BeingConfig {
     fn default() -> Self {
         Self {
-            being_name: "Configured Being Name".into(),
-            user_name: "Configured User Name".into(),
+            being_name: String::new(),
+            user_name: String::new(),
             user_role: "primary-user".into(),
         }
+    }
+}
+
+impl BeingConfig {
+    /// Fills blank `being_name` / `user_name` with `fake-rs` generated
+    /// names (and a blank `user_role` with `primary-user`). Returns true
+    /// when anything was generated so the caller can persist the file.
+    pub fn ensure_names(&mut self) -> bool {
+        let mut changed = false;
+        if self.being_name.trim().is_empty() {
+            self.being_name = generate_fake_name();
+            changed = true;
+        }
+        if self.user_name.trim().is_empty() {
+            self.user_name = generate_fake_name();
+            changed = true;
+        }
+        if self.user_role.trim().is_empty() {
+            self.user_role = "primary-user".into();
+            changed = true;
+        }
+        changed
     }
 }
 
@@ -277,6 +315,33 @@ impl Config {
             data_dir: data_dir.into(),
             ..Self::default()
         }
+    }
+
+    /// Fills blank `[being]` names with `fake-rs` generated values.
+    /// Returns true when anything was generated.
+    pub fn ensure_being_names(&mut self) -> bool {
+        self.being.ensure_names()
+    }
+
+    /// Serializes the config back to `path` (creating parent dirs).
+    /// Used to persist auto-generated `[being]` names for future boots.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MmError::Config`] when serialization or the write fails.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), MmError> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent).map_err(|error| {
+                    MmError::Config(format!("cannot create {}: {error}", parent.display()))
+                })?;
+            }
+        }
+        let text =
+            toml::to_string_pretty(self).map_err(|error| MmError::Config(error.to_string()))?;
+        std::fs::write(path, text)
+            .map_err(|error| MmError::Config(format!("cannot write {}: {error}", path.display())))
     }
 }
 
@@ -405,5 +470,32 @@ mod tests {
         assert!(Config::from_toml("[graph]\nbogus = 1\n").is_err());
         assert!(Config::from_toml("[being]\nbogus = 1\n").is_err());
         assert!(Config::from_toml("[plugins]\nbogus = 1\n").is_err());
+    }
+
+    #[test]
+    fn blank_being_names_are_auto_filled_with_fake_names() {
+        let mut config = Config::default();
+        assert!(config.being.being_name.trim().is_empty());
+        assert!(config.ensure_being_names());
+        assert!(!config.being.being_name.trim().is_empty());
+        assert!(config.being.being_name.contains(' '));
+        assert!(!config.being.user_name.trim().is_empty());
+        // Explicit names are left alone.
+        let mut explicit =
+            Config::from_toml("[being]\nbeing_name = \"Ada\"\nuser_name = \"Bo\"\n").unwrap();
+        assert!(!explicit.ensure_being_names());
+        assert_eq!(explicit.being.being_name, "Ada");
+    }
+
+    #[test]
+    fn generated_names_round_trip_through_toml() {
+        let mut config = Config::default();
+        config.ensure_being_names();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.toml");
+        config.save(&path).unwrap();
+        let reloaded = Config::load(&path).unwrap();
+        assert_eq!(reloaded.being.being_name, config.being.being_name);
+        assert_eq!(reloaded.being.user_name, config.being.user_name);
     }
 }

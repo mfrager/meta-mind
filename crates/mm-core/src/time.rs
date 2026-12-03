@@ -138,7 +138,7 @@ impl Timestamp {
             Some(f) if f.len() > 9 => {
                 return Err(TimestampError::Parse(format!(
                     "fractional seconds must have at most 9 digits in {s:?}"
-                )))
+                )));
             }
             Some(f) => {
                 let digits: String = f.chars().take_while(char::is_ascii_digit).collect();

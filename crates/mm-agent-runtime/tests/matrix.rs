@@ -426,6 +426,7 @@ fn three_iteration_scripts() -> (Vec<ScriptedResponse>, MockScript) {
             ok: true,
             payload: serde_json::json!({"stdout": "", "exit_status": 0}),
             error: None,
+            log: None,
         },
         termination: mm_agent::TerminationReason::Completed,
     };
@@ -448,6 +449,7 @@ fn mixed_scripts() -> (Vec<ScriptedResponse>, MockScript) {
                 ok: true,
                 payload: serde_json::json!({"stdout": "", "exit_status": 0}),
                 error: None,
+                log: None,
             },
             termination: mm_agent::TerminationReason::Completed,
         }
@@ -486,6 +488,7 @@ fn unknown_tool_scripts() -> (Vec<ScriptedResponse>, MockScript) {
             ok: true,
             payload: serde_json::json!({}),
             error: None,
+            log: None,
         },
         termination: mm_agent::TerminationReason::Completed,
     };

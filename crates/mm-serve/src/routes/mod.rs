@@ -15,8 +15,10 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 pub mod agentstream;
+pub mod being;
 pub mod context;
 pub mod graph;
+pub mod graph_export;
 pub mod health;
 pub mod plugins;
 pub mod sessions;
@@ -37,6 +39,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/plugins/{id}/disable", post(plugins::disable))
         .route("/api/plugins/{id}/reload", post(plugins::reload))
         .route("/api/graph/query", post(graph::query))
+        .route("/api/graph/export", get(graph_export::export))
+        .route("/api/graph/list", get(graph_export::list))
+        .route("/api/graph/stream", get(graph_export::stream))
+        .route("/api/being/status", get(being::status))
+        .route("/api/being/status/stream", get(being::stream))
         .route("/api/context/assemble", post(context::assemble))
         .route("/api/topic", get(context::topic))
         .route("/api/system/status", get(system::status))

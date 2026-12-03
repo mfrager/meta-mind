@@ -18,6 +18,24 @@ pub fn frame(event: &Event) -> SseEvent {
         .unwrap_or_else(|_| SseEvent::default().data("{}"))
 }
 
+/// One `being.status` frame (`id:` is the status revision).
+pub fn being_status(status: &crate::dto::BeingStatus) -> SseEvent {
+    SseEvent::default()
+        .event("being.status")
+        .id(status.revision.to_string())
+        .json_data(status)
+        .unwrap_or_else(|_| SseEvent::default().data("{}"))
+}
+
+/// One `graph.updated` frame (`id:` is the graph revision).
+pub fn graph_updated(export: &crate::dto::GraphExport) -> SseEvent {
+    SseEvent::default()
+        .event("graph.updated")
+        .id(export.rev.to_string())
+        .json_data(export)
+        .unwrap_or_else(|_| SseEvent::default().data("{}"))
+}
+
 /// A snapshot sent when the cursor is below the retained segment start.
 pub fn resync(page: &EventPage) -> SseEvent {
     SseEvent::default()

@@ -5,7 +5,7 @@
 //! Phase 4 (`mm-context`). Fragments are read-only snapshots; the LLM never
 //! edits the graph by editing this XML.
 
-use crate::names::{BEING_SELF, PERSON_USER, TOPIC_CURRENT, TOPIC_NONE_SENTINEL};
+use crate::names::{BEING_SELF, PERSON_USER, TOPIC_CURRENT};
 
 /// Upper bound guard: fragments larger than the configured cap are rejected
 /// before serialization cost grows. The default (64 KiB) lives in
@@ -58,16 +58,30 @@ pub fn to_rdf_xml(input: &FragmentInput, max_fragment_bytes: usize) -> mm_core::
             "user_name must not be blank".into(),
         ));
     }
-    let topic_label = input.topic.as_deref().unwrap_or(TOPIC_NONE_SENTINEL);
+    // No topic means no label triple: the sentinel is a controller-layer
+    // display value, never persisted graph data.
+    let topic_block = match input
+        .topic
+        .as_deref()
+        .filter(|label| !label.trim().is_empty())
+    {
+        Some(label) => format!(
+            "  <mm:Topic rdf:about=\"{topic}\">\n    <mm:label>{}</mm:label>\n  </mm:Topic>\n",
+            escape_xml(label),
+            topic = TOPIC_CURRENT,
+        ),
+        None => format!(
+            "  <mm:Topic rdf:about=\"{topic}\"/>\n",
+            topic = TOPIC_CURRENT
+        ),
+    };
     let memory_type = input.memory_type.as_deref().unwrap_or("episodic");
     let xml = format!(
-        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:mm=\"urn:mm:\">\n  <mm:Being rdf:about=\"{being}\">\n    <mm:name>{being_name}</mm:name>\n  </mm:Being>\n  <mm:Person rdf:about=\"{person}\">\n    <mm:name>{user_name}</mm:name>\n  </mm:Person>\n  <mm:Topic rdf:about=\"{topic}\">\n    <mm:label>{topic_label}</mm:label>\n  </mm:Topic>\n  <mm:MemoryContext>\n    <mm:purpose>{purpose}</mm:purpose>\n    <mm:memoryType>{memory_type}</mm:memoryType>\n  </mm:MemoryContext>\n</rdf:RDF>",
+        "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\" xmlns:mm=\"urn:mm:\">\n  <mm:Being rdf:about=\"{being}\">\n    <mm:name>{being_name}</mm:name>\n  </mm:Being>\n  <mm:Person rdf:about=\"{person}\">\n    <mm:name>{user_name}</mm:name>\n  </mm:Person>\n{topic_block}  <mm:MemoryContext>\n    <mm:purpose>{purpose}</mm:purpose>\n    <mm:memoryType>{memory_type}</mm:memoryType>\n  </mm:MemoryContext>\n</rdf:RDF>",
         being = BEING_SELF,
         person = PERSON_USER,
-        topic = TOPIC_CURRENT,
         being_name = escape_xml(&input.being_name),
         user_name = escape_xml(&input.user_name),
-        topic_label = escape_xml(topic_label),
         purpose = escape_xml(&input.purpose),
         memory_type = escape_xml(memory_type),
     );
@@ -114,13 +128,16 @@ mod tests {
     }
 
     #[test]
-    fn missing_topic_renders_none_sentinel() {
+    fn missing_topic_omits_the_label_triple() {
         let mut with_none = input();
         with_none.topic = None;
         let xml = to_rdf_xml(&with_none, 65536).unwrap();
-        // `<None>` is XML-escaped inside RDF/XML; the decoded label is still `<None>`.
-        assert!(xml.contains("&lt;None&gt;"), "{xml}");
-        assert!(!xml.contains("<None>"));
+        // No sentinel literal, escaped or otherwise; the Topic resource stays
+        // for the required-block gate.
+        assert!(!xml.contains("<mm:label>"), "{xml}");
+        assert!(!xml.contains(crate::names::TOPIC_NONE_SENTINEL));
+        assert!(!xml.contains("&lt;None&gt;"));
+        assert!(has_required_blocks(&xml));
     }
 
     #[test]

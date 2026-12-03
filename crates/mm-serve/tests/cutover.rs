@@ -55,6 +55,8 @@ fn identity_lib() -> &'static PathBuf {
 fn test_cfg(dir: &std::path::Path) -> Config {
     let mut cfg = Config::for_data_dir(dir);
     cfg.graph.in_memory = true;
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     cfg.plugins.dir = dir.join("modules");
     cfg.plugins.build_dir = dir.join("build");
     std::fs::create_dir_all(&cfg.plugins.dir).unwrap();
@@ -176,7 +178,7 @@ async fn cutover_boot_enable_turn_reload_recover() {
     assert!(body_json(response).await["rdf_xml"]
         .as_str()
         .unwrap()
-        .contains("Configured Being Name"));
+        .contains("Test Being"));
 
     // Hot reload mid-run: graph untouched, capabilities intact.
     let response = app

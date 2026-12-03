@@ -6,7 +6,10 @@
 
 use std::path::Path;
 
-use mm_serve::dto::{EventPage, HealthEnvelope, SessionList, StartTurnRequest, TurnAccepted};
+use mm_serve::dto::{
+    BeingStatus, EventPage, GraphExport, GraphList, GraphListEntry, HealthEnvelope,
+    SessionList, StartTurnRequest, TurnAccepted,
+};
 use ts_rs::TS;
 
 #[test]
@@ -23,4 +26,8 @@ fn export_agentstream_bindings() {
     SessionList::export_all(&cfg).unwrap();
     HealthEnvelope::export_all(&cfg).unwrap();
     StartTurnRequest::export_all(&cfg).unwrap();
+    BeingStatus::export_all(&cfg).unwrap();
+    GraphExport::export_all(&cfg).unwrap();
+    GraphListEntry::export_all(&cfg).unwrap();
+    GraphList::export_all(&cfg).unwrap();
 }

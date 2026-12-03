@@ -20,7 +20,7 @@ use yoagent::types::{
 };
 
 use crate::convert::yo_agent_message_to_mm;
-use crate::tools::PolicyOutcome;
+use crate::tools::{PolicyOutcome, TOOL_LOG_MARKER};
 
 /// Mutable drain state: sequencing, turn tracking, and summary counts.
 #[derive(Debug)]
@@ -221,14 +221,29 @@ impl DrainState {
                 if is_error && !output.starts_with("[tool error]") {
                     output = format!("[tool error] {output}");
                 }
-                // No nested `details` object: yoagent's `result.details` only
-                // repeats the call id (already the row's `toolCallId`) and an
-                // `ok` flag (already `is_error`), so persisting it would bury
-                // the same facts one level deeper for no reason.
+                // Split the internal tool log off the model-visible text.
+                // Success carries it structured in `result.details.log`; the
+                // failure path (`ToolError::Failed` is string-only) embeds it
+                // after `TOOL_LOG_MARKER` (see `tools.rs`). Either way the
+                // persisted `output` stays model-faithful minus the marker,
+                // and `detail.log` holds the observability text.
+                let mut log: Option<String> = result
+                    .details
+                    .get("log")
+                    .and_then(|value| value.as_str())
+                    .map(str::to_owned);
+                if let Some(index) = output.find(TOOL_LOG_MARKER) {
+                    let after = output[index + TOOL_LOG_MARKER.len()..].to_owned();
+                    output.truncate(index);
+                    if log.is_none() && !after.trim().is_empty() {
+                        log = Some(after);
+                    }
+                }
                 let detail = serde_json::json!({
                     "tool": tool_name,
                     "output": output,
                     "is_error": is_error,
+                    "log": log,
                 });
                 if is_error {
                     self.tool_failed += 1;

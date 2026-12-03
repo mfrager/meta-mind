@@ -25,6 +25,12 @@ use yoagent::types::{
     ToolResult as YToolResult,
 };
 
+/// Marker separating the model-visible result text from the internal tool log
+/// in the failure path (`ToolError::Failed` carries only a string). The drain
+/// splits on this marker into `detail.output` and `detail.log` so the log
+/// renders as its own UI box instead of trailing the output.
+pub const TOOL_LOG_MARKER: &str = "\n[tool-log]\n";
+
 /// The policy verdict for one tool call, forwarded to the event drain.
 #[derive(Debug, Clone)]
 pub struct PolicyOutcome {
@@ -100,6 +106,7 @@ impl AgentTool for MetaTool {
                 details: serde_json::json!({
                     "tool_call_id": result.tool_call_id,
                     "ok": true,
+                    "log": result.log,
                 }),
             }),
             // A business-logic failure (ok: false) is an execution failure:
@@ -111,6 +118,12 @@ impl AgentTool for MetaTool {
                     .unwrap_or_else(|_| result.payload.to_string());
                 if let Some(error) = &result.error {
                     text.push_str(&format!("\nerror: {error}"));
+                }
+                if let Some(log) = &result.log {
+                    if !log.trim().is_empty() {
+                        text.push_str(TOOL_LOG_MARKER);
+                        text.push_str(log);
+                    }
                 }
                 Err(ToolError::Failed(text))
             }
@@ -188,7 +201,7 @@ impl ToolMiddleware for MetaMiddleware {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_agent::{mock_services, MockPolicy};
+    use mm_agent::{MockPolicy, mock_services};
 
     #[test]
     fn tool_descriptor_mirrors_the_resolved_tool() {

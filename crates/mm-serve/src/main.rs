@@ -51,12 +51,21 @@ async fn main() -> ExitCode {
 }
 
 async fn serve(cli: Cli) -> Result<(), String> {
-    let mut cfg = Config::load(
-        cli.config
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(mm_core::config::DEFAULT_CONFIG_PATH)),
-    )
-    .map_err(|error| error.to_string())?;
+    let config_path = cli
+        .config
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(mm_core::config::DEFAULT_CONFIG_PATH));
+    let mut cfg = Config::load(&config_path).map_err(|error| error.to_string())?;
+    // Auto-fill blank `[being]` names with `fake-rs` values and persist
+    // them so the next boot reuses the same Being identity (and the RDF
+    // seed below carries the same names).
+    if cfg.ensure_being_names() {
+        cfg.save(&config_path).map_err(|error| error.to_string())?;
+        eprintln!(
+            "mm-serve: generated [being] names persisted to {}",
+            config_path.display()
+        );
+    }
     if let Some(data_dir) = cli.data_dir {
         cfg.data_dir = data_dir;
     }

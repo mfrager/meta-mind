@@ -47,6 +47,7 @@ sha2 = "0.10"
 
 # --- config + CLI ---
 toml = "0.8"
+fake = "4"
 clap = { version = "4", features = ["derive"] }
 dotenvy = "0.15"
 ts-rs = { version = "12", features = ["serde-json-impl"] }

@@ -20,28 +20,31 @@ pub struct BeingSeed {
 }
 
 impl BeingSeed {
-    /// Builds seed inputs, rejecting blank names.
+    /// Builds seed inputs, auto-filling blank names with `fake-rs`
+    /// generated `First Last` values so a blank config never fails boot.
+    /// The caller (server boot) persists the generated names back to
+    /// `server.toml` for future boots; the generated values are seeded
+    /// into the RDF identity/user graphs.
     ///
     /// # Errors
     ///
-    /// Returns [`mm_core::MmError::Config`] when either name is blank.
+    /// Returns [`mm_core::MmError::Config`] when the role is blank.
     pub fn new(
         being_name: impl Into<String>,
         user_name: impl Into<String>,
         user_role: impl Into<String>,
     ) -> mm_core::Result<Self> {
-        let being_name = being_name.into();
-        let user_name = user_name.into();
-        let user_role = user_role.into();
+        let mut being_name = being_name.into();
+        let mut user_name = user_name.into();
+        let mut user_role = user_role.into();
         if being_name.trim().is_empty() {
-            return Err(mm_core::MmError::Config(
-                "being_name must not be blank".into(),
-            ));
+            being_name = mm_core::config::generate_fake_name();
         }
         if user_name.trim().is_empty() {
-            return Err(mm_core::MmError::Config(
-                "user_name must not be blank".into(),
-            ));
+            user_name = mm_core::config::generate_fake_name();
+        }
+        if user_role.trim().is_empty() {
+            user_role = "primary-user".into();
         }
         Ok(Self {
             being_name,
@@ -133,9 +136,15 @@ mod tests {
     }
 
     #[test]
-    fn blank_names_are_rejected() {
-        assert!(BeingSeed::new("", "User", "primary-user").is_err());
-        assert!(BeingSeed::new("Being", "  ", "primary-user").is_err());
+    fn blank_names_are_auto_filled_with_fake_names() {
+        let blank_being = BeingSeed::new("", "User", "primary-user").unwrap();
+        assert!(!blank_being.being_name.trim().is_empty());
+        assert!(blank_being.being_name.contains(' '));
+        let blank_user = BeingSeed::new("Being", "  ", "primary-user").unwrap();
+        assert!(!blank_user.user_name.trim().is_empty());
+        assert!(blank_user.user_name.contains(' '));
+        let blank_role = BeingSeed::new("Being", "User", "  ").unwrap();
+        assert_eq!(blank_role.user_role, "primary-user");
     }
 
     #[test]

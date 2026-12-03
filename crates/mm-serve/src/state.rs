@@ -142,7 +142,7 @@ impl AppState {
     }
 
     fn build(
-        cfg: Config,
+        mut cfg: Config,
         client: Arc<dyn LlmClient>,
         model: String,
         rate_limit: u64,
@@ -154,6 +154,10 @@ impl AppState {
             std::env::var_os("MM_THREE_PASS_CONFIG").is_some(),
             cfg.agentstream.enabled,
         )?;
+        // Blank `[being]` names are auto-filled with `fake-rs` names so
+        // boot never fails on a missing name. The filled values seed the
+        // RDF graph below and `main.rs` persists them to server.toml.
+        cfg.ensure_being_names();
         let lock = ServerLock::acquire(&cfg.data_dir)?;
         let store = Arc::new(EventStore::new(&cfg.data_dir)?);
         // Phase 1 substrate: one cubecast engine per process, seeded from

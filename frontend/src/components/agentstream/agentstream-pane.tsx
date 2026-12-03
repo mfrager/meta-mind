@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/actions.tsx";
 import { CallViewer } from "@/components/agentstream/CallViewer.tsx";
 import {
   filterRecords,
@@ -15,7 +14,6 @@ import {
   callIdOf,
   clock,
   coalesceToolRows,
-  copyText,
   dataOf,
   isErrorEvent,
   isPromptEvent,
@@ -25,6 +23,7 @@ import {
   toolPairState,
   toolPairSummary,
   toolResultDataWithoutOutput,
+  toolResultLogOf,
   toolResultOutputOf,
   type ToolCallState,
 } from "@/lib/transcript/model.ts";
@@ -52,12 +51,8 @@ export function AgentstreamPane() {
   const lastSeq = useAgentstreamStore((state) => state.lastSeq);
   const connection = useAgentstreamStore((state) => state.connection);
   const error = useAgentstreamStore((state) => state.error);
-  const paused = useAgentstreamStore((state) => state.paused);
-  const pending = useAgentstreamStore((state) => state.pending.length);
   const filter = useAgentstreamStore((state) => state.filter);
   const setFilter = useAgentstreamStore((state) => state.setFilter);
-  const setPaused = useAgentstreamStore((state) => state.setPaused);
-  const clear = useAgentstreamStore((state) => state.clear);
 
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
 
@@ -74,14 +69,17 @@ export function AgentstreamPane() {
 
   return (
     <section data-agentstream-dock data-logs-pane aria-label="Agentstream logs" className="flex h-full min-h-0 flex-col">
-      <header className="border-border flex h-10 shrink-0 items-center gap-2 border-b px-3">
+      <header className="border-border bg-muted flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <h2 className="text-sm font-medium">Agentstream</h2>
         <ConnectionLabel connection={connection} error={error} />
-        <span className="text-muted-foreground font-mono text-xs">
-          Seq {lastSeq} · {filtered.length} rows
+        <span
+          title={`Seq ${lastSeq} · ${filtered.length} rows`}
+          aria-label={`${filtered.length} rows`}
+          className="inline-flex min-w-6 items-center justify-center rounded-pill border border-blue-300 bg-blue-100 px-2 py-0.5 font-mono text-xs font-medium text-blue-800"
+        >
+          {filtered.length}
         </span>
         <div className="ml-auto flex items-center gap-1">
-          {paused ? <span className="text-small text-amber-700">{pending} Paused</span> : null}
           <select
             aria-label="Log filter"
             className="border-input bg-background text-small h-6 rounded-md border px-1"
@@ -94,15 +92,6 @@ export function AgentstreamPane() {
               </option>
             ))}
           </select>
-          <Button type="button" variant="outline" onClick={() => setPaused(!paused)}>
-            {paused ? "Resume" : "Pause"}
-          </Button>
-          <Button type="button" variant="outline" onClick={() => void navigator.clipboard?.writeText(copyText(filtered))}>
-            Copy
-          </Button>
-          <Button type="button" variant="outline" disabled={records.length === 0} onClick={clear}>
-            Clear
-          </Button>
         </div>
       </header>
 
@@ -133,35 +122,39 @@ function LogRows({
   const viewport = useRef<HTMLDivElement>(null);
 
   return (
-    <div ref={viewport} data-dock-rows className="pane-scroll min-h-0 flex-1 overflow-auto px-2 py-1">
+    <div ref={viewport} data-dock-rows className="pane-scroll min-h-0 flex-1 overflow-auto py-1">
       {groups.length === 0 ? (
         <p className="text-muted-foreground p-2 text-xs">No records yet.</p>
       ) : (
         groups.map((turn) => (
-          <div key={turn.turnId} data-dock-turn={turn.turnId} className="border-border mb-1 border-b pb-1">
-            <p className="text-muted-foreground font-mono text-xs">
+          <div key={turn.turnId} data-dock-turn={turn.turnId} className="border-border mb-1 border-b pb-1 last:mb-0 last:pb-0">
+            <p className="text-muted-foreground px-2 font-mono text-xs">
               {turn.turnId === "session" ? "Session" : `Turn ${turn.turnId.slice(0, 10)}`}
             </p>
-            {coalesceToolRows(turn.rows).map((row) =>
-              row.kind === "event" ? (
-                <RecordRow
-                  key={row.event.seq}
-                  event={row.event}
-                  records={records}
-                  deltas={deltas}
-                  open={expanded.has(row.event.seq)}
-                  onToggle={() => onToggle(row.event.seq)}
-                />
-              ) : (
-                <ToolPairRow
-                  key={`tool:${row.call.seq}`}
-                  call={row.call}
-                  result={row.result}
-                  open={expanded.has(row.call.seq)}
-                  onToggle={() => onToggle(row.call.seq)}
-                />
-              ),
-            )}
+            <>
+              {coalesceToolRows(turn.rows).map((row, index) =>
+                row.kind === "event" ? (
+                  <RecordRow
+                    key={row.event.seq}
+                    event={row.event}
+                    records={records}
+                    deltas={deltas}
+                    open={expanded.has(row.event.seq)}
+                    onToggle={() => onToggle(row.event.seq)}
+                    striped={index % 2 === 1}
+                  />
+                ) : (
+                  <ToolPairRow
+                    key={`tool:${row.call.seq}`}
+                    call={row.call}
+                    result={row.result}
+                    open={expanded.has(row.call.seq)}
+                    onToggle={() => onToggle(row.call.seq)}
+                    striped={index % 2 === 1}
+                  />
+                ),
+              )}
+            </>
           </div>
         ))
       )}
@@ -235,12 +228,14 @@ function RecordRow({
   deltas,
   open,
   onToggle,
+  striped = false,
 }: {
   event: Event;
   records: Event[];
   deltas: Record<string, string>;
   open: boolean;
   onToggle: () => void;
+  striped?: boolean;
 }) {
   const callId = callIdOf(event);
   const streamed = callId ? deltas[callId] : undefined;
@@ -250,10 +245,10 @@ function RecordRow({
   const prompt = isPromptEvent(event) ? promptView(event, records) : null;
 
   return (
-    <div data-dock-row={event.seq} data-event-type={event.type}>
+    <div data-dock-row={event.seq} data-event-type={event.type} className={striped ? "bg-muted/70" : undefined}>
       <button
         type="button"
-        className="hover:bg-muted flex w-full items-start gap-2 rounded-xs px-1 py-0.5 text-left font-mono text-xs"
+        className="hover:bg-muted flex w-full items-start gap-2 px-3 py-0.5 text-left font-mono text-xs"
         aria-expanded={open}
         onClick={onToggle}
       >
@@ -296,6 +291,7 @@ function RecordRow({
  */
 function ToolResultExpanded({ event }: { event: Event }) {
   const output = toolResultOutputOf(event);
+  const log = toolResultLogOf(event);
   return (
     <div className="space-y-1">
       <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
@@ -306,6 +302,14 @@ function ToolResultExpanded({ event }: { event: Event }) {
           <p className="text-muted-foreground font-mono text-xs">run.tool_result output</p>
           <pre className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
             {output}
+          </pre>
+        </>
+      ) : null}
+      {log ? (
+        <>
+          <p className="text-muted-foreground font-mono text-xs">run.tool_result log</p>
+          <pre data-tool-log className="border-border max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-xs border p-2 font-mono text-xs">
+            {log}
           </pre>
         </>
       ) : null}
@@ -366,11 +370,13 @@ function ToolPairRow({
   result,
   open,
   onToggle,
+  striped = false,
 }: {
   call: Event;
   result?: Event;
   open: boolean;
   onToggle: () => void;
+  striped?: boolean;
 }) {
   const state = toolPairState(result);
   const decoded = decodeToolCall(call, result);
@@ -381,10 +387,11 @@ function ToolPairRow({
       data-tool-call-id={str(dataOf(call).toolCallId) ?? (result ? str(dataOf(result).toolCallId) : undefined) ?? ""}
       data-tool-result-seq={result?.seq}
       data-tool-state={state}
+      className={striped ? "bg-muted/70" : undefined}
     >
       <button
         type="button"
-        className="hover:bg-muted flex w-full items-start gap-2 rounded-xs px-1 py-0.5 text-left font-mono text-xs"
+        className="hover:bg-muted flex w-full items-start gap-2 px-3 py-0.5 text-left font-mono text-xs"
         aria-expanded={open}
         onClick={onToggle}
       >
@@ -417,6 +424,9 @@ function ToolPairRow({
                   />
                   {toolResultOutputOf(result) ? (
                     <RawDataBox label="raw output" text={toolResultOutputOf(result) ?? ""} />
+                  ) : null}
+                  {toolResultLogOf(result) ? (
+                    <RawDataBox label="tool log" text={toolResultLogOf(result) ?? ""} />
                   ) : null}
                 </>
               ) : (

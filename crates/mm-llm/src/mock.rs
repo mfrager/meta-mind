@@ -41,6 +41,9 @@ pub struct ScriptedResponse {
     pub tool_calls: Vec<crate::client::ProviderToolCall>,
     /// Thinking text to report alongside the answer, kept separate from `text`.
     pub reasoning_text: String,
+    /// When set, the call fails with `LlmError::ReasoningOnly` carrying these
+    /// `(reasoning_chars, finish_reason)` values.
+    pub fail_reasoning_only: Option<(u32, String)>,
 }
 
 impl ScriptedResponse {
@@ -58,6 +61,7 @@ impl ScriptedResponse {
             error: None,
             tool_calls: Vec::new(),
             reasoning_text: String::new(),
+            fail_reasoning_only: None,
         }
     }
 
@@ -85,6 +89,23 @@ impl ScriptedResponse {
             error: Some(message.into()),
             tool_calls: Vec::new(),
             reasoning_text: String::new(),
+            fail_reasoning_only: None,
+        }
+    }
+
+    /// A provider that spent its budget reasoning and emitted no visible text.
+    pub fn reasoning_only(reasoning_chars: u32, finish_reason: impl Into<String>) -> Self {
+        ScriptedResponse {
+            text: String::new(),
+            model: "mock-small".into(),
+            tokens_in: 0,
+            tokens_out: 0,
+            latency_ms: 0,
+            schema_valid: false,
+            error: None,
+            tool_calls: Vec::new(),
+            reasoning_text: String::new(),
+            fail_reasoning_only: Some((reasoning_chars, finish_reason.into())),
         }
     }
 
@@ -224,6 +245,13 @@ impl LlmClient for MockClient {
                     "the mock has no scripted response for this call; script one".into(),
                 )
             })?;
+
+        if let Some((reasoning_chars, finish_reason)) = next.fail_reasoning_only {
+            return Err(LlmError::ReasoningOnly {
+                reasoning_chars,
+                finish_reason,
+            });
+        }
 
         if let Some(message) = next.error {
             return Err(LlmError::Transport(message));

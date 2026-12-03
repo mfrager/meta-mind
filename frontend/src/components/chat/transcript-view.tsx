@@ -116,6 +116,8 @@ function PassRow({ pass }: { pass: PassView }) {
   const reasoning = pass.reasoning.trim();
   // The final reply lives only in the assistant bubble below; the pass row
   // shows live text while streaming and the reasoning stream otherwise.
+  // Thinking renders first: reasoning precedes the streamed answer, so the
+  // live text belongs below the Thinking box, not above it.
   const showLiveText = pass.streaming && pass.text.trim().length > 0;
   return (
     <>
@@ -127,12 +129,6 @@ function PassRow({ pass }: { pass: PassView }) {
           {pass.attempt > 1 ? <span>Attempt {pass.attempt}</span> : null}
           {pass.durationMs !== undefined ? <span>{pass.durationMs} ms</span> : null}
         </p>
-        {showLiveText ? (
-          <p className="whitespace-pre-wrap">
-            {pass.text}
-            <span aria-hidden>▌</span>
-          </p>
-        ) : null}
         {pass.retryReason ? <p className="text-xs text-amber-700">Retry: {pass.retryReason}</p> : null}
       </div>
       {reasoning ? (
@@ -154,6 +150,12 @@ function PassRow({ pass }: { pass: PassView }) {
             {reasoning}
           </p>
         </div>
+      ) : null}
+      {showLiveText ? (
+        <p className="text-sm whitespace-pre-wrap">
+          {pass.text}
+          <span aria-hidden>▌</span>
+        </p>
       ) : null}
     </>
   );

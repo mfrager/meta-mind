@@ -25,7 +25,9 @@ fn script() -> Vec<ScriptedResponse> {
 }
 
 fn app(dir: &std::path::Path) -> axum::Router {
-    let cfg = Config::for_data_dir(dir);
+    let mut cfg = Config::for_data_dir(dir);
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     let state = Arc::new(AppState::for_test(cfg, script()).unwrap());
     router(state)
 }
@@ -146,7 +148,9 @@ async fn a_run_completes_with_the_normalized_lifecycle_only() {
 #[tokio::test]
 async fn cancel_kills_the_loop_and_env() {
     let dir = tempfile::tempdir().unwrap();
-    let cfg = Config::for_data_dir(dir.path());
+    let mut cfg = Config::for_data_dir(dir.path());
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     // A real 20 s sleep in the virtual shell: cancellable at the boundary.
     let script = vec![
         ScriptedResponse::text("sleeping").with_tool_calls(vec![mm_llm::ProviderToolCall {

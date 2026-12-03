@@ -1034,17 +1034,16 @@ dialog.mm-dialog::backdrop {
 .markdown-body :where(table) {
   width: 100%;
   font-size: 0.8125rem;
-  border-collapse: separate;
+  border-collapse: collapse;
   border-spacing: 0;
   margin-block: 0.75em;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
+  border: 0;
+  background: transparent;
 }
 
 .markdown-body :where(th) {
-  background: var(--surface-sunken);
-  font-weight: 550;
+  background: transparent;
+  font-weight: 600;
   text-align: left;
 }
 
@@ -1067,6 +1066,32 @@ dialog.mm-dialog::backdrop {
   color: color-mix(in oklab, var(--primary) 88%, black);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* Tables: Streamdown wraps them in an outer `table-wrapper` frame plus an
+ * inner scroll container, both with borders like a code box. Keep just one
+ * simple border here: the outer box stays flat, the inner scroll container
+ * carries the single hairline frame. */
+.markdown-body :where([data-streamdown="table-wrapper"]) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  margin-block: 0.75em;
+  max-width: 100%;
+}
+
+.markdown-body :where([data-streamdown="table-wrapper"]) > div:last-child {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.markdown-body :where([data-streamdown="table-wrapper"]) table {
+  margin: 0;
 }
 
 /* Code blocks: Streamdown draws two nested frames (the `code-block`

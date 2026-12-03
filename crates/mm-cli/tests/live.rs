@@ -66,6 +66,8 @@ fn stage_build_outputs(root: &Path, id: &str) {
 async fn live_server(data_dir: &Path) -> String {
     let mut cfg = Config::for_data_dir(data_dir);
     cfg.graph.in_memory = true;
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     cfg.plugins.dir = data_dir.join("modules");
     cfg.plugins.build_dir = data_dir.join("build");
     std::fs::create_dir_all(&cfg.plugins.dir).unwrap();
@@ -180,7 +182,7 @@ async fn cli_graph_query_and_context_assemble_match_server_bytes() {
     assert!(assembled["rdf_xml"]
         .as_str()
         .unwrap()
-        .contains("Configured Being Name"));
+        .contains("Test Being"));
 
     let topic = conn.send(&cli_spec(&["topic", "show"])).await.unwrap();
     assert_eq!(topic, serde_json::json!({"topic": null}));

@@ -46,6 +46,7 @@ impl Default for MockScript {
                 ok: true,
                 payload: serde_json::json!({"ok": true}),
                 error: None,
+                log: None,
             },
             termination: TerminationReason::Completed,
         }
@@ -94,6 +95,7 @@ impl MockScript {
                 ok: true,
                 payload: serde_json::json!({"stdout": "", "exit_status": 0}),
                 error: None,
+                log: None,
             },
             termination: TerminationReason::Completed,
         }
@@ -506,6 +508,7 @@ impl MockToolExecutor {
                 ok: true,
                 payload: serde_json::json!({"ok": true}),
                 error: None,
+                log: None,
             }),
             effects: Mutex::new(HashMap::new()),
         }

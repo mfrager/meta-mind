@@ -7,6 +7,7 @@
 //! the future `graph` tool under permission checks.
 #![forbid(unsafe_code)]
 
+pub mod export;
 pub mod names;
 pub mod rdf_xml;
 pub mod seed;
@@ -32,6 +33,7 @@ pub struct GraphEngine {
     scoped: ScopedStore,
     /// Database directory for persistent stores, or `<memory>` for tests.
     pub location: PathBuf,
+    revision: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for GraphEngine {
@@ -108,6 +110,7 @@ impl GraphEngine {
             backend,
             scoped: ScopedStore::new(store),
             location,
+            revision: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -139,6 +142,37 @@ impl GraphEngine {
         self.scoped
             .insert_into(crate::names::graphs::CONVERSATION, &quads[4..7])
             .map_err(mm_core::MmError::from)?;
+        self.bump_revision();
+        Ok(())
+    }
+
+    /// Current graph write revision (monotonic per process).
+    #[must_use]
+    pub fn graph_revision(&self) -> u64 {
+        self.revision.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Bumps the revision after a write (seed, topic write, tool write).
+    pub fn bump_revision(&self) -> u64 {
+        self.revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            .saturating_add(1)
+    }
+
+    /// Scoped insert that bumps the revision (inspector push source).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`mm_core::MmError`] for unknown graphs or backend failures.
+    pub fn insert_into(
+        &self,
+        graph: &str,
+        quads: &[cubecast::core::model::Quad],
+    ) -> mm_core::Result<()> {
+        self.scoped
+            .insert_into(graph, quads)
+            .map_err(mm_core::MmError::from)?;
+        self.bump_revision();
         Ok(())
     }
 
@@ -187,7 +221,9 @@ impl GraphEngine {
     /// Returns [`mm_core::MmError`] when the label is blank, is the `<None>`
     /// sentinel, or the backend fails.
     pub fn set_topic_label(&self, label: Option<&str>) -> mm_core::Result<()> {
-        crate::topic::write_label(self.store(), label)
+        crate::topic::write_label(self.store(), label)?;
+        self.bump_revision();
+        Ok(())
     }
 
     /// Serializes one operation-scoped RDF/XML fragment (Phase 1 subset).
@@ -254,6 +290,36 @@ mod tests {
         engine.seed(&seed).unwrap();
         let quads = engine.read_graph(crate::names::graphs::IDENTITY).unwrap();
         assert_eq!(quads.len(), 2);
+    }
+
+    #[test]
+    fn revision_is_monotonic_across_seed_topic_and_write() {
+        use cubecast::core::id::Id;
+        use cubecast::core::model::{GraphName, Quad, Term};
+        let engine = GraphEngine::in_memory().unwrap();
+        let start = engine.graph_revision();
+        let seed = BeingSeed::new("Test Being", "Test User", "primary-user").unwrap();
+        engine.seed(&seed).unwrap();
+        let after_seed = engine.graph_revision();
+        assert!(after_seed > start, "seed bumps the revision");
+        engine.set_topic_label(Some("phase 3")).unwrap();
+        let after_topic = engine.graph_revision();
+        assert!(after_topic > after_seed, "topic write bumps the revision");
+        engine
+            .insert_into(
+                crate::names::graphs::MEMORY,
+                &[Quad {
+                    subject: Term::Iri(Id::new("urn:mm:memory:phase3").unwrap()),
+                    predicate: Id::new("urn:mm:label").unwrap(),
+                    object: Term::string("phase 3"),
+                    graph: GraphName::Iri(Id::new(crate::names::graphs::MEMORY).unwrap()),
+                }],
+            )
+            .unwrap();
+        assert!(
+            engine.graph_revision() > after_topic,
+            "tool write bumps the revision"
+        );
     }
 
     #[test]

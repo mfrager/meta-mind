@@ -345,16 +345,18 @@ impl ToolRouter {
     /// Dispatches one tool call, journaling `internal.action`.
     pub async fn execute(&self, tool: &str, args: &serde_json::Value, ctx: &CallCtx) -> ToolResult {
         let started = std::time::Instant::now();
+        let mut tool_log = mm_core::ToolLog::new();
         let outcome: Result<serde_json::Value, String> = match tool {
             CONTEXT_TOOL => self.tool_context(args).await,
             INVOKE_TOOL => self.tool_invoke(args).await,
             GRAPH_TOOL => self.tool_graph(args).await,
-            TOPIC_REFRESH_TOOL => self.tool_topic_refresh(ctx).await,
+            TOPIC_REFRESH_TOOL => self.tool_topic_refresh(ctx, &mut tool_log).await,
             AGENT_TOOL => self.tool_agent(args).await,
             SYSTEM_TOOL => self.tool_system(args, ctx).await,
             _ => Err(format!("unknown tool `{tool}`")),
         };
         let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let log = tool_log.into_option_string();
         match outcome {
             Ok(payload) => {
                 self.journal(ctx, tool, args, true, &payload, None, duration_ms);
@@ -363,6 +365,7 @@ impl ToolRouter {
                     ok: true,
                     payload,
                     error: None,
+                    log: log.clone(),
                 }
             }
             Err(error) => {
@@ -381,6 +384,7 @@ impl ToolRouter {
                     ok: false,
                     payload,
                     error: Some(error),
+                    log,
                 }
             }
         }
@@ -490,22 +494,36 @@ impl ToolRouter {
                     .store()
                     .insert(&quads)
                     .map_err(|error| error.to_string())?;
+                self.graph.bump_revision();
                 Ok(serde_json::json!({"graph": graph, "inserted": quads.len()}))
             }
             other => Err(format!("graph: unknown operation `{other}`")),
         }
     }
 
-    async fn tool_topic_refresh(&self, ctx: &CallCtx) -> Result<serde_json::Value, String> {
+    async fn tool_topic_refresh(
+        &self,
+        ctx: &CallCtx,
+        tool_log: &mut mm_core::ToolLog,
+    ) -> Result<serde_json::Value, String> {
+        tool_log.log(format!(
+            "tool {}: start (session {})",
+            TOPIC_REFRESH_TOOL, ctx.session_id
+        ));
         let outcome = mm_context::refresh_topic(
             &self.graph,
             &self.store,
             &self.client,
             &ctx.session_id,
             self.tail_messages,
+            tool_log,
         )
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            tool_log.log(format!("tool {}: failed: {}", TOPIC_REFRESH_TOOL, error));
+            error.to_string()
+        })?;
+        tool_log.log(format!("tool {}: done", TOPIC_REFRESH_TOOL));
         Ok(serde_json::json!({
             "topic": outcome.topic,
             "previous": outcome.previous,
@@ -770,10 +788,12 @@ mod tests {
             )
             .await;
         assert!(result.ok, "{:?}", result.error);
-        assert!(result.payload["rdf_xml"]
-            .as_str()
-            .unwrap()
-            .contains("Test Being"));
+        assert!(
+            result.payload["rdf_xml"]
+                .as_str()
+                .unwrap()
+                .contains("Test Being")
+        );
 
         let result = router
             .execute(
@@ -989,9 +1009,9 @@ mod tests {
     async fn loop_level_turn_uses_only_the_six_tools() {
         use mm_agent::RunId;
         use mm_agent::{
-            mock_services, AgentLoop, AgentModelResponse, AgentRunRequest, ContextRefreshPolicy,
-            MockLoop, MockScript, ModelHandle, ModelToolCall, ResolvedTool, ResolvedToolSet,
-            RunLimits,
+            AgentLoop, AgentModelResponse, AgentRunRequest, ContextRefreshPolicy, MockLoop,
+            MockScript, ModelHandle, ModelToolCall, ResolvedTool, ResolvedToolSet, RunLimits,
+            mock_services,
         };
 
         let (router, _store) = ToolRouter::for_test(backend(), vec![]);
@@ -1056,6 +1076,7 @@ mod tests {
                 ok: true,
                 payload: serde_json::json!({}),
                 error: None,
+                log: None,
             },
             termination: mm_agent::TerminationReason::Completed,
         };

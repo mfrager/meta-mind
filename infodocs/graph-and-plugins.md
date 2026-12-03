@@ -41,9 +41,10 @@
 | Agent graph | `urn:mm:graph:agent` |
 | Capabilities graph | `urn:mm:graph:capabilities` |
 
-`<None>` is a controller-level sentinel for "no topic established". It is
-never persisted as a topic resource or literal (inside RDF/XML it appears
-XML-escaped as `&lt;None&gt;`; the decoded label is `<None>`).
+`<None>` is a controller-level display value for "no topic established". It is
+never persisted as a topic resource or literal, and it never appears in
+RDF/XML: with no topic the `mm:Topic` block is a bare element with no
+`mm:label` triple.
 
 ## Ontology files
 
@@ -64,8 +65,10 @@ max_fragment_bytes = 65536
 tail_messages = 12        # topic protocol tail (consumed in Phase 4)
 
 [being]
-being_name = "Configured Being Name"
-user_name = "Configured User Name"
+# Required: there are no default names. Boot fails loudly when either name
+# is blank, so a placeholder literal never stands in for a missing value.
+being_name = "Metamind"
+user_name = "operator"
 user_role = "primary-user"
 
 [plugins]

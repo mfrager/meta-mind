@@ -49,9 +49,11 @@ extern "C" fn plugin_invoke(req: *const MmRequest, resp: *mut MmResponse) -> i32
             Err(code) => return code,
         };
         let value = match parsed.capability.as_str() {
+            // Stub response: this demo module cannot see server configuration,
+            // so it must not present a placeholder as a configured name.
             "identity.inspect" => serde_json::json!({
                 "being": "urn:mm:being:self",
-                "name": "Configured Being Name",
+                "name": null,
                 "identityStatus": "active",
                 "graph": "urn:mm:graph:identity",
             }),

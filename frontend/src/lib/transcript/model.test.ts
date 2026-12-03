@@ -5,6 +5,7 @@ import {
   toolPairState,
   toolPairSummary,
   toolResultDataWithoutOutput,
+  toolResultLogOf,
   toolResultOutputOf,
 } from "@/lib/transcript/model.ts";
 import type { Event, EventType } from "@/lib/wire/agentstream.ts";
@@ -145,5 +146,20 @@ describe("toolResultDataWithoutOutput", () => {
 
     expect(toolResultOutputOf(event)).toBeUndefined();
     expect(toolResultDataWithoutOutput(event)).toEqual(event.data);
+  });
+
+  it("lifts the tool log into its own box and out of the details JSON", () => {
+    const event = record(4, "run.tool_result", {
+      runId: "r1",
+      toolCallId: "tc1",
+      detail: { tool: "topic.refresh", output: '{}', is_error: false, log: "previous topic: <None>\ntail: 3 messages" },
+    });
+
+    expect(toolResultLogOf(event)).toBe("previous topic: <None>\ntail: 3 messages");
+    expect(toolResultDataWithoutOutput(event)).toEqual({
+      runId: "r1",
+      toolCallId: "tc1",
+      detail: { tool: "topic.refresh", is_error: false },
+    });
   });
 });

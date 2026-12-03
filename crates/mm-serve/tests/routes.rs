@@ -23,7 +23,9 @@ async fn body_json(response: axum::response::Response) -> Value {
 }
 
 fn app(dir: &std::path::Path) -> axum::Router {
-    let cfg = Config::for_data_dir(dir);
+    let mut cfg = Config::for_data_dir(dir);
+    cfg.being.being_name = "Test Being".into();
+    cfg.being.user_name = "Test User".into();
     let state = Arc::new(AppState::for_test(cfg, script()).unwrap());
     router(state)
 }

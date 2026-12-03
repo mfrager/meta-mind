@@ -325,6 +325,11 @@ pub struct LlmRequest {
     /// Stable call identifier assigned by the agentstream gateway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<Ulid>,
+    /// Ask the provider to skip reasoning for this call (trivial structured
+    /// extracts). The adapter sends the provider knob; the default body is
+    /// untouched when false so unknown fields never reject a request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disable_thinking: bool,
 }
 
 impl LlmRequest {
@@ -343,6 +348,7 @@ impl LlmRequest {
             provider: None,
             timeout_ms: None,
             call_id: None,
+            disable_thinking: false,
         }
     }
 
@@ -391,6 +397,12 @@ impl LlmRequest {
     /// Attach the call id the gateway and ledger will share.
     pub fn with_call_id(mut self, call_id: Ulid) -> Self {
         self.call_id = Some(call_id);
+        self
+    }
+
+    /// Ask the provider to skip reasoning for this call.
+    pub fn with_thinking_disabled(mut self) -> Self {
+        self.disable_thinking = true;
         self
     }
 

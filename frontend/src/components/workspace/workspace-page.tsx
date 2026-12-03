@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import { AgentstreamPane } from "@/components/agentstream/agentstream-pane.tsx";
+import { RightInspector } from "@/components/being/right-inspector.tsx";
 import { ChatPane } from "@/components/chat/chat-pane.tsx";
 import { AppSidebar } from "@/components/shell/app-sidebar.tsx";
 import { PaneLayout } from "@/components/shell/pane-layout.tsx";
@@ -156,7 +156,7 @@ export function WorkspacePage() {
                 }}
               />
             }
-            logs={<AgentstreamPane />}
+            logs={<RightInspector sessionId={sessionId} />}
           />
         </main>
       </div>

@@ -794,7 +794,7 @@ impl OpenAiClient {
         if !self.omit_max_tokens {
             body["max_tokens"] = json!(req.max_tokens);
         }
-        if self.thinking == ThinkingPolicy::Disabled {
+        if self.thinking == ThinkingPolicy::Disabled || req.disable_thinking {
             // Only written when a policy asked for it: an unknown field is how a
             // provider rejects a request, so the default body stays untouched.
             match self.thinking_style.resolve(model) {
@@ -1660,6 +1660,29 @@ complexity_ceiling = "medium"
         let body = untouched.request_body(&req, "small").unwrap();
         assert!(body.get("chat_template_kwargs").is_none());
         assert!(body.get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn per_request_thinking_disable_overrides_the_client_default() {
+        let stub = || {
+            Arc::new(StubTransport {
+                answer: Value::Null,
+                calls: Default::default(),
+            })
+        };
+        let client = OpenAiClient::with_transport(&config(), env(), stub());
+        // A trivial extract opts out of reasoning on its own; Auto resolves
+        // the knob from the model name.
+        let req =
+            LlmRequest::new(Purpose::Extract, vec![Message::user("hi")]).with_thinking_disabled();
+        let body = client.request_body(&req, "small").unwrap();
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+        let body = client.request_body(&req, "gpt-5-mini").unwrap();
+        assert_eq!(body["reasoning_effort"], "none");
+        // Without the flag the default client still sends nothing.
+        let plain = LlmRequest::new(Purpose::Extract, vec![Message::user("hi")]);
+        let body = client.request_body(&plain, "small").unwrap();
+        assert!(body.get("chat_template_kwargs").is_none());
     }
 
     struct SseTransport {

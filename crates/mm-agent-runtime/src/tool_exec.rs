@@ -180,6 +180,7 @@ fn denied(tool_call_id: &str, error: String) -> ToolResult {
             "denied": true,
         }),
         error: Some(error),
+        log: None,
     }
 }
 
@@ -219,6 +220,7 @@ impl ToolExecutor for CoordinatorToolExecutor {
                         "substrate tool `{}` unavailable: no router attached",
                         call.name
                     )),
+                    log: None,
                 });
             };
             match self.policy.decide(&call.name, &call.arguments).await? {
@@ -253,6 +255,7 @@ impl ToolExecutor for CoordinatorToolExecutor {
                 ok: false,
                 payload: serde_json::json!({"tool": call.name}),
                 error: Some(format!("unknown tool `{}`", call.name)),
+                log: None,
             });
         }
         let args = match parse_bash_args(&call.arguments) {
@@ -263,6 +266,7 @@ impl ToolExecutor for CoordinatorToolExecutor {
                     ok: false,
                     payload: serde_json::json!({"tool": call.name}),
                     error: Some(error),
+                    log: None,
                 });
             }
         };
@@ -318,6 +322,7 @@ impl ToolExecutor for CoordinatorToolExecutor {
                         "exit_status": 0,
                     }),
                     error: Some(error.to_string()),
+                    log: None,
                 };
                 self.completed
                     .lock()
@@ -392,6 +397,7 @@ impl ToolExecutor for CoordinatorToolExecutor {
                 },
             }),
             error,
+            log: None,
         };
         self.completed
             .lock()

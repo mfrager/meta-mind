@@ -1,8 +1,8 @@
 //! Coordinator properties: retention, fan-out budgets, idempotency,
 //! wall-clock, checks, and the no-concrete-types source gates.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use mm_agent::{
     AgentLoop, AgentLoopRegistry, AgentModelResponse, AgentModelStream, AgentRunServices,
@@ -249,6 +249,7 @@ async fn fan_out_trips_the_session_budget() {
             ok: true,
             payload: serde_json::json!({}),
             error: None,
+            log: None,
         },
         termination: mm_agent::TerminationReason::Completed,
     };

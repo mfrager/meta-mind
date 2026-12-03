@@ -43,6 +43,43 @@ tabs:
 
 It reads `record.data` directly; nothing is reconstructed or re-truncated.
 
+## Right-pane inspector (Being status + RDF/XML)
+
+`components/being/right-inspector.tsx` splits the right pane into three
+bordered sections: Being status (25%) over RDF/XML (25%) over the unchanged
+`AgentstreamPane` logs (50%). The compact `being-status-table.tsx` and
+`rdf-xml-box.tsx` render directly in the top two sections (`inspector-top.tsx`
+keeps the legacy two-pane stack); split ratios persist in
+`lib/store/layout.ts` (`inspectorStatusSplit`, `inspectorLogsSplit`).
+
+- `lib/api/being.ts` — `fetchBeingStatus`, `fetchGraphExport`, stream URLs.
+- `hooks/use-being-status.ts` — snapshot, then `being.status` SSE from
+  `rev + 1`, reconnect backoff, 5 s polling fallback on SSE error.
+- `hooks/use-graph-xml.ts` — snapshot, then `graph.updated` SSE; notice-only
+  frames (oversized graphs) refetch `export`. `rev` equality skips re-parse.
+- `lib/store/being.ts` — status/graph slices with `rev` guards.
+- `lib/transcript/tool-decoders.ts` — decoded `bash` plus the six substrate
+  tools (`context`, `invoke`, `graph`, `topic.refresh`, `agent`, `system`);
+  unknown tools keep the raw boxes.
+
+### XML Tree View provenance
+
+The tree is the UIPKGE `xml-tree-view`, vendored (not an npm dep) under
+`components/ui/xml-tree-view/`:
+
+- Registry: `uipkge.dev/r/react/xml-tree-view.json`
+- Mirror: `registry.directory/uday-a/uipkge-registry/xml-tree-view`
+- Repo: `uday-a/uipkge-registry`
+
+Only shared dep is `lucide-react` (already present). The wrapper
+(`rdf-xml-box.tsx`) owns the controlled `expanded` set above `data` per the
+§4 collapse-stability contract in
+`design/mind/substrate_inspector_split_plan.md`: stable `pathKey` keys,
+reconcile (never reset) on `xml` change, first-mount-only `expandDepth`,
+new nodes collapsed by default, search isolated to an ephemeral overlay,
+`maxDepth` clipping noted, and `Home`/`End` keyboard support alongside the
+inherited arrows/Enter.
+
 ## Run and test
 
 ```bash

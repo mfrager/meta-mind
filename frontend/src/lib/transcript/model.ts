@@ -275,10 +275,17 @@ export function toolResultOutputOf(result: Event): string | undefined {
   return str(object(dataOf(result).detail).output) ?? str(dataOf(result).output);
 }
 
+/** The internal tool log carried by a `run.tool_result` (`detail.log`), if any. */
+export function toolResultLogOf(result: Event): string | undefined {
+  const log = str(object(dataOf(result).detail).log) ?? str(dataOf(result).log);
+  return log && log.trim() ? log : undefined;
+}
+
 /**
- * The result payload for display, with the `output` key removed from both the
- * details and the top level — the output gets its own box in the expanded
- * view instead of staying inline in the JSON. The event itself is untouched.
+ * The result payload for display, with the `output` and `log` keys removed
+ * from both the details and the top level — each gets its own box in the
+ * expanded view instead of staying inline in the JSON. The event itself is
+ * untouched.
  */
 export function toolResultDataWithoutOutput(result: Event): JsonObject {
   const data = dataOf(result);
@@ -293,7 +300,7 @@ export function toolResultDataWithoutOutput(result: Event): JsonObject {
 function withoutOutputKey(detail: JsonObject): JsonObject {
   const rest: JsonObject = {};
   for (const [key, value] of Object.entries(detail)) {
-    if (key !== "output") rest[key] = value;
+    if (key !== "output" && key !== "log") rest[key] = value;
   }
   return rest;
 }

@@ -420,6 +420,26 @@ or an explicit `unavailable` reason; the UI never fabricates a number.
 Keyboard: `⌘⇧I` inspector, `⌘⇧1`–`⌘⇧4` tabs, arrow keys move the session/file
 selection, Enter activates, Escape closes the drawer/sheet.
 
+### 11.1 Right-pane substrate inspector (Being status + RDF/XML)
+
+The chat workspace right pane splits into an inspector top over the unchanged
+agentstream logs. The top shows a compact per-session Being status table over a
+collapsible RDF/XML tree of the main-graph union snapshot. Both refresh over
+SSE; the logs keep their existing snapshot-then-stream behaviour.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/being/status?sessionId=<ulid>` | Current `BeingStatus` snapshot (`revision`, `at`, Being/topic/turn/run/graph/memory/goals/plugins/lastSeq/graphRev). Unknown sessions are 404. |
+| `GET /api/being/status/stream?sessionId=<ulid>&from=<rev>` | SSE `being.status` frames (`id: <revision>`), session-scoped; reconnect with `from` to resume. Falls back to 5 s polling on SSE errors. |
+| `GET /api/graph/export?format=rdf-xml` | Current main-graph union RDF/XML snapshot (`{ rev, at, xml, truncated, bytes }`). `rev` is the graph write revision; oversized snapshots set `truncated: true`. |
+| `GET /api/graph/stream?from=<rev>` | SSE `graph.updated` frames. Small snapshots carry the full `xml`; oversized ones send a notice-only `{ rev, at, truncated }` frame and the client refetches `export`. |
+
+Config: `[graph] inspector_max_bytes` caps the union document (default 256 KiB;
+deterministic truncation by graph order). `revision`/`rev` equality short-circuits
+all renders; a transparent push never resets the operator's tree expansion (new
+nodes arrive collapsed, scroll is preserved). On narrow viewports the top
+collapses behind a Show/Hide inspector disclosure so the logs stay usable.
+
 ---
 
 ## 12. Index verification and repair

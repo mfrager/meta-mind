@@ -63,6 +63,45 @@ pub struct ToolResult {
     /// Error detail when `ok` is false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Internal tool log (observability only, never fed back as prompt content
+    /// except as `detail.log` in the agentstream `run.tool_result` row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+}
+
+impl ToolResult {
+    /// Success with no internal log.
+    pub fn ok(tool_call_id: impl Into<String>, payload: serde_json::Value) -> Self {
+        Self {
+            tool_call_id: tool_call_id.into(),
+            ok: true,
+            payload,
+            error: None,
+            log: None,
+        }
+    }
+
+    /// Failure with no internal log.
+    pub fn err(
+        tool_call_id: impl Into<String>,
+        payload: serde_json::Value,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool_call_id: tool_call_id.into(),
+            ok: false,
+            payload,
+            error: Some(error.into()),
+            log: None,
+        }
+    }
+
+    /// Attach an internal log (consumed by the yoagent bridge into
+    /// `detail.log`).
+    pub fn with_log(mut self, log: Option<String>) -> Self {
+        self.log = log;
+        self
+    }
 }
 
 /// An authorization decision for one tool call.
@@ -130,7 +169,7 @@ pub trait PolicyGate: Send + Sync + fmt::Debug {
 pub trait ContextService: Send + Sync + fmt::Debug {
     /// Compute the update applied before the next model request.
     async fn refresh_before_request(&self, run_id: &RunId)
-        -> Result<ContextUpdate, AgentLoopError>;
+    -> Result<ContextUpdate, AgentLoopError>;
 }
 
 /// Stores artifacts produced during a run.
