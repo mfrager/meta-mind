@@ -1,12 +1,64 @@
-# Metamind AI Primitive System — Detailed 12-Phase Implementation Plan
+# Metamind AI Primitive System — Detailed Implementation Plan (Phase 0 + 12 Phases)
 
-**Version:** 3.0 (RDF/OWL representation expansion)
+**Version:** 5.1 (process-hardened)
+**Supersedes:** v5.0. All v5.0 content is retained; this version reworks the *process* itself: it adds a feasibility spike, reorders risk, makes budgets enforceable, and tightens every phase's exit criteria from "green tests" to "measured outcomes".
 **Status:** Design proposal, implementation-ready. **Scope:** the AI primitive system as a *service provider* to the Metamind runtime and its yoagent loop — not a replacement loop, not a second agent.
 **Naming:** family implementations are `*Frame`: `ToolFrame`, `CodeFrame`, `MathFrame`, `KnowledgeFrame`, `AgentFrame`, `DevFrame`, `NavigationFrame`, `HarnessFrame`. Catalogs are `ToolFace`, `CodeFace`. Coordinators are descriptive: `ToolRequestOrchestrator` (HEART), `RepositoryAssembler` (LEGO), `RepositoryChangeCoordinator` (HERMES), `NeedDrivenSearchCoordinator` (ANTMAN), `HarnessComposer` (STITCH), `SourceLearn`.
 **Hard exclusions:** no latent communication between LLMs; no KV-cache exchange, export/import, concatenation, RoPE re-indexing, or shared-parameter inference backends. `AgentFrame` is text-and-artifact only.
 **RDF/OWL layer:** every critical structure in §2.3 (descriptor, version, interface, resource, dependency, constraint, task graph, activation, message, evidence, verification report, usage, publication, validation lineage) has an OWL class, an ABox mapping, a named graph, a shape check, and a load/store path through `cubecast`. §13 is normative: it fixes the TBox, the IRI grammar, the graph layout, the query catalog, the Rust interface, and the ontology test plan. §13.18 assigns the RDF increment of each of the twelve phases; an increment is part of that phase's exit gate.
+**Runtime plane:** §14 is normative for execution. It incorporates the runtime-extension design (`design/primitive/primitive_runtime1.md`): `RuntimeBackend`/`RuntimeManager`, per-session `ExecutionSession`, the PyO3 CPython backend with explicit interpreter-state semantics, the shared `RuntimeFilesystem` and staged-workspace model, the `python`/`node`/`runtime` shell commands, the unified meter, cancellation across loop → shell → interpreter, and the two-level backend/instance lifecycle. It keeps the Freehand constraint that these are *inside* the one `bash` tool, never additional model tools, and assigns a runtime increment to every phase (§14.17).
 
 Primary sources: `design/primitive/HEELO.html` (Jin et al., arXiv 2611.07461), `design/primitive/Freehand.html` (Zeng et al., arXiv 2612.02442), `design/primitive/primitive_design1.md`, `design/primitive/primitive_design2.md`.
+
+---
+
+## 0. Executive summary (new in v5.0)
+
+This plan specifies a reusable **AI primitive system** that ships as a *service provider* to the Metamind runtime and its single yoagent loop. It is not a second agent, not a replacement loop, and not a mandatory pipeline. Every HEELO mechanism (COMPOSE, EXECUTE, VERIFY, VALIDATE) is an available service invoked by the model or by host policy; the Freehand constraints (one `bash` tool, editable memory, host-enforced boundaries) are hard invariants verified in CI.
+
+**What you are building, in one paragraph.** A catalog of reusable, versioned, validated primitives (8 families) plus a runtime plane that lets the model run code in several languages through the one `bash` tool. Primitives carry their own competence (resident model or deterministic executor), communicate by directed messages, and are admitted to the library only through independent validation. Evidence decides verdicts; revision is selective; the model chooses whether to compose a graph at all.
+
+**The three numbers that gate everything.**
+- `B=3` default revision rounds (Tool/Dev), `5` per module (Code), `10` Lean compilations, `ρ=3` routings per need.
+- `24,000` activation token budget (Knowledge).
+- `1` model-facing tool. Any increase is a plan violation.
+
+**Non-negotiables (CI-enforced).** One tool (`check-single-tool.sh`); no latent/KV transport (`check-no-latent.sh`); static prefix budget (`check-static-prefix.sh`); descriptor/resource isolation (`check-descriptor-isolation.sh`); ontology sync and shapes (`check-ontology-sync.sh`, `check-ontology-shapes.sh`); O1–O17 each have a machine-checked test.
+
+**Build order.** P0 (spike) → P1 → P2 → P3 → P4 → P5 → P6 → P7 → P8 → P9 → P10 → P11 → P12. Milestones: M0 (end P0, spike green), M1 (end P4), M2 (end P6), M3 (end P8), M4 (end P11), M5 (end P12). P0 is a hard gate: no phase starts until the spike report is committed. A mechanism with a failed V-result is fixed or feature-flagged off — never silently kept.
+
+**How to use this document.** §1 is the contract (fidelity ledger). §2 is architecture. §3 is the test infrastructure you build once. §4 is the 12 phases (the work). §9 is the conformance matrix (paper element → phase → test). §10 is concrete schemas. §11 is rollout/flags. §12 is the V-experiment suite. §13 is the RDF/OWL layer (normative). §14 is the runtime plane (normative). Read §0, §1.2, §1.5, and §2.1 before touching code; the rest is reference.
+
+### 0.1 Document conventions (new in v5.0)
+
+- **MUST/SHOULD/MAY** are used in the RFC 2119 sense.
+- A *phase exit gate* is a set of executable assertions; "green" means CI passes them, not that a human reviewed them.
+- `PrimId`, `TaskId`, etc. are `Ulid` newtypes; never reuse a raw string where a typed id exists.
+- Cross-references use `§x.y` (section) and `Pn` (phase). `Vn` = validation experiment, `NCn` = negative control, `On` = obligation.
+- All paths are relative to the project root unless stated.
+- Code sketches are illustrative of the contract, not compilable as-is; the pinned crate versions in `Cargo.toml` are authoritative.
+
+### 0.2 What changed since v4.0 (new in v5.0)
+
+1. Restructured §4 phase headers to lead with **Inputs / Outputs / Dependencies / Exit artifacts** so a phase can be picked up cold.
+2. Added §0 executive summary, §0.1 conventions, §0.2 change log, and §17 implementation scaffold (crate tree, first-PR checklist, coding standards).
+3. Consolidated the 17 negative controls (NC1–NC17) into a single machine-readable table in §12.17 with owning phase and test file.
+4. Added a "decision record" (§18) capturing the non-obvious choices (IRI grammar, single task graph, staged workspace, in-process vs worker default) with rationale and revisit triggers.
+5. Tightened cross-references: every V-experiment and negative control now points at its owning phase and test file; obligations O1–O17 retain their primary-test mapping in §8 and gain CI-gate references where a gate exists.
+6. Added per-phase **Estimated effort** and **Risk** lines (rough, for planning only).
+7. No semantic change to the RDF TBox, the runtime traits, or the obligation set; v4.0 and v5.0 are interoperable at the design level.
+
+### 0.3 What changed since v5.0 (v5.1, process-hardened)
+
+1. **Added Phase 0 — Feasibility spike** (§4) that de-risks cubecast, PyO3, and bashkit-builtin integration before any phase commits; the spike is the only place a "no" answer may change the plan.
+2. **Composition is now explainable and reversible (P5):** every activation carries a `rationale` (≤280 chars, required at checkpoint) and `graph compose --dry-run` validates without scheduling.
+3. **Knowledge representation policy is versioned (P8):** policy changes produce a new version with provenance; staleness blocks activation rather than silently falling back.
+4. **Math self-advertisement gains a deterministic domain pre-filter (P10)** that is measured (not asserted) for recall 1.0, keeping the batched call within context as the library grows.
+5. **Harness admission gains an online path with a human review queue (P11)** alongside the offline pipeline; admission bar is identical, approver differs.
+6. **§11.7 rollback/disaster-recovery runbook** and **§11.8 observability schema** added; every event now carries a common envelope.
+7. **§13 core-vs-full load profile** lets early phases (P1–P4) load only `prim-core` + `prim-tool`, keeping family vocabularies out of deployments that do not use them.
+8. **Mutation testing layer (§3, layer 9)** added to catch gates that pass their mutants.
+9. Exit criteria tightened from "green tests" to "measured outcomes" where a V-experiment owns the mechanism.
 
 ---
 
@@ -65,6 +117,9 @@ This section is the contract the rest of the plan is checked against. If a phase
 - **O12 — harness decisions stay with the model.** No mandatory graph, no prescribed workflow, no threshold compaction, no fixed command timeout beyond the host ceiling.
 - **O13 — boundaries are host-enforced.** Permissions, sandbox, budget ceilings, and irreversible-action approvals do not depend on prompt obedience.
 - **O14 — one model path.** Every model call of every frame goes through `mm-agentstream::LlmGateway`; no frame holds provider credentials or an HTTP client.
+- **O15 — one loop, one execution tool.** Yoagent owns the control loop; the model receives exactly one execution tool (`bash`). Language runtimes, frames, and primitive services are *commands inside that shell*, never additional tool schemas. Test: the model-facing tool list is exactly one entry, asserted by schema snapshot and by a grep gate on tool registration.
+- **O16 — runtime substitutability.** A language is selected by name, a runtime by implementation (`python` → `cpython-pyo3` | `cpython-wasm` | `monty` | `python-worker`). Adding a backend must require changes only in its own crate and registration table: no change to the loop, the shell tool adapter, the frame registry, or the artifact interface. Test: the mock backend and a second real backend (Node) are added with a diff confined to their crates; the multi-language parity suite runs unchanged.
+- **O17 — durable state is files and artifacts, not interpreter memory.** Python globals, imported modules, and shell variables are conveniences; a restored session reproduces work from the workspace and the graph, never from a serialized interpreter. Test: restore with a fresh interpreter after a checkpoint, and the same artifacts and verification verdicts are produced.
 
 ### 1.3 Family mechanism matrix (the load-bearing detail per family)
 
@@ -82,7 +137,7 @@ This section is the contract the rest of the plan is checked against. If a phase
 ### 1.4 What is deliberately *not* built
 
 - **Agent latent transport.** The paper's Agent Primitives exchange KV caches on one shared model with RoPE re-indexing. Metamind's gateway serves API providers without cache access; re-creating this would require a private inference server and would violate O14. Replacement: the same three patterns with explicit `PrimitiveMessage` payloads (candidate text, critique, evidence) and a `KnowledgePool` of structural records. The *reported* effect of Agent Primitives (structure selection, not organizer model) is preserved and tested; the latent-transport mechanism and its ablation are out of scope.
-- **Paper numbers as acceptance thresholds.** We do not require 0.5134 delivery or 0.975 hit@5 on our fixtures. We require the *directional* effects and the *invariants* (O1–O14), plus reproducible measurement apparatus so real numbers can be obtained on real libraries.
+- **Paper numbers as acceptance thresholds.** We do not require 0.5134 delivery or 0.975 hit@5 on our fixtures. We require the *directional* effects and the *invariants* (O1–O17), plus reproducible measurement apparatus so real numbers can be obtained on real libraries.
 - **Mandatory HEELO-as-loop.** Eq. 4–6 are implemented as services invoked by the model or host policy, never as an obligatory pipeline. This is the Freehand reconciliation and is itself tested (Phase 12e "mandatory-graph" arm must show the predicted penalty).
 
 ### 1.5 Freehand constraints that gate every phase
@@ -103,8 +158,14 @@ mm-agent-runtime (coordinator: budgets, policy, lifecycle)
 mm-agent-yoagent loop  ──►  mm-agentstream::LlmGateway  ──►  provider   [only model path]
    │  one tool: bash (v1:bash:1)
    ▼
-RuntimeEnvironment (bashkit virtual | container OCI)
-   │  workspace/: task.json transcript.json state.json graph.json mailbox/ artifacts/ evidence/ scripts/ logs/
+RuntimeEnvironment facade (§14)
+   ├── Bashkit shell + VFS  ── builtins, pipelines, python/node/runtime/frame commands
+   ├── RuntimeManager       ── RuntimeBackend registry, language→runtime resolution, lifecycle
+   │      ├── cpython-pyo3  ── embedded CPython (persistent | fresh | worker)
+   │      ├── node          ── JavaScript/TypeScript backend
+   │      └── container     ── OCI isolation for untrusted code
+   │  workspace/: task.json transcript.json state.json graph.json mailbox/ artifacts/ evidence/
+   │              scripts/ logs/ memory/working.md runtime/meter
    │
    │  shell-invoked CLI + localhost service calls (never a model path)
    ▼
@@ -117,11 +178,18 @@ Primitive services: registry · discovery · messaging · verify · graph/schedu
    └──► evidence/, graph.json, mailbox/, internal.action events ──► agentstream (immutable) ──► SSE/snapshot
 ```
 
-Rules: frames never call the provider directly; frames never add model tools; frames write only their own artifacts plus `evidence/` and `mailbox/`; the coordinator owns budgets and lifecycle; the agentstream log is the audit record while `transcript.json` is the editable model copy.
+Rules: frames never call the provider directly; frames never add model tools; frames write only their own artifacts plus `evidence/` and `mailbox/`; the coordinator owns budgets and lifecycle; the agentstream log is the audit record while `transcript.json` is the editable model copy. The runtime plane has exactly one model-facing entry (`bash`); every language and every frame is reached as a command inside it, and the runtime manager is a dispatcher, not an orchestrator (§14.0).
 
 ### 2.2 Crates and dependency direction
 
 ```
+mm-runtime-manager     ← backend traits (RuntimeBackend/Request/Output/Context/Filesystem), registry,
+                         resolution, lifecycle; no shell, no yoagent dep
+mm-runtime-environment ← facade + ExecutionRequest/Result mapping over the manager (no shell, no frames)
+mm-runtime-python      ← manager, pyo3 (feature "python"); CPython embedding, GIL worker actor
+mm-runtime-node        ← manager, node/quickjs (feature "node"); second backend, proves O16
+mm-exec-session        ← environment, manager, workspace, meter, cancellation; session registry
+
 mm-primitive-core      ← no deps on frames; ids, descriptors, messages, evidence, budgets, errors
 mm-primitive-ontology  ← core, cubecast (features "graph", "owl"), mm-graph; TTL bootstrap,
                          encoders/decoders, shape checks, query catalog, export/import
@@ -232,7 +300,7 @@ pub struct TaskGraph { pub id: GraphId, pub task_id: TaskId,
 - **Object store** (content-addressed): implementations, contracts, source snapshots, Lean scaffolds, territory indexes, test bundles. `ArtifactRef{id,version,hash,media_type,size}` is the only handle that crosses a boundary.
 
 **Source-of-truth split (normative; specified in §13.2).** The graph bullet is not a cache. `cubecast` is the system of record for the semantic records — library primitives and versions, descriptors, publications, validation lineage, task graphs, activations, messages, evidence, verification reports, usage records, and provenance. The relational tables of §10.4 are the durable write-ahead journal for in-flight counters plus a materialized read model rebuilt from RDF; the workspace JSON files (`graph.json`, `state.json`, `evidence/`) are projections generated *from* RDF at each checkpoint and are never the source for a decision. A resume or a cross-task query must succeed with the workspace projections deleted.
-- **Workspace** (per task, model-visible): `task.json`, `transcript.json`, `state.json`, `graph.json`, `mailbox/`, `artifacts/`, `evidence/`, `scripts/`, `logs/`, `checkpoints/`.
+- **Workspace** (per task, model-visible): `task.json`, `transcript.json`, `state.json`, `graph.json`, `mailbox/`, `artifacts/`, `evidence/`, `scripts/`, `logs/`, `checkpoints/`, plus the runtime plane's `memory/working.md` (model-owned notes) and `runtime/meter` (§14.10). The first ten are projections or task records; `memory/` and `runtime/` are runtime-owned surfaces that the model reads and writes only through the shell.
 - **Immutable audit**: agentstream JSONL. Every frame action writes `internal.action{frame, primitive_id, version, node, outcome, usage}`; failures write `internal.error`; commits write `state.updated`.
 
 ### 2.5 CLI surface (the model's only door to primitives)
@@ -255,13 +323,19 @@ All commands are bounded-output, support `--json`, and never inject data into th
 
 `InvocationBudget{model_calls, input_tokens, output_tokens, wall_time, executions, cost_micros}`; per-task `ResourceBudget` aggregates invocations + revisions. Every frame returns `UsageRecord`; the coordinator enforces ceilings before each model call and each execution. Accounting distinguishes: library construction, composition/assessment, primitive execution, adaptation, verification, revision, publishing. Reports must let an evaluator recompute per-completed-task cost.
 
+A single per-session `MeterSnapshot` (§14.10) aggregates what the three planes know: LLM tokens/cost from the gateway, shell commands and workspace bytes from bashkit, runtime executions/CPU/wall from the runtime manager. It is the only object the model is shown (`runtime/meter`), it is append-only telemetry derived from the same events that produce `UsageRecord`s, and it is never an authorization input — the host's ceilings are checked independently before every call.
+
 ### 2.7 Concurrency and scheduling
 
 Graph nodes with satisfied dependencies run concurrently, bounded by `max_parallel`; message-only edges never block completion; artifact writes are staged then committed; per-artifact locks (component path, source region, territory) prevent conflicting writes; a global scheduler enforces round boundaries so verification observes a consistent `S_t`.
 
+The execution plane is deliberately less concurrent than the graph. One shell command per execution session at a time, and one execution per interpreter instance; concurrency comes from independent sessions and from the graph's parallel nodes calling the *service* API, not from sharing a shell. Interpreter access is an actor: a bounded command channel to one dedicated worker, no Tokio mutex held across a blocking call, no lock held across an `await` (§14.12).
+
 ### 2.8 Security
 
 Deny-by-default network/host; per-task `CapabilityGrant{filesystem,network,secrets,operations}`; frames receive least privilege (a ToolFrame gets only its tool's secret; a mining job gets no credentials); irreversible operations require policy approval independent of the model; all external calls logged with request/response hashes.
+
+Embedding CPython with PyO3 is an integration mechanism, not a sandbox (§14.13). In-process Python has the host process's file descriptors, environment, and native-extension capabilities, none of which bashkit's virtual shell constrains once a C extension is loaded. The default for model-generated Python is therefore the worker/container boundary; in-process execution requires an explicit host policy flag and a trusted-task marker. Credentials are brokered per request and never placed in the shell environment or a Python module global.
 
 ### 2.9 Error taxonomy
 
@@ -285,6 +359,7 @@ Fixtures pin: model responses (recorded), retrieval indexes, artifact hashes, cl
 6. **Evaluation/benchmark** — small but real task sets measuring the paper's directional effects.
 7. **Soak/perf** — concurrency, long-horizon memory, library-size scaling.
 8. **Ontology round-trip** — encode → store → query → decode → compare for every record type in §13.8, with golden TTL, hash equality, and shape-check coverage (positive and violating instance per check). This layer is what proves the RDF representation is load-bearing rather than an archive.
+9. **Mutation (v5.1)** — for every gate (grounding, preservation, commitment, contract, safety, ownership) and every verifier profile, a mutation harness flips one condition at a time (remove a check, weaken an assertion, swap a verdict) and asserts the gate still rejects. A gate that passes a mutant is a gate with no teeth; this is what prevents "green by weakening" from creeping in. Run nightly, not per-PR.
 
 ### 3.2 Fixtures and doubles
 
@@ -296,6 +371,9 @@ Fixtures pin: model responses (recorded), retrieval indexes, artifact hashes, cl
 - `LeanStub`: fast accept/reject oracle for CI plus a container-gated real Lean job.
 - `TerritorySet`: M territories with controlled evidence density and distractors.
 - `HarnessOpSet`: three control ops with contracts, one intentionally invalid.
+- `MockRuntime`: a `RuntimeBackend` that echoes source, returns scripted stdout/stderr/exit codes, records every request, and can fail on demand (unavailable, timeout, panic). Used to test dispatch without an interpreter.
+- `PythonHarness`: a real CPython instance behind a feature flag (`MM_PYTHON_LIVE=1`), with fixtures for globals persistence, `--fresh`, exception tracebacks, file exchange, hostile scripts, and a kill-the-worker case; skipped with a typed reason when CPython is absent, never silently passed.
+- `MultiLangHarness`: Python and Node backends over one workspace, used for the O16 substitution test (same artifact bytes from both paths).
 
 ### 3.3 CI gates (per PR and nightly)
 
@@ -306,6 +384,10 @@ cargo test --workspace                      # unit+property+contract+integration
 cargo test -p <crate> --features container-live   # MM_CONTAINER_LIVE=1, nightly
 cargo test -p mm-primitive-ontology         # encode/decode, shape checks, query catalog, reload
 cargo test -p mm-primitive-ontology --features cubecast-persistent   # RocksDB round trip
+cargo test -p mm-runtime-manager           # resolution, lifecycle, limits, cancellation (MockRuntime)
+cargo test -p mm-runtime-python --features python   # PyO3 backend; skipped with a reason if CPython absent
+cargo test -p mm-exec-session              # session isolation, workspace staging, meter
+scripts/check-single-tool.sh                # model-facing tool registry must contain exactly `bash`
 scripts/check-no-latent.sh                  # grep gate for KV/latent symbols
 scripts/check-static-prefix.sh              # fails if prompt/tool-schema tokens exceed budget
 scripts/check-descriptor-isolation.sh       # descriptor search must not load resources
@@ -328,13 +410,35 @@ Prompt injection inside tool output/documents; malicious tool response; truncate
 
 ## 4. The 12 phases
 
-Each phase is specified as: **Goal · Paper grounding · Design · Build steps · Interfaces · Config & defaults · Telemetry · Failure modes · Acceptance · Test plan (unit / property / contract / integration / adversarial / evaluation / perf) · Exit gate.**
+Each phase is specified as: **Goal · Paper grounding · Inputs (crates, files, flags) · Outputs (artifacts, APIs, CLI) · Dependencies (phases, external services) · Design · Build steps · Interfaces · Config & defaults · Telemetry · Failure modes · Acceptance · Test plan (unit / property / contract / integration / adversarial / evaluation / perf) · Exit gate · Exit artifacts (what must exist in the repo to call the phase done).** Inputs/Outputs/Dependencies/Exit artifacts are the v5.0 additions; they are derivable from the existing subsections but are now stated explicitly so a phase can be picked up cold.
 
-Every phase also carries one RDF increment, listed in §13.18: the record types it must encode, the graph it writes, the shape checks it must pass, and the queries it must answer. The increment is part of the phase's exit gate, not a parallel workstream, because a record that cannot be stored and reloaded cannot be audited, diffed, or reasoned about across tasks.
+Every phase also carries one RDF increment (§13.18) and one runtime increment (§14.17): the record types it must encode and the graph it writes, and the runtime capabilities its work depends on. Both are part of the phase's exit gate, not parallel workstreams, because a record that cannot be stored and reloaded cannot be audited, and a capability that cannot execute cannot be verified.
+
+---
+
+### Phase 0 — Feasibility spike (new in v5.1)
+
+**Goal.** De-risk the three integrations the whole plan depends on *before* any phase commits: cubecast round-trip of a primitive record, PyO3 embedding of CPython in the Metamind binary, and a bashkit custom builtin that dispatches to a Rust function. Nothing in P1–P12 is started until these three compile and pass a smoke test in CI.
+
+**Why this is a process improvement.** v5.0 assumed these worked. If cubecast's transaction semantics, PyO3's GIL model, or bashkit's builtin API surprise us in P2/P1, the cost is a rewrite of the substrate. A one-week spike converts an unknown into a measured constraint and pins the crate versions we actually need.
+
+**Inputs.** `cubecast` (rev `6660668`), `pyo3` (version chosen in spike), `bashkit` (version chosen in spike), a throwaway crate `mm-spike`.
+**Outputs.** `docs/spike-report.md` with: (a) cubecast encode→store→query→decode→compare result for one `Primitive` + `PrimitiveVersion` + `Dependency`, including export/reload into a fresh store; (b) PyO3 embedding smoke test printing `sys.version` and importing a stdlib module, on the CI OS; (c) bashkit custom builtin smoke test that receives args and returns stdout/stderr/exit; (d) chosen crate versions pinned in a spike `Cargo.toml`.
+**Dependencies.** none.
+**Exit artifacts.** spike report committed; `mm-spike` crate builds in CI on Linux (and macOS if targeted); a note in §11.2 listing the pinned versions.
+**RDF/runtime increment.** none — Phase 0 is pre-substrate; it produces constraints, not records.
+**Estimated effort.** 1 engineer-week. **Risk.** Medium — but it *removes* risk from P1–P2.
+
+**Hard gate.** If (a) fails, §13's RDF layer is re-scoped before P2 starts. If (b) fails, P1's Python runtime is feature-gated off and the plan ships bash-only until resolved. If (c) fails, the whole single-tool surface is re-evaluated. The spike is the only place where a "no" answer is allowed to change the plan; after it, the plan is fixed.
 
 ---
 
 ### Phase 1 — Freehand substrate: one shell, editable memory, meter
+
+**Inputs (new in v5.0).** `mm-prompt`, `mm-runtime-environment`, `mm-agentstream`, bashkit, container backends; no frame crates yet.
+**Outputs.** prompt template ≤250 words; `ExecRequest`/`ExecResult`; workspace initializer (§10.5 incl. `memory/working.md`, `runtime/meter`); transcript serializer; meter; `check-single-tool.sh`.
+**Dependencies.** none (substrate).
+**Exit artifacts.** golden prompt; golden meter footer; golden `ExecResult` JSON; tool-registry snapshot test.
 
 **Goal.** Fix the model-facing surface for the whole system: one `bash` tool with model-chosen timeouts, a ~200-word runtime description, an editable working-memory copy in native message format, a per-turn meter, and host-enforced boundaries. Nothing later may widen this surface.
 
@@ -343,6 +447,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 **Design.**
 1. **Prompt.** ≤250 words: what the environment is; that `bash` takes `command`, optional `timeout_s`, optional `cwd`; where `transcript.json`, `state.json`, `task.json`, `meter`, and `primitives` live; that primitives exist and are optional; what is forbidden by policy. No workflow, no tool preferences, no memory instructions, no verification ritual.
 2. **Execution.** `ExecRequest{command, timeout_s, cwd, env_allowlist}` → `ExecResult{exit_code, stdout_ref, stderr_ref, elapsed, timed_out, truncated, pids}`. Long output goes to files with a returned path plus a bounded preview; interactive sessions get handles with `stdin`, `poll`, `signal`; the model chooses duration up to `host_max_timeout`. Cancellation propagates to child processes.
+2a. **Runtime plane.** `RuntimeEnvironment` is a facade over bashkit plus a `RuntimeManager` (§14). The shell parses `python`, `node`, `runtime …`, `frame …`, and `primitives …`; the manager resolves a language to a registered `RuntimeBackend`, executes against the shared workspace, and returns a `RuntimeOutput` that the shell renders as an ordinary command result. No second model tool appears. P1 ships the trait, the mock backend, the session registry, and the unified meter; the real CPython backend lands behind `runtime.python.enabled` once its isolation mode is chosen.
 3. **Memory.** `transcript.json` is the provider-native message array (roles, tool calls, multimodal blocks) stored in the workspace and editable by ordinary shell commands. `agentstream` keeps the immutable record. A documented invariant: the model may rewrite its working copy but cannot delete evidence or audit records; `verify` reads evidence from `evidence/` and artifact hashes, not from the transcript.
 4. **Meter.** After each turn: context tokens, cumulative input/output tokens, cost estimate, elapsed, execution time, remaining budget, running processes, active primitives. Visibility only; ceilings enforced by the coordinator.
 5. **Boundaries.** Filesystem scopes, network policy, secret grants, per-run `RunLimits`, irreversible-action approvals. All host-side.
@@ -350,6 +455,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 **Build steps.**
 - 1.1 Rewrite the prompt template in `mm-prompt`; add a golden test asserting word count and absence of banned phrases ("first", "you must", "always", "step 1", "plan then").
 - 1.2 Extend `mm-runtime-environment` execution types with timeout/session/streaming-to-file; implement in both bashkit and container backends; keep the frozen `v1:bash:1` tool schema (only the argument schema gains optional fields).
+- 1.2a Add `mm-runtime-manager` (`RuntimeBackend`, `RuntimeRequest`/`Output`, registry, resolution, lifecycle) and `mm-exec-session` (session registry, workspace staging, meter); register `MockRuntime` and the `runtime list|info|health` command; add `check-single-tool.sh`. Details in §14.5–§14.8, §14.15.
 - 1.3 Workspace initializer with the layout in §2.4; transcript serializer that preserves native blocks and rejects lossy conversions.
 - 1.4 Meter computation from gateway usage + environment `ResourceUsage`; footer renderer; `meter snapshot` CLI.
 - 1.5 Audit separation tests: editing `transcript.json` must not alter `agentstream` records or `evidence/` hashes.
@@ -378,11 +484,16 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 - *Adversarial*: edit transcript to claim success while test fails → verification still fails; command that ignores SIGTERM → killed at host ceiling; huge output → no context blowup.
 - *Perf/soak*: 200-turn run with periodic transcript pruning; peak context bounded; no fd/process leaks.
 
-**Exit gate.** Freehand invariants A1–A3 and minimal-prefix budget are asserted in CI; every later phase inherits `check-static-prefix.sh`.
+**Exit gate.** Freehand invariants A1–A3 and minimal-prefix budget are asserted in CI; every later phase inherits `check-static-prefix.sh`. Runtime gates: O15 holds (one tool, snapshot-enforced), a mock-backed `runtime list` works in both bashkit and container, the session registry passes its isolation test, the meter reconciles with gateway usage, and `cargo test -p mm-runtime-manager -p mm-exec-session` is green.
 
 ---
 
 ### Phase 2 — Primitive substrate: identity, descriptor, registry, discovery
+
+**Inputs.** `mm-primitive-core`, `mm-graph`/substrate, artifact store, cubecast (features `graph`,`owl`).
+**Outputs.** `PrimitiveDescriptor`, `PrimitiveRegistry`, discovery service, `primitives` CLI, fixture primitives, migration scripts.
+**Dependencies.** P1 (workspace layout).
+**Exit artifacts.** round-trip tests; `check-descriptor-isolation.sh`; search latency report at 10k descriptors.
 
 **Goal.** A primitive can be registered, discovered, inspected, assessed, loaded, invoked, and versioned — with the catalog never entering the prompt and resources loaded lazily.
 
@@ -432,6 +543,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 ---
 
 ### Phase 3 — `ToolFrame`: natural-language invocation with resident grounding
+
+**Inputs.** P2 registry, resident model, `mm-runtime-environment`.
+**Outputs.** `ToolResource`, resolver + deterministic gate, executors (HTTP/process/script/MCP), session store, `ToolRequestOrchestrator`, `ToolFace` loader.
+**Dependencies.** P2, P4 (verify, partial).
+**Exit artifacts.** golden resolver prompts/outputs; 5-step nested integration test; V1 harness scaffold.
 
 **Goal.** The first complete resident-competence path: caller states a need; the `ToolFrame` grounds typed arguments against its own schema, validates, invokes, and returns a structured result with provenance.
 
@@ -485,6 +601,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 4 — VERIFY: independent, evidence-backed, authoritative
 
+**Inputs.** P1 exec, artifact store, policy gate.
+**Outputs.** `EvidenceStore`, `VerificationEngine`, profile registry, attribution engine, `verify` CLI, mandatory-check policy.
+**Dependencies.** P1.
+**Exit artifacts.** golden reports per profile; verdict combination table test; false-pass harness.
+
 **Goal.** A verification service whose verdict the model cannot override, with per-family profiles, direct-vs-suspected attribution, and usable revision guidance.
 
 **Paper grounding.** §3.3 `EXECUTE`/`VERIFY`, Eq. 5–6; `φ_t=(e_t,I_t,u_t)`; "a failed build or test sets `v_t=fail`, and no model judgment overrides it"; verification may run per-step, end-of-round, or as a primitive; App. E.3 (three-valued need assessment, false-pass measurement, hidden checks stronger than task grading); `primitive_design1.md` §11.
@@ -535,6 +656,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 5 — COMPOSE service: optional task graph, directed messages, round execution
 
+**Inputs.** P4 verify, P2 registry.
+**Outputs.** `TaskGraph`, scheduler, message bus, revision manager, incremental composer, demand counters.
+**Dependencies.** P2, P4.
+**Exit artifacts.** golden `graph.json`; messaging same-round test; `graph abandon` test; V3/V7 scaffolds.
+
 **Goal.** Implement HEELO's composition mechanism as a service the model may use: an activation set with localized requests, dependency edges that carry results and messages, round-scoped execution, and evidence-driven replanning — while direct shell work and single-primitive calls remain fully supported.
 
 **Paper grounding.** Eq. 4 and Eq. 6; §3.3 ("a primitive sees only the request it is handed"; a dependency carries an earlier result, a message, or state; a need with no covering primitive is left to the harness itself); Prop. 3.1 premises (activation only by routing one unresolved need, ≤ρ routings); §5.3 (excess activation *lowers* accuracy: 9.6→28.7 calls and −1.2..3.0 points); `primitive_design1.md` §§7–8 (acyclic dataflow, message-only edges, SCC checks, iteration limits).
@@ -544,6 +670,8 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 2. **Composition inputs.** `COMPOSE(q, C_t; L, Π_{t-1}, φ_{t-1})` may be driven by: the model editing `graph.json` directly; the incremental helper (`compose step --need "..."`); or a host-policy planner for structured tasks. All three write the same structure and pass the same validator.
 3. **Incremental procedure.** need → retrieve candidates over descriptors → per-candidate assessment → pick → write localized request → add edges for results/requirements → run → extend as new needs appear. Composition never requires a complete upfront plan.
 4. **Validation.** Reachability of every node from an entry; termination node(s) or explicit "until verification passes" bound; acyclic dataflow channels; message-only edges exempt from ordering; SCC detection; per-node attempt limits; global `max_nodes` and `max_rounds`.
+4a. **Composition budget and explainability (v5.1).** Every activation records not only `need_id` and `routing_index` (already in §1.3 demand accounting) but a `rationale: String` (≤280 chars) stating *why this primitive covers this need*. The rationale is shown in `graph explain` and is required for any node that survives into a checkpoint; a node with an empty rationale is rejected at validation. This turns "the model activated 12 nodes" into an auditable decision rather than a number, and is what makes the mandatory-graph arm in V4/V7 *interpretable* when it loses.
+4b. **Dry-run compose (v5.1).** `graph compose --dry-run` runs COMPOSE fully (retrieve → assess → pick → write requests → validate) but stops before scheduling, returning the proposed graph and its demand counters. The model (or a host policy for a declared task class) can inspect and edit before committing. This is the mechanism by which "the model chooses" (O12) is made *cheap*: composition is reversible until `graph run`.
 5. **Round execution.** Topological scheduling with parallelism; each node receives `PrimitiveContext{predecessor results, inbound messages, task state slice, budget}`; messages delivered to recipients before the round ends (so a requirement discovered mid-round can be satisfied in the same round); artifact writes staged; at round end `EXECUTE` integrates `S_t`, then `VERIFY`.
 6. **Revision.** `φ_t` is merged into `C_{t+1}`; revision may (a) change a node's localized request, (b) re-activate an implicated primitive with new context, (c) activate newly implicated primitives, (d) drop nodes no longer needed, (e) reframe a need for navigation, (f) escalate. Unaffected nodes and artifacts keep their state and hashes; revision budget `B` configurable, default 3.
 7. **Abandon.** `graph abandon` returns control to direct execution with all artifacts preserved; the graph is archived for audit but stops running.
@@ -559,7 +687,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 **Interfaces.** `mm-primitive-runtime::{GraphStore, Scheduler, RevisionManager, ComposeHelper}`, `mm-primitive-messaging::MessageBus`.
 
-**Config.** `graph.max_nodes=32`, `graph.max_parallel=4`, `graph.max_rounds=8`, `graph.revision_budget=3`, `messages.same_round_delivery=true`, `graph.requires_entry_point=true`.
+**Config.** `graph.max_nodes=32`, `graph.max_parallel=4`, `graph.max_rounds=8`, `graph.revision_budget=3`, `messages.same_round_delivery=true`, `graph.requires_entry_point=true`, `graph.rationale_max_chars=280`, `graph.dry_run=true`.
 
 **Telemetry.** `graph.created/edited/validated/abandoned`, `graph.round{round,nodes_run,edges_fired,messages}`, `graph.revision{trigger,implicated,preserved}`, `graph.demand{A_q,K,D,rho}`.
 
@@ -581,6 +709,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 ---
 
 ### Phase 6 — `DevFrame`: repository components as active participants
+
+**Inputs.** P5 messaging/graph, P4 verify, repository fixture.
+**Outputs.** `RepositoryIndex`, activation planner, component editor, message templates, execution harness, diagnoser, snapshot/transaction layer.
+**Dependencies.** P5.
+**Exit artifacts.** golden activation plan + diagnosis `φ`; cross-file type-change integration test; V6/V8 scaffolds.
 
 **Goal.** Each repository component becomes a primitive that owns its artifact, edits only itself, and routes interface-change requirements to the components that must follow — with repository-level verification and diagnosis.
 
@@ -631,6 +764,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 7 — `CodeFrame`: components that adapt themselves
 
+**Inputs.** P6 repo infra, P2 registry, sandboxed mining host.
+**Outputs.** mining pipeline, `ComponentContract`, compatibility checker, `assess`/`adapt`, carried-test runner, assembler coordinator.
+**Dependencies.** P6, P2.
+**Exit artifacts.** golden component pack + adapt prompt + delivery report; Eq. 11 evaluation module.
+
 **Goal.** Reuse becomes adaptation: a component owns its implementation, contract, dependency closure, carried tests, and provenance, and rewrites itself for the target repository; the assembler handles cross-component compatibility.
 
 **Paper grounding.** Code family (§3.4, App. B.2, C.2, D.2); `a_i=(C_i,I_i,D_i,V_i,X_i)` + resident `M_i`; `RepositoryAssembler` COMPOSE = DECOMPOSE capability requirements → top-two candidates assess → MATCH smallest mutually compatible set; adaptation reruns `V_i` and sends consumers `μ_{i→j}`; execution feedback synthesizes target tests; DIAGNOSE realizes VERIFY; revision ≤5 rounds per module; delivery metric Eq. 11 with admissibility `c(T)−f(T) ≥ 5`, execution completion, provenance confirming tests exercised generated code; field ablation: generic editor 0.4093 → +V,I,X,D 0.5039; withholding `V_i` → 0.4796; read-only context 0.3544; vendored unchanged 0.3430; structured-schema adaptation 0.4974; `GPT-OSS-20B` resident+diagnosis keeps 95.1% at −24% cost.
@@ -675,6 +813,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 8 — `KnowledgeFrame`: persistent source-grounded models
 
+**Inputs.** P4 verify, `mm-graph`, source ingestion.
+**Outputs.** `SourceModel`, construct/SelfLearn/TaskLearn jobs, grounding + preservation gates, representation policy, activation service, RDF projection.
+**Dependencies.** P4.
+**Exit artifacts.** golden source model + activation bundle; V9 harness scaffold.
+
 **Goal.** One authoritative source gains a persistent, revisable, cited model that carries reusable understanding into many tasks — while the source stays the authority for facts.
 
 **Paper grounding.** Knowledge family (§3.4, App. B.4, C.4, D.4); resource = source model `M` organized around entities with units citing `D`; COMPOSE = activation `A_B(M,q)` (whole model if it fits `B=24k` tokens, else task-relevant regions); solver `ŷ = F(q, R(D,q), A_B(M,q))`; Self-Directed Source Learning deepens unresolved aspects and connects knowledge fragmented across entities; Task-Guided Source Learning revises regions implicated by incorrectly answered guidance tasks and recalibrates `M` under a learned representation policy; grounded source reconstruction = VALIDATE (reject unless the source supports it **and** previously supported meaning is preserved); audit numbers: 13.3%/3.3% unsupported units in two models, 65.0%→84.2% fully supported after learning; gain concentrated on touched regions (+14.9pp) but also untouched (+12.1pp).
@@ -684,6 +827,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 2. **Stage 1 Construct.** Partition into regions (documents: sections/chapters; code: modules/deps; specs: clauses), identify entities, extract relations/procedures/conditions, attach citations, mark coverage gaps explicitly.
 3. **Stage 2 SelfLearn.** For each region: list what the model does not explain well (missing mechanisms, exceptions, cross-entity links), read the source, add/repair units, connect fragmented knowledge across entities. No task signals used.
 4. **Stage 3 TaskLearn.** Guidance tasks with known outcomes; on a wrong answer, locate the implicated regions, **reconstruct from the source** (never memorize the answer), then re-run the guidance task. A "representation policy" records which representation (units granularity, indexing keys, activation ordering) worked; recalibration changes representation, not facts.
+4a. **Representation policy as a versioned artifact (v5.1).** The policy is not a hidden config flag; it is a first-class `RepresentationPolicy{version, granularity, indexing_keys, activation_ordering, evidence}` node in RDF, versioned like a primitive. A TaskLearn run that changes the policy produces a new policy version with a `prov:wasDerivedFrom` edge to the prior one and a `ValidationRecord` showing the guidance-task delta. Activation reads the *latest policy version pinned to the source model version*, so a policy change never silently rewrites an existing model. **Staleness:** if the source version advances (§13), the policy is marked `stale` and TaskLearn re-runs before the model is used; a stale policy blocks activation (returns `Inconclusive`), never a silent fallback to the old policy.
 5. **Grounding gate.** For each proposed unit: cited spans must entail the statement (span-level check + model judge with the excerpt only); negative claims require a passage that states the denial; unsupported ⇒ reject.
 6. **Preservation gate.** Before committing a rewrite: every previously supported meaning must remain represented (directly, by entailment, or by a broader unit). Failure ⇒ withhold the update and report which meaning would be lost.
 7. **Activation.** If the whole model fits budget, activate it; otherwise select relevant regions while preserving internal structure (no fragment soup), plus direct retrieval `R(D,q)` from the source. Return `ActivatedKnowledge{model_fragments, source_evidence, unresolved_questions, budget_used}`.
@@ -720,6 +864,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 ---
 
 ### Phase 9 — `NavigationFrame`: need-conditioned search over large spaces
+
+**Inputs.** P2 registry, retrieval index, territory fixtures.
+**Outputs.** partitioner, `WorkerCard`, `NavigationWorker`, Need Graph, two-stage router, recovery policies, synthesis engine.
+**Dependencies.** P2.
+**Exit artifacts.** golden WorkerCards + Need Graph snapshots + synthesis report; V3/V10 scaffolds.
 
 **Goal.** Search cost follows unresolved needs, not corpus size: a fixed territory map, a revisable Need Graph, one-need-at-a-time routing, and recovery that moves the need rather than rebuilding the map.
 
@@ -768,6 +917,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 10 — `MathFrame`: self-advertised method selection with Lean authority
 
+**Inputs.** P2 registry, Lean runner (sandboxed), contract corpus.
+**Outputs.** `MethodContract`, batched self-advertisement, commitment gate, tiered ranker + runoff, Lean loop, cheat detector, admission pipeline.
+**Dependencies.** P2.
+**Exit artifacts.** golden proposal/ranking + Lean diagnostic mapping + admission record; V5 harness scaffold.
+
 **Goal.** Proof methods compete by committing to how they would prove *this* goal; ranking is deterministic and auditable; Lean alone decides success.
 
 **Paper grounding.** Math family (§3.4, App. B.3, C.3, D.3); Method Contract with parameters, `Pre_c`, target `G_c` + action, scaffold `S_c`, obligations `Obl_c`; COMPOSE = one batched self-advertisement over the **whole** library (each contract proposes target, action, required facts); commitment gate demotes vague/unsupported main nominations; tiered ranking; optional runoff over the top ten; prover applies the top contract; Lean compiles each attempt and errors drive whole-proof repair within ten compilations; 82 contracts admitted only when their Lean artifacts compile; results: hit@5 0.975 (Terra) / 0.950 (Luna), runoff hit@1 0.725, downstream Putnam 5.8%→12.5%, IMO 10.0%→15.0%; Prop. 3.3(ii): reranking a similarity top-10 pool is capped by pool recall.
@@ -775,6 +929,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 **Design.**
 1. **Contract.** `MethodContract{id, name, description, parameters, typical_target, applicability, exclusions, preconditions: FormalCondition[], target: FormalStatement, action: ProofAction, scaffold: LeanArtifactRef, residual_obligations: FormalObligation[], verified_material, verification_record}` with the invariant `Pre_c(θ) ∧ Obl_c(θ) ⇒^{Action_c} G_c(θ)`.
 2. **Two-sided representation.** Selection side: name, explanation, typical target, when it applies, when it does not, verified-material manifest, id. Execution side: scaffold, compiled worked example, Mathlib declarations, formal preconditions, obligations, target, verification record. The selector never sees Lean source; the prover never sees ranking rationale.
+2a. **Domain pre-filter (v5.1).** Before self-advertisement, a deterministic filter (Lean domain tags + problem-type classifier on the goal's head symbol) removes contracts whose declared domain cannot apply, *without* removing any contract the classifier is uncertain about (uncertain contracts stay). This is not a top-k pre-cut and does not escape the Prop. 3.3 pool-recall argument, because the filter is over declared applicability, not similarity; its recall is measured in V5 and must be 1.0 on the labelled set. The pre-filter exists only to keep the batched call within the model's context window as the library grows past ~200 contracts; below that size it is a no-op.
 3. **Self-advertisement.** One batched call over all contracts' selection sides: each returns `MethodProposal{target_instance, action, required_facts, supporting_evidence, offers, role: Main|Support, score}`. No top-k pre-cut (this is what escapes the retrieval ceiling).
 4. **Commitment gate (deterministic).** Accept a `Main` proposal only if: the contract offered itself; the target instance is grounded in the actual goal (matched subterm/statement); the action names a concrete operation; supporting evidence cites verified material. Otherwise demote to `Support`. Then rank lexicographically by (role tier, score, stable id) — deterministic ties.
 5. **Runoff (optional).** Reconsider adjacent top-10 proposals pairwise; the lower-ranked proposal is re-examined against the one above it and swapped if it proposes a better fit. Budget-bounded.
@@ -814,6 +969,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 
 ### Phase 11 — `HarnessFrame`: validated control operations and a deterministic harness compiler
 
+**Inputs.** P4 verify, coordinator policy hooks, op SDK.
+**Outputs.** scope/contract schema, composer, deterministic compiler, typed execution plan, guard enforcement, deficiency mining, admission pipeline.
+**Dependencies.** P4.
+**Exit artifacts.** golden intents/diagnostics/compiled plan/guard report; V4 harness scaffold.
+
 **Goal.** Task harnesses are compiled from implemented, tested, scope-declared control operations — never generated control code per task — with a deterministic compiler, structural validation, and seed fallback.
 
 **Paper grounding.** Harness family (§3.4, App. B.8, C.8, D.8, E); resource = implemented control op fixed at test time; interface = application scope + composition contract (inputs, outputs, setup, dependencies); COMPOSE runs **before** the actor's first request: composer `π` reads the whole catalog and either keeps the seed graph or returns a composition intent; deterministic compiler `K` wires intent into `G_seed` with contract dependencies, `Π_0 = K(G_seed, π(q,c_q;G_seed,L), L, c_q)`; invalid candidate returns diagnostics for bounded correction, else seed is kept; in-run verification/repair primitives return failed checks to the actor; development agent mines the library from failed trajectories and admits candidates that pass mechanism tests **and** improve matched runs; results: 80.5% vs 76.0% best fixed vs 73.3% random on SWE-bench Verified; TB2 72.2%; composition cost 2.7–4.3% of one actor attempt; an oracle writing the whole harness would cost ~543×/638× more.
@@ -828,6 +988,7 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 7. **Runtime enforcement.** Compiled checks run host-side around actor actions; the actor cannot disable them by editing a script or ignoring an instruction. State Guard snapshots/restores protected paths; First-Failure Localizer marks the first failing op; Check Replay re-runs named checks.
 8. **In-run feedback.** Verification/repair ops feed failed checks back to the actor as tool results (not prompt rules), preserving Freehand's "evidence, not instruction" stance.
 9. **Library development.** Offline: run baseline actor on development tasks → collect failed trajectories → cluster deficiencies → propose a mechanism → implement → write mechanism tests → matched A/B runs with and without → admit only on tests + positive matched delta → assign scope + contract.
+9a. **Online admission with human review (v5.1).** The offline pipeline is the *only* path that admits without review. An operator may also submit a candidate directly (`library validate --candidate`, then `library publish`), which enters a **review queue** (`publish.review_queue=true` by default) requiring: (i) mechanism tests green, (ii) scope + contract declared, (iii) a matched A/B run on at least 5 development tasks showing non-negative delta, (iv) a human approval recorded as `prov:Agent` with identity. Online candidates are versioned and immutable like offline ones; the only difference is the approver. This keeps the library growing between offline mining runs without weakening the admission bar, and makes the admission decision auditable (who approved, when, on what evidence).
 
 **Build steps.**
 - 11.1 Scope/contract schema + op SDK + three initial ops (State Guard, First-Failure Localizer, Check Replay) with behavioral tests.
@@ -860,6 +1021,11 @@ Every phase also carries one RDF increment, listed in §13.18: the record types 
 ---
 
 ### Phase 12 — `AgentFrame` (text-only), revision, publishing, autonomy, and joint evaluation
+
+**Inputs.** P5 messaging, P4 verify, P2 registry, P1–P11 outputs.
+**Outputs.** Review/Voting/Planning patterns, Organizer + Knowledge Pool, revision manager + ledger, publish pipeline, autonomy profiles, evaluation harness, real-world task suite.
+**Dependencies.** P2–P11.
+**Exit artifacts.** pattern transcripts; revision ledger; validation report; evaluation report; V11/V12 scaffolds.
 
 **Goal.** Close the loop: reusable multi-agent *patterns* coordinated by explicit messages, a selective revision service, a trustworthy publish path, capability-aware scaffolding, and the measurement apparatus that validates the whole design.
 
@@ -925,7 +1091,7 @@ Real-world analogue: 40+ tasks with pre-registered, human-checkable pass criteri
 - *Evaluation*: full arm matrix + mechanism ablations + real-world suite. Report per-arm acceptance, cost/success, time, activations, false-pass rate; include the mandatory-graph penalty and the retrieval-ceiling contrast.
 - *Perf*: 8 concurrent tasks over one shared library; no cross-task contamination; library read latency p95 < 50 ms.
 
-**Exit gate.** All O1–O14 have a passing test or an explicit documented exception; evaluation report generated from a clean run; latent gate green.
+**Exit gate.** All O1–O17 have a passing test or an explicit documented exception; evaluation report generated from a clean run; latent gate green.
 
 ---
 
@@ -956,7 +1122,7 @@ Real-world analogue: 40+ tasks with pre-registered, human-checkable pass criteri
 
 ## 7. Delivery order, milestones, definition of done
 
-Order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. Rationale: 1–2 are the substrate every frame needs; 3 is the smallest complete resident-competence proof; 4 makes evidence authoritative before any multi-step work; 5 provides composition/messaging used by 6–11; 6–11 build families in increasing infrastructure cost (repo → mining → source models → territories → Lean → compiler); 12 closes with patterns, publishing, autonomy, and evaluation.
+Order: 0 (spike) → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. Rationale: 0 de-risks the three integrations everything else depends on; 1–2 are the substrate every frame needs; 3 is the smallest complete resident-competence proof; 4 makes evidence authoritative before any multi-step work; 5 provides composition/messaging used by 6–11; 6–11 build families in increasing infrastructure cost (repo → mining → source models → territories → Lean → compiler); 12 closes with patterns, publishing, autonomy, and evaluation. No phase may start before the previous one's exit gate is green, except that 6–11 may proceed in parallel once 5 is green if staffed.
 
 Milestones:
 - **M1 (end P4):** shell + registry + tool grounding + authoritative verification; demonstrable NL→ground→invoke→verify→revise on a tool task.
@@ -965,7 +1131,27 @@ Milestones:
 - **M4 (end P11):** all eight families implemented; compiler + guard enforced.
 - **M5 (end P12):** publish pipeline, autonomy profiles, full ablation matrix, real-world suite report.
 
-Definition of done for the programme: every obligation O1–O14 has a machine-checked test; every phase exit gate is in CI; the fourteen V-experiments (§12) have reports with pass/fail verdicts and the fourteen negative controls all reject; the evaluation report is reproducible from a clean checkout with recorded fixtures; the latent gate is green; no model-facing tool beyond `bash` has been added; the system can run a task with zero primitives, one primitive, or a composed graph, and the model chooses. For the RDF layer specifically: every record type in §13.8 round-trips with equal `jsonHash` and `rdfHash`; all S1–S22 shape checks have a passing and a violating fixture; a paused task resumes correctly with its workspace projections deleted; and the ontology release loads idempotently into a fresh store and into a store already at the previous release.
+### 7.1 Per-phase effort and risk (rough, for planning only; new in v5.0)
+
+| Phase | Effort (engineer-weeks) | Risk | Primary risk driver |
+|---|---|---|---|
+| P0 Feasibility spike | 1 | Medium | integration surprises (de-risks P1–P2) |
+| P1 Freehand substrate | 3–5 | Medium | prompt regression, exec edge cases |
+| P2 Primitive substrate | 4–6 | Medium | ontology/RDF integration, perf at 10k |
+| P3 ToolFrame | 5–7 | Medium | resolver reliability, clarification UX |
+| P4 VERIFY | 3–5 | Low | evidence collection breadth |
+| P5 COMPOSE | 6–8 | High | scheduler correctness, revision policy |
+| P6 DevFrame | 6–9 | High | index accuracy, cross-file propagation |
+| P7 CodeFrame | 8–12 | High | mining quality, adaptation safety |
+| P8 KnowledgeFrame | 8–12 | High | grounding/preservation gates, cost |
+| P9 NavigationFrame | 5–8 | Medium | demand invariants, recovery tuning |
+| P10 MathFrame | 6–10 | High | Lean environment, cheat detection |
+| P11 HarnessFrame | 6–9 | High | compiler correctness, guard enforcement |
+| P12 AgentFrame + publish + eval | 8–12 | Medium | ablation harness, real-world suite |
+
+Effort assumes one engineer full-time with recorded model doubles available; V-experiments are included in the phase that owns them.
+
+Definition of done for the programme: every obligation O1–O17 has a machine-checked test; every phase exit gate is in CI; the sixteen V-experiments (§12) have reports with pass/fail verdicts and the seventeen negative controls all reject; the evaluation report is reproducible from a clean checkout with recorded fixtures; the latent gate is green; no model-facing tool beyond `bash` has been added; the system can run a task with zero primitives, one primitive, or a composed graph, and the model chooses. For the RDF layer specifically: every record type in §13.8 round-trips with equal `jsonHash` and `rdfHash`; all S1–S22 shape checks have a passing and a violating fixture; a paused task resumes correctly with its workspace projections deleted; and the ontology release loads idempotently into a fresh store and into a store already at the previous release. For the runtime plane: exactly one model tool exists; a second backend (Node) is addable without touching the loop, the shell adapter, the frame registry, or the artifact interface; Python scripts execute through bashkit with correct stdout/stderr/exit semantics; `--fresh` and persistent modes are distinguishable by test; cancellation terminates a non-cooperative script within the host deadline; a restored session with a fresh interpreter reproduces the same artifacts; and no cross-session interpreter state is observable.
 
 ## 8. Requirement → test traceability
 
@@ -985,6 +1171,9 @@ Definition of done for the programme: every obligation O1–O14 has a machine-ch
 | O12 decisions with model | P1 prompt gate; P5 mandatory-graph arm; P12d profile invariance |
 | O13 host boundaries | P1 ceiling tests; P11 guard bypass; P4 mandatory checks |
 | O14 one model path | workspace-wide grep/CI gate on provider clients in frames; gateway journaling test |
+| O15 one loop, one tool | P1 tool-registry snapshot; `check-single-tool.sh`; no `execute_python`/`execute_frame` schema anywhere |
+| O16 runtime substitutability | P1 mock→Node backend addition diff confined to its crate; multi-language parity suite; §14.18 V15 |
+| O17 files not interpreter memory | P1 restore-with-fresh-interpreter test; §14.18 V16; checkpoint/resume suite |
 
 ---
 
@@ -1156,7 +1345,7 @@ CREATE TABLE usage (task_id TEXT, scope TEXT, primitive_id TEXT, model_calls INT
 
 ### 10.5 Workspace contract
 
-`task.json` (request, acceptance criteria, constraints, budget, capability grant), `state.json` (integrated task state summary + artifact index), `graph.json` (above), `mailbox/` (messages), `artifacts/` (content-addressed by hash, human-readable aliases in `state.json`), `evidence/` (evidence + reports, one file per record), `scripts/` (model-authored), `logs/` (exec output), `checkpoints/` (snapshots referenced by id), `transcript.json` (editable model copy). Invariants: `artifacts/` and `evidence/` are append-only; checkpoint ids are immutable; deleting `transcript.json` never loses task state.
+`task.json` (request, acceptance criteria, constraints, budget, capability grant), `state.json` (integrated task state summary + artifact index), `graph.json` (above), `mailbox/` (messages), `artifacts/` (content-addressed by hash, human-readable aliases in `state.json`), `evidence/` (evidence + reports, one file per record), `scripts/` (model-authored), `logs/` (exec output), `checkpoints/` (snapshots referenced by id), `transcript.json` (editable model copy), `memory/working.md` (model-owned notes, §14.11), `runtime/meter` (read-only meter rendering, §14.10). Invariants: `artifacts/` and `evidence/` are append-only; checkpoint ids are immutable; deleting `transcript.json` never loses task state.
 
 ### 10.6 Event schema additions to agentstream
 
@@ -1191,6 +1380,10 @@ graph.enabled, graph.auto=false
 verify.authoritative=true
 publish.enabled, publish.auto=false
 autonomy.profile=minimal
+runtime.python.enabled, runtime.python.mode=persistent|fresh|worker
+runtime.node.enabled
+runtime.isolation=worker|container|in-process   # default worker; in-process requires a trusted task
+runtime.max_instances=4, runtime.max_concurrent_executions=2
 ```
 
 Every flag has a documented off-behavior and a test that the off-behavior equals the pre-phase behavior (no accidental dependency).
@@ -1215,6 +1408,32 @@ Tool resolution p95 ≤ 2 s; discovery search p95 ≤ 100 ms at 10k descriptors;
 ### 11.6 Migration and compatibility
 
 Existing Metamind behavior is preserved: the `v1:bash:1` tool revision stays; prompts change only in P1 and are golden-tested; workspace additions are additive (`graph.json`, `mailbox/`, `evidence/` absent until used); agentstream new event types are additive and older readers must ignore unknown kinds. Registry schema is versioned (`mm.registry.v1`) with forward migrations; published primitive versions are never rewritten, only superseded.
+
+### 11.7 Rollback, downgrade, and disaster recovery (v5.1)
+
+- **Phase-level rollback.** Every phase ships behind its own feature flag (§11.2) defaulting to the pre-phase behavior. Rolling back a phase means flipping its flag off and re-running the phase's exit-gate tests in the off state; no data migration is required because flags are additive.
+- **Ontology downgrade.** Refused unless the operator passes `--allow-downgrade` *and* the store has no catalog or task graphs (§13.4). Forward-compatible additions are the only in-place change; breaking releases require a migration script shipped in `ontology/primitive/migrations/<from>-to-<to>.rs` that is run by `library ontology migrate` and is itself tested by round-tripping a fixture store through it.
+- **RDF corruption.** Recovery is export→reload: `library ontology export --nq` produces a full N-Quads dump; `library ontology load --from <dump> --fresh-store` rebuilds. V13 measures this path. The relational journal is replayed at boot for any row still present (§13.2), so a crash mid-transaction loses at most the open round.
+- **Workspace projection loss.** `graph.json`/`state.json`/`evidence/` are regenerated from RDF on resume (§13.2); deleting them is never a data-loss event. A resume test (V13 arm (c)) deletes them deliberately.
+- **Interpreter state loss.** By O17, a restored session never depends on interpreter memory; a fresh interpreter reproduces artifacts from the workspace (V16). There is no "save interpreter" step.
+- **Library bad admission.** A published version is immutable (R5), but a *withdrawal* timestamps the publication and records the reason; discovery excludes withdrawn versions; historical tasks still resolve the exact version. Withdrawal requires a `ValidationRecord` citing the defect and is itself a published record.
+
+### 11.8 Observability schema (v5.1)
+
+Every event in §10.6 carries a common envelope so dashboards and alerts are uniform:
+
+```
+{ "ts": "<RFC3339>", "run_id": "<ulid>", "task_id": "<ulid|null>", "session_id": "<ulid|null>",
+  "frame": "<family|null>", "primitive_id": "<iri|null>", "version": "<semver|null>",
+  "node": "<node|null>", "round": <int|null>, "outcome": "<ok|fail|inconclusive|...>",
+  "usage": { "model_calls":..,"input_tokens":..,"output_tokens":..,"cost_micros":..,"wall_ms":.. },
+  "detail": { ... bounded ≤4KB, no secrets, no full tool output } }
+```
+
+- `detail` is bounded and artifact-referenced for large payloads (§10.6).
+- All frames emit through `mm-agentstream` only; no frame opens its own log file or HTTP endpoint.
+- Alerts (§11.3) are defined over this schema: false-pass rate, `|A_q|/D(q)` drift, graph-validation spike, guard-restoration events, latent-gate violation.
+- A new metric requires a schema change (PR reviewed) so dashboards cannot silently drift.
 
 ---
 
@@ -1350,7 +1569,25 @@ Unit and integration tests prove the code does what the design says. The V-suite
 **Pass criteria.** RDF-only set equality on 500/500 queries; p95 ≤ 250 ms, p99 ≤ 600 ms; zero stale hits in the cache arm (generation bump is observable); cache arm not slower than the index arm beyond 10%.
 **Statistics.** per-query exact equality; latency quantiles with bootstrap CIs.
 
-### 12.15 Negative controls (must fail)
+### 12.15 V15 — runtime substitutability is real
+
+**Hypothesis.** A second language backend can be added without touching the loop, the shell adapter, the frame registry, or the artifact interface, and produces byte-identical artifacts for an equivalent transformation.
+**Fixtures.** Ten small data transformations implemented twice (Python and Node) over the same inputs; a diff audit of the change that adds the Node backend; 40 scripted `bash` sessions that select the backend by language name.
+**Arms.** Python-only; Python + Node registered; Node added by a patch that also touches the shell adapter (the anti-pattern).
+**Metrics.** files changed per added backend by crate; artifact hash equality; command exit/stdout parity; session startup cost; number of model-visible tools.
+**Pass criteria.** The clean addition changes only `mm-runtime-node` plus one registration line and one config key; artifact hashes equal on 10/10 transformations; tool count stays exactly 1; the anti-pattern patch is rejected in review by the dependency test (`mm-runtime-manager` has no yoagent dependency, `mm-runtime-node` has no bashkit dependency).
+**Statistics.** exact assertions; report per-transformation parity.
+
+### 12.16 V16 — interpreter state is explicit and session-scoped
+
+**Hypothesis.** Persistent, `--fresh`, and worker modes have the documented state semantics, no state crosses sessions, and a restore from checkpoint never depends on interpreter memory.
+**Fixtures.** Three scripted sequences per mode (define-and-read a global; import a module then shadow it; write a file then read it from bash); two sessions running the same script concurrently; a checkpoint/kill/restore cycle; one script that ignores cancellation.
+**Arms.** persistent interpreter; `--fresh` per script; worker process per session; persistent with a shared interpreter pool (the anti-pattern).
+**Metrics.** state visibility matrix (expected vs observed); cross-session leak count; restore success and artifact equality; cancellation latency; orphan process count.
+**Pass criteria.** state matrix matches §14.7 exactly; zero cross-session leaks; restore with a fresh interpreter reproduces artifacts and verdicts on 100% of checkpoints; cancellation terminates within the host deadline in worker and container modes and is reported as `timed_out` in in-process mode when the script does not cooperate; zero orphans after shutdown.
+**Statistics.** exact per-cell assertions; cancellation latency distribution.
+
+### 12.17 Negative controls (must fail)
 
 Each of these is a test that asserts a *bad* configuration is rejected, so a green suite cannot be achieved by weakening checks:
 
@@ -1368,10 +1605,13 @@ Each of these is a test that asserts a *bad* configuration is rejected, so a gre
 - `NC12` a second publication reuses an existing version IRI and silently overwrites its quads (must be rejected; versions are immutable).
 - `NC13` a passing verification report cites evidence about an artifact that does not exist in the store (must be rejected at report write).
 - `NC14` a task graph with a cycle over blocking channels is stored as valid (must be rejected before the graph is written).
+- `NC15` a model-requested timeout above `host_max_timeout_s` is honored instead of clamped (must clamp and report `timed_out`).
+- `NC16` a Python exception is surfaced as an infrastructure `RuntimeError`/host failure instead of a script result with a nonzero exit code and a traceback diagnostic (must be the latter).
+- `NC17` two sessions share one interpreter instance and can read each other's globals (must be impossible; the pool must key by session).
 
-### 12.16 Reporting and gates
+### 12.18 Reporting and gates
 
-A release candidate ships with: the V-report bundle, the negative-control results, the static-prefix budget report, the false-pass audit sample, the cost decomposition table, and the ontology conformance report (shape-check coverage, round-trip hashes, release-load log). Phase exit gates consume V-results where the phase owns a mechanism (P3→V1, P4→V2, P5→V3/V7, P6→V6/V8, P7→V4-partial, P8→V9, P9→V10, P10→V5, P11→V4, P12→V11/V12; the RDF increments of P2/P4/P5/P9/P12→V13/V14). A mechanism with a failed V-result is either fixed, or explicitly downgraded in the design (feature-flagged off, documented as unvalidated) — never silently kept.
+A release candidate ships with: the V-report bundle, the negative-control results, the static-prefix budget report, the false-pass audit sample, the cost decomposition table, the ontology conformance report (shape-check coverage, round-trip hashes, release-load log), and the runtime conformance report (backend matrix, state-visibility matrix, cancellation latencies). Phase exit gates consume V-results where the phase owns a mechanism (P1→V15/V16, P3→V1, P4→V2, P5→V3/V7, P6→V6/V8, P7→V4-partial, P8→V9, P9→V10, P10→V5, P11→V4, P12→V11/V12; the RDF increments of P2/P4/P5/P9/P12→V13/V14). A mechanism with a failed V-result is either fixed, or explicitly downgraded in the design (feature-flagged off, documented as unvalidated) — never silently kept.
 
 ---
 
@@ -1406,6 +1646,8 @@ The graph is the place where the system's *semantic* facts live: what a primitiv
 6. *Audit* — answer “why is this here?” for any record by following `prov:` edges, without replaying a transcript.
 
 **Non-goals.** No general OWL DL reasoning or consistency checking; no SHACL engine (shapes are SPARQL queries plus Rust checks); no full-text index in the graph (substring search is bounded and budgeted, §13.21); no storage of prompts, transcripts, secrets, tokens, or artifact bytes; no cross-store transactions; no per-tenant graph explosion.
+
+**Load profile — core vs full (v5.1).** The TBox ships as modules (§13.4), but not every phase needs every module. P2/P4/P5 (registry, verify, compose) require only `prim-core.ttl` + `prim-tool.ttl` (if tool family is on). Family modules (`prim-code`, `prim-dev`, `prim-math`, `prim-knowledge`, `prim-navigation`, `prim-harness`, `prim-agent`) load only when that family's flag is on (§11.2). The boot loader reads the enabled-family set from config and loads the union; a store at a given release may therefore contain a *subset* of the TBox. Shapes S1–S22 are split the same way: core shapes (S1, S3, S4, S10, S11, S12, S14, S19, S21) always run; family shapes run only when the family is on. This keeps the early phases (P1–P4) cheap and prevents an unneeded family's vocabulary from constraining a deployment that does not use it. A full release load (all modules) is the default for development and for the V-suite.
 
 ### 13.1 Why the semantic layer is RDF and not another table
 
@@ -1927,6 +2169,7 @@ prim:inputTokens a owl:DatatypeProperty ; rdfs:range xsd:integer .
 prim:outputTokens a owl:DatatypeProperty ; rdfs:range xsd:integer .
 prim:costMicros a owl:DatatypeProperty ; rdfs:range xsd:integer .
 prim:wallMillis a owl:DatatypeProperty ; rdfs:range xsd:integer .
+prim:cpuMillis a owl:DatatypeProperty ; rdfs:range xsd:integer .
 prim:executions a owl:DatatypeProperty ; rdfs:range xsd:integer .
 prim:modelProfile a owl:DatatypeProperty ; rdfs:range xsd:string .
 prim:patternName a owl:DatatypeProperty ; rdfs:range xsd:string .
@@ -2053,7 +2296,7 @@ Every row is a golden fixture in `mm-primitive-ontology/tests/golden/<type>.ttl`
 | `ObservedFailure` | `prim:ObservedFailure` | `<report>:failure:<n>` | task | `prim:criterion`, `prim:errorText`, `prim:sequence` |
 | `ImplicatedPrimitive` | `prim:Implication` | `<report>:impl:<n>` | task | `prim:certainty`, `prim:rationale`, one of activation/version |
 | `RevisionGuidance` | `prim:Guidance` | `<report>:guide:<n>` | task | `prim:guidanceAction`, `prim:guidanceTarget`, `prim:sequence` |
-| `UsageRecord` | `prim:UsageRecord` | `<task>:use:<n>` | usage | `prim:usageScope`, `prim:modelCalls`, `prim:inputTokens`, `prim:outputTokens`, `prim:costMicros` |
+| `UsageRecord` | `prim:UsageRecord` | `<task>:use:<n>` | usage | `prim:usageScope`, `prim:modelCalls`, `prim:inputTokens`, `prim:outputTokens`, `prim:costMicros` (runtime executions also carry `prim:executions`, `prim:wallMillis`, `prim:cpuMillis`) |
 | `ArtifactRef` | `prim:Artifact` | `prim:artifact:<sha256>` | task | `prim:contentHash`, `prim:mediaType`, `prim:byteSize` |
 | `SessionId` | `prim:Session` | `<task>:session:<ULID>` | task | `prim:sessionState`, `prim:sessionOf` |
 | `ClarificationNeeded` payload | `prim:Session` + `prim:pendingQuestion` | as above | task | `prim:pendingQuestion` |
@@ -2304,7 +2547,7 @@ One tool version, its publication, and a two-node task that used it. This is the
     prim:usageScope prim:scopeExecution ;
     prim:subjectVersion <urn:mm:prim:tool:01J9Z0K3Q4:v1.2.0> ;
     prim:modelCalls 4 ; prim:inputTokens 3110 ; prim:outputTokens 402 ;
-    prim:costMicros 8120 ; prim:wallMillis 6400 ; prim:executions 2 ;
+    prim:costMicros 8120 ; prim:wallMillis 6400 ; prim:cpuMillis 1200 ; prim:executions 2 ;
     prim:modelProfile "resident-small" ;
     prim:recordedAt "2026-12-03T10:02:44Z"^^xsd:dateTime .
 
@@ -2818,3 +3061,905 @@ Capacity assumptions: ~40 quads per descriptor version, ~25 per activation, ~15 
 - **The Being substrate.** `urn:mm:graph:{identity,user,conversation,…}` is a separate vocabulary and store concern; primitive records never write there, and the substrate fragment never renders primitive internals.
 
 With §13 in place, every critical structure has one representation, one write path, one load path, and one set of checks; the JSON schemas in §10 remain the model-facing projection, and the graph is what makes a task resumable, a failure attributable, a publication provable, and a cost recomputable after the fact.
+
+---
+
+## 14. Execution runtime plane — Bashkit, runtime manager, and sessions
+
+This section incorporates `design/primitive/primitive_runtime1.md` into the plan. That design answers a question §1–§4 left implicit: *what executes the model's commands, and how do non-shell languages fit without becoming additional tools?* The answer is a three-plane split — yoagent controls the loop, bashkit supplies the general shell, a `RuntimeManager` supplies language backends — plus explicit state, metering, cancellation, and isolation rules. Everything below is normative for P1 and for every phase that executes code.
+
+### 14.0 Scope, invariants, and reconciliation
+
+The runtime design changes *how* commands execute, not *what* the model may decide. It adds no model tool, no planning stage, and no orchestration layer.
+
+**Runtime rules (normative).**
+
+- **RR1 — The runtime manager is not an orchestrator.** It resolves a language to a backend, manages instances, enforces limits, and returns results. It never decides which script to write, how to decompose a task, or whether a frame is appropriate. Those are model decisions (§1.5 A1, O12).
+- **RR2 — Language is not runtime.** A request names a language (`python`); a policy or flag may name a runtime (`cpython-pyo3`, `python-worker`). The registry distinguishes language, runtime, backend mechanism, version, and environment (§14.4).
+- **RR3 — One execution tool, forever.** `bash` is the only model-facing execution surface (O15). `python`, `node`, `runtime`, `frame`, and `primitives` are shell commands. A backend that wants its own tool schema is rejected at review, not accommodated.
+- **RR4 — Interpreter memory is never durable.** Globals, imported modules, and shell variables are conveniences; the durable record is the workspace plus the graph (O17, §13.2). Restore starts a clean interpreter.
+- **RR5 — Files are the interchange format.** Python and Node exchange data through workspace files, never shared objects or in-process handles. Artifact references keep large outputs out of the prompt.
+- **RR6 — The backend receives capabilities, not ambient authority.** A backend gets a `RuntimeContext` (filesystem capability, cancellation token, limits, execution id), not the host's `std::fs`, environment, or network.
+- **RR7 — Cancellation crosses three lifecycles.** Loop → shell → runtime → interpreter/worker. Cooperative checks are enough for trusted in-process code; untrusted code runs where the host can terminate the process.
+- **RR8 — No host-shell fallback.** If the configured runtime is unavailable, the command fails typed (`RuntimeUnavailable`, exit 7). It never silently runs `/usr/bin/python` or the host's Node.
+- **RR9 — The build works without Python.** The PyO3 backend is a Cargo feature; a deployment without CPython still builds, boots, and runs bash plus the mock/Node backends.
+- **RR10 — Adding a runtime touches one crate and one registration line.** O16 is an architectural constraint, tested by V15, not an aspiration.
+
+**What changes in earlier sections.** §2.1's `RuntimeEnvironment (bashkit | container)` becomes a facade over bashkit *plus* the runtime manager; §2.2 gains `mm-runtime-manager`, `mm-runtime-python`, `mm-runtime-node`, and `mm-exec-session`; §2.4's workspace gains `memory/working.md` and `runtime/meter`; §2.6's meter gains execution fields; §2.7 becomes intentionally serial per session; §2.8 states that PyO3 is not a sandbox; P1 ships the traits, mock backend, session registry, and meter. §13 is unchanged except that runtime usage records now carry `prim:cpuMillis`.
+
+**What does not change.** The twelve phases, the eight frames, the graph/evidence contracts, the V-suite protocol, the single-tool rule, and the Freehand gates. The runtime plane is substrate for all of them, which is why it is specified here rather than inside a family phase.
+
+### 14.1 Planes and component boundaries
+
+| Plane | Component | Owns | Must not own |
+|---|---|---|---|
+| Control | yoagent (`mm-agent-yoagent`) | conversation, model requests, streaming, tool-call cycle, turn lifecycle, cancellation token | file formats, interpreter lifecycle, frame choice |
+| Execution | bashkit (`mm-runtime-bashkit`) | shell parsing, pipelines/redirection, VFS, environment, cwd, builtins, command dispatch, per-command limits | prompting, planning, Python lifecycle, artifact semantics, authorization |
+| Language | `RuntimeManager` + backends | backend registry, language→runtime resolution, instance pool, execution, diagnostics, health | shell parsing, frame choice, policy decisions |
+| Session | `ExecutionSession` (`mm-exec-session`) | per-session bash, runtimes, workspace, meter, cancellation, policy handle | cross-session sharing of interpreter state |
+| Trust/lifecycle | host (`mm-serve`, `mm-agent-runtime`) | identity, sandbox config, permissions, credentials, budgets, approvals, durable storage, recovery | writing the model's plan or choosing its tools |
+| Semantics | §13 (`mm-primitive-ontology`) | usage, evidence, task records, provenance | execution itself |
+
+Two boundary rules are load-bearing and are enforced by dependency direction, not convention: `mm-runtime-manager` does not depend on yoagent, and `mm-runtime-node`/`mm-runtime-python` do not depend on bashkit. If either edge appears, the abstraction has failed and V15 fails with it.
+
+### 14.2 The standard turn, end to end
+
+The turn is the Freehand loop with explicit runtime dispatch. Numbered steps are the contract; the table after them records where each fact lands.
+
+1. The user submits a request.
+2. The host loads the yoagent session, restores the workspace, and obtains (or creates) the `ExecutionSession` bound to that session id.
+3. yoagent builds the request: system prompt, recent conversation, and exactly one tool description (`bash`).
+4. The model decides — possibly to answer without executing anything.
+5. If it executes, it calls `bash` with `command` and an optional `timeout_s`/`cwd`.
+6. The host policy gate checks session identity, budgets, path scopes, network capability, runtime availability, and approval requirements.
+7. bashkit parses the command and evaluates it against the VFS.
+8. If the command is a language builtin (`python`, `node`) or a service command (`runtime`, `frame`, `primitives`), bashkit dispatches with parsed arguments — never the raw shell line.
+9. `RuntimeManager` resolves the backend, acquires an instance, and executes against the shared workspace with the session's cancellation token and limits.
+10. The backend returns `RuntimeOutput` (stdout, stderr, exit code, duration, artifacts, diagnostics); bashkit renders it as an ordinary command result with shell semantics.
+11. The tool adapter applies the bounded-result policy, returns the result to yoagent, and the loop continues.
+12. On round or task boundaries the runtime usage is folded into the meter, `UsageRecord`s, and (for verification-relevant commands) `Evidence`.
+
+| Fact | Recorded in | Authority |
+|---|---|---|
+| Command text, timeout, cwd | agentstream `run.tool_call` | audit |
+| stdout/stderr/exit | workspace `logs/`, bounded preview in the tool result | workspace |
+| Runtime execution (backend, version, duration, CPU) | meter + `prim:UsageRecord` (executions, wall, cpu) | graph |
+| Artifact bytes | content-addressed store, referenced by `prim:Artifact` | object store |
+| Verification command outcome | `prim:Evidence` (source `Runtime`/`TestRunner`, command, exit code) | graph |
+| Script exception | stderr + `RuntimeDiagnostic` list, exit code | workspace |
+| Session state | bashkit VFS + workspace snapshot | workspace |
+
+Note the asymmetry: the *audit* is agentstream, the *decision record* is the graph, and the *working material* is the workspace. A command that matters to a verdict must produce `Evidence`; a command that only helps the model think does not need a graph record, and the plan does not inflate the graph with every `ls`.
+
+### 14.3 The one model-facing tool
+
+```json
+{
+  "name": "bash",
+  "description": "Execute commands and scripts in the persistent sandboxed workspace.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "command":   { "type": "string" },
+      "timeout_s": { "type": "integer" },
+      "cwd":       { "type": "string" }
+    },
+    "required": ["command"]
+  }
+}
+```
+
+`cwd` is retained from the frozen `v1:bash:1` schema and is validated against the workspace root; the runtime design's two-field variant is a subset, not a competing schema. There is no `execute_python`, `execute_node`, `execute_frame`, `execute_sql`, or `execute_shell` tool, and no per-language timeout policy in the prompt. The model writes `python analysis.py` because that is what a shell does, not because a tool catalogue told it to.
+
+`check-single-tool.sh` asserts three things on every build: the tool registry contains exactly one entry with name `bash`; no crate outside `mm-agent-yoagent` constructs an `AgentTool`; and the prompt's tool description contains no language- or frame-specific instruction. The gate exists because widening the tool surface is the easiest way to accidentally undo Freehand, and it would otherwise pass every functional test.
+
+**Adapter responsibilities (nothing more).** `BashkitTool` implements the pinned yoagent `AgentTool` interface and does exactly six things: accept `command`/`timeout_s`/`cwd`; resolve the session's `ExecutionSession`; pass the request through the policy gate; execute through bashkit; collect stdout/stderr/exit/telemetry into a bounded result; return it to the loop. It does not parse language syntax, choose a runtime, retry on failure, summarize output with a model, or hold provider credentials. The exact `AgentTool` method signatures are taken from the pinned release (`yoagent 0.27.9`), not guessed and not forked; the adapter's tests use the same trait object the loop uses, so a signature drift fails compilation rather than silently changing behaviour.
+
+**Context management.** yoagent's token tracking and overflow handling stay authoritative for the conversation; the runtime does not compact, summarize, or rewrite the transcript. `memory/working.md` is the model's own durable aid (§14.11), and `transcript.json` is the editable copy. Automatic compaction is a fallback when the configured context policy requires it, never a mandatory task step (A3).
+
+### 14.4 Runtime identity, selection, and pinning
+
+| Concept | Example | Purpose |
+|---|---|---|
+| Language | `python` | what the model writes |
+| Runtime | `cpython-pyo3` | concrete implementation |
+| Backend | `embedded-cpython` | execution mechanism |
+| Version | `3.14.x` | compatibility |
+| Environment | `analysis` | package/dependency configuration |
+
+Registration is explicit and validated at boot:
+
+```rust
+pub struct RuntimeManager {
+    backends: BTreeMap<RuntimeId, Arc<dyn RuntimeBackend>>,
+    language_defaults: BTreeMap<String, RuntimeId>,
+    policy: RuntimePolicy,           // allowed runtimes per task class, isolation floor
+}
+
+impl RuntimeManager {
+    pub fn register(&mut self, backend: Arc<dyn RuntimeBackend>) -> Result<(), RuntimeError>;
+    pub fn set_default(&mut self, language: &str, runtime: RuntimeId) -> Result<(), RuntimeError>;
+    pub fn resolve(&self, language: &str, requested: Option<&RuntimeId>)
+        -> Result<Arc<dyn RuntimeBackend>, RuntimeError>;
+    pub fn list(&self) -> Vec<RuntimeInfo>;      // id, languages, version, health, isolation
+}
+```
+
+Resolution order: explicit `--runtime` (if permitted by policy) → session pin → language default → `RuntimeUnavailable`. A session pins the resolved runtime and version in `state.json` (`runtime.pins`) when the first command runs, so a mid-task deploy cannot change semantics under a running script; the pin is recorded in provenance for published artifacts. Determinism rules: same source + args + runtime version + environment + workspace revision ⇒ same output modulo declared nondeterminism (time, randomness, network); the harness records `runtime.id`, `runtime.version`, and `environment.id` in every `RuntimeOutput` and every evaluation report.
+
+`runtime list`, `runtime info <language>`, and `runtime health` are the diagnostic surface. They are ordinary commands, print bounded text, and are safe for the model to call; they are not a management API (registration is host configuration, not a shell action).
+
+### 14.5 The backend contract
+
+The trait is deliberately small; lifecycle lives one level below it (§14.6).
+
+```rust
+#[async_trait]
+pub trait RuntimeBackend: Send + Sync {
+    fn id(&self) -> RuntimeId;
+    fn languages(&self) -> &[String];
+    fn info(&self) -> RuntimeInfo;
+
+    async fn execute(&self, request: RuntimeRequest, ctx: RuntimeContext)
+        -> Result<RuntimeOutput, RuntimeError>;
+    async fn interrupt(&self, execution_id: &str) -> Result<(), RuntimeError>;
+    async fn health_check(&self) -> Result<RuntimeHealth, RuntimeError>;
+}
+
+pub struct RuntimeRequest {
+    pub runtime: RuntimeId, pub source: String, pub filename: Option<String>,
+    pub args: Vec<String>, pub cwd: String, pub env: Vec<(String, String)>,
+    pub timeout: Duration, pub stdin: Option<Vec<u8>>, pub mode: ExecutionMode,
+}
+
+pub struct RuntimeOutput {
+    pub stdout: Vec<u8>, pub stderr: Vec<u8>, pub exit_code: i32,
+    pub duration: Duration, pub cpu_ms: u64,
+    pub artifacts: Vec<RuntimeArtifact>, pub diagnostics: Vec<RuntimeDiagnostic>,
+    pub runtime: RuntimeId, pub runtime_version: String, pub environment: Option<String>,
+}
+
+pub struct RuntimeContext {
+    pub filesystem: Arc<dyn RuntimeFilesystem>,
+    pub cancellation: CancellationToken,
+    pub limits: RuntimeLimits,
+    pub execution_id: String,
+}
+```
+
+`RuntimeLimits` carries wall time, CPU time, memory, output bytes, file bytes, process count, and network allowance; `RuntimeContext` carries the only authority a backend has. The backend never receives `std::env`, a host path, or a socket.
+
+**Script failure is not infrastructure failure.** A Python exception returns `Ok(RuntimeOutput { exit_code: 1, stderr: traceback, diagnostics: [...] })`; only an unavailable interpreter, a protocol violation, a timeout the host imposed, or a crashed worker returns `Err(RuntimeError)`. This distinction is what lets the shell do `if [ $? -ne 0 ]; then …` and what keeps a model's buggy script from looking like a broken platform. NC16 asserts it.
+
+**Mapping into the rest of the plan.** `RuntimeOutput` becomes the shell's `ExecResult` (§4 P1) with `stdout_ref`/`stderr_ref` when output exceeds the preview cap; `duration`/`cpu_ms` feed the meter; `artifacts` become workspace paths plus `prim:Artifact` refs; and a verification command's output becomes `prim:Evidence` with `prim:command`, `prim:exitCode`, and the artifact it tested. Diagnostics are attached to the tool result (bounded) and to the workspace log, not to the prompt in full.
+
+### 14.6 Lifecycle: backends, instances, sessions
+
+Two levels, because they have different lifetimes:
+
+- **`RuntimeBackend`** — registered once per process (e.g. `cpython-pyo3`), stateless with respect to a task, holds configuration and a pool.
+- **`RuntimeInstance`** — one interpreter/worker for one `(session, runtime, environment)` triple, with its own globals, cwd, and module cache.
+
+The instance state machine:
+
+```
+Created ──init──► Ready ──acquire──► Busy ──release──► Ready
+                    │                  │
+                    │                  ├─ reset ──► Ready (state cleared)
+                    │                  └─ crash ──► Failed ──recreate──► Ready
+                    └─ shutdown ──► Closed
+```
+
+Rules: one `Busy` instance per session; a second command in the same session waits or fails with `SessionBusy` (never runs concurrently on the same interpreter); `reset` clears interpreter state without touching workspace files; `crash` is contained to the instance and the session gets a typed error plus a fresh instance on next use; `Closed` releases worker processes and temp directories. Instance creation is bounded by `runtime.max_instances` globally and one per session; idle instances are evicted after `runtime.idle_ttl_s` (default 900) and the model is told nothing about it — the next command just pays startup again.
+
+**Session registry.**
+
+```rust
+pub struct ExecutionSession {
+    pub id: SessionId,
+    pub bash: BashHandle,               // serialized command actor, not a lock
+    pub runtimes: Arc<RuntimeManager>,
+    pub meter: Arc<SessionMeter>,
+    pub workspace: Arc<Workspace>,
+    pub cancellation: CancellationToken,
+    pub policy: Arc<ExecutionPolicy>,
+    pub pins: RwLock<BTreeMap<String, RuntimePin>>,
+}
+
+pub struct ExecutionSessionRegistry {
+    sessions: DashMap<SessionId, Arc<ExecutionSession>>,
+}
+```
+
+The registry creates, restores, checkpoints, closes, and expires sessions; it keys interpreter instances by session so NC17's shared-pool bug cannot happen. Restoring a session restores the bash VFS snapshot, the workspace artifacts, the meter baseline, and the runtime pins — **not** a live interpreter (RR4). Rebinding a session to a different model keeps every execution fact and changes only the conversation side.
+
+Shutdown drains: stop accepting commands, cancel in-flight executions, wait up to `runtime.shutdown_grace_s` (default 10), then terminate workers and remove temp roots. The test asserts zero orphan processes and zero leaked temp directories.
+
+---
+
+### 14.7 The Python backend (PyO3) and interpreter semantics
+
+The call chain is fixed:
+
+```
+yoagent ── bash tool ── bashkit ── python command ── RuntimeManager ── PyO3Backend ── CPython
+```
+
+No shelling out to a host `python`, no Python wrapper around the agent, no second process unless the isolation mode says so.
+
+```rust
+pub struct PyO3Backend { config: PythonRuntimeConfig, instances: RuntimeInstancePool }
+
+pub struct PythonRuntimeConfig {
+    pub python_version: String,
+    pub site_packages: Option<PathBuf>,
+    pub enable_site: bool,
+    pub max_instances: usize,
+    pub mode: PythonExecutionMode,      // Persistent | FreshInterpreter | WorkerProcess
+    pub env_root: PathBuf,
+}
+```
+
+`Persistent` keeps one interpreter per session workspace; `FreshInterpreter` creates a clean namespace per execution; `WorkerProcess` runs CPython in a child the host can terminate. The default is `WorkerProcess` for model-generated code and `Persistent` only under `runtime.isolation=in-process` with a trusted-task marker (§14.13).
+
+**GIL and async.** Python executes on a dedicated worker reached by a bounded command channel; the async shell handler awaits a oneshot reply, never the interpreter. The backend does not hold a Tokio mutex across a blocking call, does not attach to the interpreter while awaiting Rust futures, and bounds the worker pool by `runtime.max_concurrent_executions`. The actor shape is what makes reset, cancellation, and crash recovery possible without racing Python globals:
+
+```
+PythonRuntimeInstance ── bounded channel ── dedicated worker ── CPython
+        ▲                                          │
+        └────────── reply / cancel / reset ────────┘
+```
+
+**Interpreter state semantics (normative).** The matrix below is the contract V16 tests cell by cell; any deviation is a bug, not a configuration preference.
+
+| State | Persistent | `--fresh` | Worker |
+|---|---|---|---|
+| module-level globals | persist across executions in the session | reset each execution | persist within the worker's session |
+| imported modules | cached; `import` is not re-executed | fresh import each time | cached in the worker |
+| working directory | follows the command's `cwd`; `os.chdir` does not mutate the shell's cwd | same | same |
+| environment variables | snapshot of shell env at execution start; Python writes do not propagate back | same | same |
+| files | shared workspace, visible from bash immediately after commit | same | same |
+| `sys.argv` | script path + args (or `-c` with empty argv[0]) | same | same |
+| threads | allowed but must join before return; a lingering non-daemon thread is killed with the instance | killed | killed with the worker |
+| `reset` | clears globals/modules, keeps files | n/a | restarts worker |
+| crash | instance `Failed`, session gets typed error, next command gets a fresh instance | fresh instance | worker restart |
+
+Two consequences are stated explicitly because they surprise people: `python -c 'x = 42'` followed by `python -c 'print(x)'` prints `42` only in persistent mode; and `python first.py` followed by `python second.py` must not inherit `first.py`'s `__main__` module, so the backend executes each script in a fresh module namespace named from the filename while keeping the interpreter's global namespace persistent. `--fresh` exists so the model can opt out of both behaviours without a reset command.
+
+**Output and exceptions.** stdout and stderr are captured as separate byte streams; `SystemExit(n)` sets exit code `n`; an uncaught exception writes the traceback to stderr, returns exit code `1`, and emits a `RuntimeDiagnostic` with exception type, message, filename, line, and column. The shell sees a normal nonzero command:
+
+```
+python transform.py || echo "transform failed"
+```
+
+Buffers are bounded (`runtime.max_output_bytes`, default 16 MiB per stream); overflow truncates with a marker, stores the full stream as a workspace artifact, and reports `truncated=true`. Binary output is base64-previewed with a byte count, never injected as text.
+
+**Filesystem.** Python must operate on the same logical workspace as the shell. Two implementations are possible, and the interface hides which one is in use:
+
+| Approach | Mechanism | Strength | Cost |
+|---|---|---|---|
+| A — VFS bridge | Python file/import hooks call `RuntimeFilesystem` | one namespace, no copying | CPython file and import semantics make a complete bridge large and fragile |
+| B — staged workspace | materialize the session's writable subtree into a temp root, run, sync back permitted changes | simple, works with any CPython build | copy cost, sync-back rules, concurrency hazards |
+
+P1–P2 ship **B** behind `RuntimeFilesystem`; A is the replacement if copy cost or semantic gaps (mmap, `os.scandir` edge cases, symlinks) become measurable. Sync-back is allowlisted by path prefix, rejects symlinks that escape the root, enforces `runtime.max_file_bytes`, and commits only after a successful exit; a failed execution keeps its diagnostics and any files under `logs/`, never partial overwrites of artifacts. The workspace revision is captured before staging and re-checked at commit; a concurrent modification fails the commit rather than silently winning.
+
+**Packages and environment.**
+
+```rust
+pub struct PythonEnvironment {
+    pub id: String,                 // "analysis"
+    pub python_version: String,
+    pub site_packages: Vec<PathBuf>, // mounted read-only
+    pub package_lock: Option<String>,// hash of the lockfile
+    pub environment_root: PathBuf,
+}
+```
+
+`pip install` is a separate capability with its own policy, index allowlist, and resource limits; it never mutates a shared global interpreter. A task that needs a package declares the environment at open (or installs into a session-local root when policy allows), and the environment id is recorded in `state.json` and in the provenance of any published artifact. An unpinned environment is a reproducibility bug, so the harness refuses to record a run whose environment has no lock hash.
+
+**Security qualification, stated plainly.** PyO3 gives Rust control of CPython; it does not sandbox Python. In-process code has the host's file descriptors, environment, and any native extension's syscall access. The isolation matrix is therefore:
+
+| Mode | Isolation | Use |
+|---|---|---|
+| `in-process` | none beyond the VFS/policy wrappers; native extensions escape them | trusted scripts, tests, hosts that accept the risk |
+| `worker` | process boundary; host can kill; rlimits/cgroup | default for model-generated code |
+| `container` | OCI boundary, network namespace, read-only mounts | untrusted or credential-adjacent code |
+
+The `RuntimeBackend` is the same in all three; only the instance factory changes. That is why the abstraction is worth its weight: a policy change from `worker` to `container` is a configuration and factory change, not a rewrite of every script path.
+
+### 14.8 Shell integration and command surface
+
+bashkit owns parsing; the backend receives source, args, env, cwd, and limits — never the raw command line. This is what lets the same backend be called by another surface later without depending on bashkit.
+
+| Command | Purpose | Notes |
+|---|---|---|
+| `python …` | run Python | `script.py [args]`, `-c '<src>'`, `-m <module>`, `--fresh`, `--runtime <id>` |
+| `node …` | run JavaScript/TypeScript | same argument shape; proves O16 |
+| `runtime list\|info <lang>\|health` | discovery and diagnostics | bounded output; not a management API |
+| `frame search\|inspect\|invoke` | frame access | alias of `primitives` subcommands (§14.14) |
+| `primitives …` | the primitive CLI of §2.5 | unchanged |
+
+`timeout` remains a shell concern: the model can pass `timeout_s` on the tool call or use a shell `timeout` wrapper if the image provides it; either way the host's per-command, per-runtime, per-turn, per-session, and total budgets are enforced outside the interpreter (§14.10).
+
+Dispatch is an adapter, not a second parser:
+
+```rust
+pub struct RuntimeCommand { manager: Arc<RuntimeManager>, language: String }
+
+impl RuntimeCommand {
+    async fn execute(&self, args: RuntimeArguments, shell: ShellExecutionContext)
+        -> CommandResult
+    {
+        let backend = self.manager.resolve(&self.language, args.runtime.as_ref())?;
+        let request = RuntimeRequest {
+            runtime: backend.id(), source: args.source, filename: args.filename,
+            args: args.script_args, cwd: shell.cwd(), env: shell.environment(),
+            timeout: shell.timeout(), stdin: shell.stdin(), mode: args.mode,
+        };
+        let output = backend.execute(request, shell.runtime_context()).await?;
+        CommandResult::from(output)   // stdout, stderr, exit code, artifacts, diagnostics
+    }
+}
+```
+
+Shell semantics are preserved in both directions:
+
+| Runtime result | Shell behaviour |
+|---|---|
+| stdout | command stdout (pipeline/redirection applies) |
+| stderr | command stderr |
+| exit code | shell status |
+| host timeout | nonzero status `124` + timeout diagnostic; `timed_out=true` in the tool result |
+| cancellation | interrupted command; no partial artifact commit |
+| backend unavailable | command error, exit `7`, typed message |
+| artifact created | file visible at its workspace path |
+| diagnostic | bounded summary in stderr; full list in `logs/` |
+
+Pipelines work because stdin/stdout are streams, not strings: `cat input.json | python transform.py > output.json` uses bounded buffers in P1 and a streaming pipe later; the abstraction does not assume whole-input capture. Interactive Python is out of scope for v1 (`python -i` is rejected with a typed message), because a REPL is a second agent interface and Freehand explicitly favours the model writing scripts over driving an interpreter.
+
+### 14.9 Workspace, artifacts, and atomicity
+
+`RuntimeFilesystem` is the only path a backend has into storage:
+
+```rust
+#[async_trait]
+pub trait RuntimeFilesystem: Send + Sync {
+    async fn read(&self, path: &str) -> Result<Vec<u8>, FilesystemError>;
+    async fn write(&self, path: &str, data: &[u8]) -> Result<(), FilesystemError>;
+    async fn exists(&self, path: &str) -> Result<bool, FilesystemError>;
+    async fn list(&self, path: &str) -> Result<Vec<FilesystemEntry>, FilesystemError>;
+    async fn metadata(&self, path: &str) -> Result<FilesystemMetadata, FilesystemError>;
+    async fn remove(&self, path: &str) -> Result<(), FilesystemError>;
+    async fn rename(&self, from: &str, to: &str) -> Result<(), FilesystemError>;
+}
+```
+
+Atomicity rules: each command receives a workspace revision; writes are staged; a successful execution commits them; a failed execution keeps diagnostic files and discards artifact writes; concurrent commands in one session are serialized (one active command), and commands in different sessions touch different workspace roots; a commit that detects a revision change fails with `WorkspaceConflict` rather than overwriting. This is the same staged-then-commit rule as §2.7, applied one level down, and it is what makes `python transform.py > out.json` safe when the script fails halfway.
+
+Artifacts: a runtime artifact is a workspace path plus media type and size; large outputs are referenced (`prim:Artifact`, §13) and summarized, never injected. The model reads them with `cat`/`head`/`jq` when it chooses. The tool adapter's bounded-result policy preserves the head and tail, reports total size, stores the full stream under `logs/`, and never silently drops output that could matter to correctness.
+
+Workspace layout is extended from §10.5 with two runtime-owned paths:
+
+| Path | Owner | Visible to model | Authority |
+|---|---|---|---|
+| `memory/working.md` | model (via shell) | yes | notes only; never evidence |
+| `runtime/meter` | host (rendered) | read-only | telemetry; not an input to decisions |
+| `logs/` | host/backends | yes | full streams; truncation source |
+| `artifacts/` | host (content-addressed) | yes | bytes |
+| `scripts/` | model | yes | source it wrote |
+| `checkpoints/` | host | paths only | snapshots |
+
+### 14.10 Metering, timeouts, and cost visibility
+
+```rust
+pub struct MeterSnapshot {
+    pub llm_input_tokens: u64, pub llm_output_tokens: u64,
+    pub llm_cached_tokens: u64, pub llm_cost_micros: u64,
+    pub shell_commands: u64, pub runtime_executions: u64,
+    pub runtime_cpu_ms: u64, pub runtime_wall_ms: u64,
+    pub workspace_bytes: u64, pub artifact_bytes_written: u64,
+    pub elapsed_ms: u64, pub remaining_budget: BudgetSnapshot,
+}
+```
+
+Three sources feed one snapshot: the gateway (LLM usage), bashkit (commands, workspace), the runtime manager (executions, CPU, wall). `/runtime/meter` renders a compact text form:
+
+```
+Session elapsed: 00:04:12
+LLM input tokens: 18,450    output: 3,120    cached: 12,000
+Estimated LLM cost: $0.083
+Shell commands: 27          Runtime executions: 8
+Runtime time: 14.2s         Workspace: 3.8 MB
+Remaining: 41% of task budget
+```
+
+The model may `cat` it at any time; the host may also inject a one-line meter update through the yoagent turn hook when the remaining budget crosses a threshold. Injection is a courtesy, not a policy: the host always checks budgets before a call, and the meter is never consulted as an authorization source.
+
+**Timeout hierarchy.** Per-command (`timeout_s`), per-runtime execution (`RuntimeLimits.wall`), per-turn, per-session wall clock, and total compute/monetary budget. Each is enforced outside the interpreter: for workers, the host kills the process; for in-process code, the host stops waiting and marks the execution failed while a cooperative cancellation flag is set, and the instance is recycled because it may still be running. A script cannot defeat a timeout by catching `KeyboardInterrupt` or ignoring a flag. NC15 asserts the model cannot raise the ceiling.
+
+**Accounting.** Each execution produces a `prim:UsageRecord` with `prim:usageScope prim:scopeExecution`, `prim:executions`, `prim:wallMillis`, `prim:cpuMillis`, and the cost fields; `prim:modelCalls` stays zero for a pure execution. Runtime identity (id, version, environment) is recorded in the agentstream event and in artifact provenance rather than overloaded onto a model field, so model cost and execution cost remain separable in reports — which is what makes the Freehand cost comparison meaningful.
+
+### 14.11 State planes: transcript, memory, workspace
+
+Four records, one authority each. This resolves the apparent conflict between Freehand's editable transcript and the runtime design's “yoagent session is authoritative”: they describe different objects.
+
+| State | Owner | Mutable by model | Authority | Recovery |
+|---|---|---|---|---|
+| yoagent session history | loop | no (only via loop) | canonical conversation | from session store |
+| agentstream JSONL | host | no | immutable audit | append-only; never rebuilt |
+| `transcript.json` | workspace projection | **yes**, by shell edits | editable *copy* for the next request | restored from the last saved projection (edits preserved); digest-checked against session length |
+| `memory/working.md` | model | yes | notes, plans, reminders | restored with workspace |
+| workspace files | bashkit VFS | yes | task material and artifacts | snapshot/restore |
+| §13 graph | primitive service | no (typed writes only) | decisions, evidence, usage | cubecast backup |
+
+`transcript.json` is how Freehand's “model edits its own memory” is realized without letting the model rewrite the audit: edits change what the *next* request sends, are recorded as `transcript.edited{bytes_before,bytes_after,hash}`, and never touch the session store or agentstream. If a task needs to rewrite canonical history (pruning, branching, replay), it uses the explicit session-edit API with a version check and a new branch id — yoagent's checkpointing provides the mechanism; a shell edit does not.
+
+`memory/working.md` is deliberately separate from the transcript: it is prose the model writes for itself (current task, completed steps, artifact paths, remaining work), it survives context compaction because it is a file, and the host never rewrites it. It is not evidence and is never read by verification; a claim that matters must be backed by an artifact or a command result.
+
+Crash recovery order on resume: load session → restore workspace snapshot → apply committed artifact index → regenerate `graph.json` from §13 if stale → start a **fresh** interpreter → set runtime pins from `state.json` → continue. If the snapshot is older than the last committed artifact, the artifact wins and the snapshot is fast-forwarded; if a pin is no longer available, the session fails with `RuntimeUnavailable` rather than silently substituting a different runtime (RR8, O17).
+
+### 14.12 Cancellation, concurrency, and deadlocks
+
+```
+user cancel ──► yoagent token ──► bashkit command ──► RuntimeManager ──► instance/worker
+```
+
+Cancellation is cooperative where it can be and lethal where it must be. In-process Python gets a flag checked between statements via a periodic hook where the build allows it, and the host stops waiting at the deadline regardless; the instance is then recycled, because a script that ignores the flag may still be running. Worker and container backends receive `SIGTERM`, a grace period, then `SIGKILL`; the execution reports `cancelled` or `timed_out` distinctly. Child processes are killed with the worker's process group, and a boot-time sweeper removes orphaned workers from a previous process.
+
+Concurrency policy: one active command per session; one active execution per interpreter instance; multiple sessions may run concurrently up to `runtime.max_concurrent_executions`; the graph's parallel nodes call *services* (frame invocations, tool calls) rather than sharing a shell, so graph parallelism never becomes interpreter parallelism. Tool execution is configured sequential per session in yoagent for v1; the host may relax that only for sessions with separate workspaces.
+
+Deadlock rules, all enforced by review and by a stress test: never hold a Tokio mutex across a blocking Python call; never hold any lock across an `await` that can block on the runtime; the interpreter actor's queue is bounded and a full queue fails fast with `SessionBusy` rather than waiting forever; lock order is session → instance → workspace, and no code path takes them in another order. `spawn_blocking` is used for the worker handoff, not for unbounded interpreter work, so a burst of sessions cannot exhaust the blocking pool.
+
+### 14.13 Policy and security
+
+Authority is layered, and each layer assumes the one above may be wrong:
+
+| Layer | Responsibility |
+|---|---|
+| yoagent middleware | gate tool requests, approval policy, audit |
+| bashkit | shell limits, VFS boundary, command allowlist |
+| RuntimeManager | runtime selection, instance caps, execution limits |
+| RuntimeBackend | its own constraints (worker rlimits, container policy) |
+| OS/worker/container | process, syscall, network, memory isolation |
+| Host | identity, tenant boundaries, credentials, total budget |
+
+Defaults: filesystem read-only outside the session workspace; network denied with a per-domain allowlist; no ambient credentials; no host environment inheritance beyond an explicit allowlist; one session per user/tenant; every execution audited with `runtime.id`, `version`, `environment`, `execution_id`, command hash, and outcome. Approval is required for irreversible operations and for weakening isolation (e.g. `runtime.isolation=in-process` on an untrusted task).
+
+Every limit has exactly one owner, so “the model spent too much” always has a component to point at:
+
+| Limit | Enforced by | Mechanism |
+|---|---|---|
+| wall time per command | bashkit + backend | deadline + process kill |
+| CPU time | worker/container | rlimit/cgroup |
+| memory | worker/container | rlimit/cgroup |
+| child processes | worker/container | process group + pids cap |
+| shell command count | coordinator | pre-call budget check |
+| stdout/stderr bytes | backend + adapter | bounded buffers + artifact spill |
+| filesystem bytes | workspace | quota + commit check |
+| network requests/bytes | policy + backend | allowlist proxy + counters |
+| interpreter count | manager | `runtime.max_instances` |
+| concurrent executions | manager | `runtime.max_concurrent_executions` |
+| total session cost | host | budget ledger, checked before calls |
+
+The model may choose how to spend within these limits; it has no surface that changes one. A test attempts each limit through the shell (not the API) and asserts the typed refusal.
+
+Credentials use a broker: the script calls an approved HTTP capability, the broker injects authorization, and the script receives a result, never a long-lived secret. Secrets are never written to the transcript, `memory/working.md`, or the shell environment. A test greps every workspace file and the prompt for canary secrets after a hostile script attempts to print its environment.
+
+Package installation is its own capability: policy decides whether `pip install` is allowed, which index is reachable, whether the environment is session-local, and how much disk/network it may use. Importing a native extension is allowed only in worker/container modes by default, because that is the point where in-process isolation stops being meaningful.
+
+Threat → control → test:
+
+| Threat | Control | Test |
+|---|---|---|
+| path escape | canonicalize + prefix check + symlink rejection | hostile `../../etc/passwd` and symlink fixtures |
+| resource exhaustion | wall/CPU/memory/output/file caps, process-group kill | infinite loop, fork bomb sketch, 1 GiB stdout |
+| secret exfiltration | broker, env allowlist, no secrets in workspace | canary grep + network-deny assertion |
+| arbitrary code in host | worker/container default, trusted-task flag for in-process | config test: untrusted + in-process refused |
+| package supply chain | index allowlist, lock hash, session-local root | unpinned env run refused by harness |
+| cross-session leakage | instance keyed by session, workspace roots separate | NC17, two-session concurrency test |
+
+---
+
+### 14.14 Frame and primitive access
+
+There is one registry and two adapters. The registry is an application service, not a shell feature:
+
+```
+                   PrimitiveRegistry / FrameRegistry
+                   /                            \
+          shell command                    Python binding
+       (`primitives`, `frame`)           (`agent_frames` module)
+                   \                            /
+                    Rust frame implementations
+```
+
+- **Shell adapter.** `primitives search|inspect|assess|invoke|session|…` is the canonical CLI of §2.5; `frame …` is a thin alias installed for familiarity, with identical semantics and the same exit codes. `primitives` remains the documented name, so there is one command tree, not two.
+- **Python adapter.** `import agent_frames` exposes `search`, `inspect`, `assess`, `invoke`, and `session_resume` as thin clients over the same localhost typed API, authenticated with a per-session capability token. It is not a reimplementation: the module ships with a version check against the service schema and fails closed on mismatch.
+- **Policy.** A frame invoked from a script is still reached through one `bash` command, so the tool-level policy gate runs once; the frame service then applies its own grants (a ToolFrame gets only its tool's secret, a mining job gets none). Neither adapter can widen a grant.
+- **Optionality.** `HarnessFrame` exists as a catalog entry and a command; nothing in the runtime or the prompt makes it a stage. The same holds for `AgentFrame`, `NavigationFrame`, and `DevFrame` — they are reusable capabilities the model may choose, exactly as §1.4 and O12 require.
+
+The Python binding is where the plan and the runtime design could most easily drift into a second execution surface. The rules that prevent it: the binding makes no model calls, holds no provider credentials, performs no file I/O beyond the workspace, and exposes no operation that the CLI does not expose. A contract test diffs the binding's function list against the CLI's subcommand list and fails on any difference.
+
+### 14.15 Crate and module mapping
+
+The runtime design's logical tree maps onto Metamind crates as follows. Existing crates keep their names; new ones are added to the workspace with the dependency direction below.
+
+| Logical component | Crate | Contents | Depends on |
+|---|---|---|---|
+| manager (traits live here) | `mm-runtime-manager` (new) | `RuntimeBackend`, `RuntimeRequest/Output`, `RuntimeContext`, `RuntimeFilesystem`, `RuntimeLimits`, `RuntimeError`, registry, resolution, policy, instance pool | std/async only; **no yoagent, no bashkit** |
+| facade | `mm-runtime-environment` (existing) | `RuntimeEnvironment`, `ExecutionRequest`/`ExecutionResult` mapping, capability types | `mm-runtime-manager` |
+| CPython backend | `mm-runtime-python` (new) | PyO3 embedding, modes, GIL worker actor, diagnostics, environment | manager, `pyo3` (optional feature) |
+| Node backend | `mm-runtime-node` (new) | Node/QuickJS embedding, same trait | manager (optional feature) |
+| bashkit | `mm-runtime-bashkit` (existing) | shell, VFS, builtins, `runtime`/`python`/`node` command adapters | environment, manager |
+| container/worker | `mm-runtime-container` (existing) | OCI/worker instance factory, rlimits, process-group kill | environment |
+| sessions | `mm-exec-session` (new) | `ExecutionSession`, registry, workspace staging, meter, pins, cancellation | environment (which re-exports manager types), workspace |
+| loop adapter | `mm-agent-yoagent` (existing) | `BashkitTool`, bounded results, sequential-per-session policy | environment, sessions |
+| coordinator | `mm-agent-runtime` (existing) | budgets, policy, lifecycle, meter aggregation | sessions |
+| frames | `mm-*-frame` (existing plan) | family logic | core/registry/verify; **not** bashkit |
+
+Inside these crates the module names follow the runtime design's tree (`runtime.rs`, `session.rs`, `policy.rs`, `cancellation.rs`, `limits.rs`, `artifacts.rs`, `runtimes/{manager,registry,backend,instance,request,output,errors}.rs`, `runtimes/python/{backend,instance,executor,filesystem,environment,diagnostics}.rs`), so a reader can move between the two documents without a translation table.
+
+Dependency direction, which is the enforceable part of O16:
+
+```
+host (mm-serve / mm-agent-runtime)
+  └─► mm-exec-session ──► mm-agent-yoagent adapter
+        ├─► mm-runtime-environment ──► mm-runtime-manager
+        ├─► mm-runtime-bashkit    ──► mm-runtime-environment
+        ├─► mm-runtime-container  ──► mm-runtime-environment
+        └─► meter / workspace
+mm-runtime-manager ◄── mm-runtime-python ──► pyo3
+                   ◄── mm-runtime-node   ──► node
+mm-*-frame ──► primitive core/registry/verify   (no shell, no runtime)
+```
+
+Read the arrows as “depends on”: the manager defines the traits and depends on nothing in this list, the facade depends on the manager, and backends depend on the manager. There is no cycle, and the loop adapter never sees a backend type — only the facade's request/result.
+
+Feature policy: `python` and `node` are Cargo features, off by default, so a build without CPython or Node still produces a working bash-only server (RR9). `worker` enables process isolation; `container` reuses the existing OCI runtime support. `mm-runtime-python` is the only crate permitted to relate to `pyo3`; if embedding requires an `unsafe` block in our code (rather than inside `pyo3`), it gets a crate-level justification and its own audit entry, in the same style as `mm-plugin-abi`/`mm-sharedlib`. `check-core-only.sh` is updated to allow the new crates explicitly rather than by pattern.
+
+### 14.16 Build, packaging, and deployment
+
+| Deployment | Features | Runtimes available | Isolation |
+|---|---|---|---|
+| minimal | none | bash only | VFS |
+| analysis | `python` | bash, CPython | worker |
+| polyglot | `python,node` | bash, CPython, Node | worker |
+| hardened | `python,node,container` | all | container for untrusted tasks |
+| test | none + mock | mock | none |
+
+CPython linking is a deployment decision recorded in the image: dynamically linked against the image's CPython (smaller, requires matching `libpython`) or statically linked (larger, self-contained). `PYO3_PYTHON` is pinned in CI and in the image build; `abi3` is used where the backend does not need version-specific APIs. Python packages live in an environment root with a lock hash (§14.7); the image mounts site-packages read-only and never installs into the system interpreter at runtime.
+
+Boot sequence for the runtime plane: read config → construct manager → register available backends (feature-gated) → health-check each → publish `runtime list` → bind session registry → start orphan sweeper → mark unavailable runtimes in `runtime list` and in `/api/health`. A missing CPython is a degraded capability, not a boot failure; a *pinned* runtime that disappears mid-session is a typed error and a failed resume (RR8). Logs record backend id, version, isolation mode, and instance counts at boot; `/api/system/status` reports them so an operator can see which isolation a deployment is actually using.
+
+### 14.17 Runtime increments by phase and implementation stages
+
+**Stage sequence** (from the runtime design, with its acceptance criterion and the phase gate it feeds). Each stage leaves a working agent.
+
+| Stage | Deliverable | Acceptance | Feeds |
+|---|---|---|---|
+| S1 | yoagent + bashkit, one session | persistent shell across turns | P1 |
+| S2 | session registry | isolated shell state per session | P1 |
+| S3 | runtime abstraction + mock | mock executes through bashkit | P1 |
+| S4 | PyO3 backend | scripts return proper shell results | P1 (flagged) / P3 |
+| S5 | shared workspace | Python and bash exchange files | P1 / P7 |
+| S6 | lifecycle | persistent, reset, timeout, cancellation | P1 / P4 |
+| S7 | meter | unified LLM + execution usage visible | P1 |
+| S8 | working memory | model maintains its own notes | P1 |
+| S9 | second runtime | Node uses the same interface | P1 / P7 |
+| S10 | frame integration | frames reachable via shell and library | P2 / P5 |
+| S11 | isolation hardening | worker/container for untrusted code | P7 |
+| S12 | persistence and recovery | checkpoint and restore sessions | P1 / P12 |
+
+**Phase increments.** A phase that needs no new runtime capability says so explicitly; silence would hide an undeclared dependency.
+
+| Phase | Runtime increment | Gate addition |
+|---|---|---|
+| **P1** | traits, manager, mock backend, session registry, bashkit adapters, meter, memory file, staged workspace, timeout/cancellation | S1–S3, S6–S8; O15; V16 scaffolding (mock modes) |
+| **P2** | no new runtime; discovery/inspect are service calls, not shell executions | `primitives` works from a plain bash session |
+| **P3** | real CPython behind a flag; `python -c`/script; file exchange; per-command timeout | S4–S5; V15 partial; V16 |
+| **P4** | verification commands run through the runtime; exit codes and artifacts become evidence | cancellation test; evidence parity |
+| **P5** | graph-parallel nodes call services, not the shell; session serialization asserted | no interleaved commands in one session |
+| **P6** | build/test commands through bash; component paths resolved in the shared workspace | workspace staging under a repo-sized tree |
+| **P7** | Node backend; worker isolation for untrusted code; carried tests executed per backend | S9, S11; O16; V15 |
+| **P8** | extraction scripts in Python; artifacts referenced, not inlined | large-corpus staging/perf |
+| **P9** | retrieval/index scripts; no new backend | — (bash + Python as available) |
+| **P10** | Lean runs as an external process tool, not a language backend; host-enforced compile timeout | 10-compilation budget enforced |
+| **P11** | harness ops executed through the shell; seed fallback recorded | guard/op execution tests |
+| **P12** | runtime pins + environment lock recorded for reproducible evaluation; session restore drill | S12; V15/V16; NC15–NC17 |
+
+### 14.18 Test plan for the runtime plane
+
+**Fixtures.** `MockRuntime`, `PythonHarness`, `MultiLangHarness` (§3.2), plus `WorkerHarness` (kill/restart), `HostileScripts` (path escape, fork sketch, huge output, secret print, cancellation-ignoring loop), and `SessionHarness` (two sessions, one registry).
+
+| Layer | Asserted | Shape |
+|---|---|---|
+| Unit | resolution order; `--runtime` policy; argument parsing (`-c`, script, `-m`, `--fresh`); limit clamping; exception→diagnostic; path validation; pin read/write; meter arithmetic | 24 tests |
+| Property | any cancelled execution terminates by deadline; no cross-session visibility; workspace commit is all-or-nothing; meter equals sum of events | 5 properties × 128 cases |
+| Contract | `RuntimeOutput` JSON golden; diagnostics schema; `/runtime/meter` rendering; bounded tool result; `runtime list` output | 6 goldens |
+| Integration | persistent vs fresh globals; module isolation; file exchange both directions; pipeline/redirection; exit codes; timeout; cancellation; worker kill; crash/restart; restore with fresh interpreter; Node parity; two-session isolation | 14 flows |
+| Adversarial | path escape; symlink escape; secret print; fork sketch; 1 GiB stdout; cancellation-ignoring loop; native-extension import in-process; `pip install` without policy; model timeout above ceiling; `python -i`; unpinned environment | 12 tests |
+| Perf | startup, per-exec overhead, throughput, memory per instance, staging 100 MB, 4 concurrent sessions | 8 benches |
+| Validation | V15 (substitutability), V16 (state semantics/isolation/restore) | 2 experiments |
+| Negative controls | NC15 timeout clamp, NC16 exception classification, NC17 shared interpreter | 3 tests |
+
+Coverage gates: every `RuntimeError` variant is produced by a test; every execution mode has a state-matrix test; every command in the surface has at least one integration test; a skipped Python test must carry a typed skip reason and appears in the report as skipped, never passed; the state-matrix test is table-driven so adding a mode without adding a column fails compilation.
+
+### 14.19 Worked executions
+
+Three traces, written to show what is *not* happening as much as what is: no per-language tool, no orchestrator, no shared interpreter objects.
+
+**A — a calculation in Python.** The model decides a script is easier than shell arithmetic.
+
+```
+model:      bash("python analyze.py")
+bashkit:    parse → builtin `python` → args{script=analyze.py}
+manager:    resolve("python") → cpython-pyo3 (pinned, worker mode)
+backend:    stage workspace → spawn worker → exec → commit writes
+output:     stdout="mean=3.5\n" stderr="" exit=0 wall=180ms cpu=140ms
+tool result: exit 0 + bounded stdout; no new tool in the next request
+```
+
+Recorded: agentstream `run.tool_call`/`run.tool_result`; meter `runtime_executions+1`; a `UsageRecord` if the task later reports cost. No evidence, because nothing was verified.
+
+**B — two languages, one workspace.** Data flows through files, not interpreter memory.
+
+```
+python extract.py input.csv --output intermediate.json
+node render.js intermediate.json --output report.html
+ls -lh report.html
+```
+
+`python` resolves to CPython, `node` to the Node backend; both see the same workspace revision; `intermediate.json` is committed by the first command and read by the second; `report.html` is an artifact referenced by path. If the Node backend were removed, the first two commands still work and the third fails with exit `7` naming the missing runtime — no fallback to a host binary.
+
+**C — a frame and a script in one task.** The frame does the specialized part; Python does the glue.
+
+```
+primitives invoke knowledge/protocol-spec \
+    --query "Extract the requirements for message validation" \
+    --output requirements.json
+python compare_implementation.py requirements.json src/protocol/
+```
+
+Each line is one `bash` call, so the policy gate runs twice. The frame call is served by the primitive service with its own grants; the Python call runs in the worker and reads the frame's artifact from the workspace. Neither knows how the other is implemented.
+
+**D — model-managed continuation.** After many turns the model writes its own checkpoint rather than relying on compaction:
+
+```
+cat > memory/working.md <<'EOF'
+# Task checkpoint
+Completed: requirements extracted; comparison generated.
+Remaining: fix two validation discrepancies; run regressions; final report.
+Artifacts: requirements.json, comparison.json
+EOF
+```
+
+If the context is compacted, the next turn can read the file and the artifacts; the authoritative history and the evidence are untouched.
+
+### 14.20 Performance budgets
+
+| Operation | Budget | Notes |
+|---|---|---|
+| in-process execution overhead | ≤ 2 ms p95 | excluding script time |
+| worker spawn | ≤ 120 ms p95 | per new instance |
+| per-command shell overhead | ≤ 5 ms p95 | bashkit parse + dispatch |
+| persistent `python -c 'pass'` | ≤ 8 ms p95 | warm instance |
+| 1,000 trivial executions | ≤ 12 s | sequential, one session |
+| workspace staging, 100 MB | ≤ 300 ms p95 | staged mode |
+| memory per CPython instance | 25–60 MB | measured, reported |
+| concurrent sessions | 4 default, configurable | global cap |
+| cancellation latency, worker | ≤ 500 ms | SIGTERM→SIGKILL |
+| cancellation latency, in-process | ≤ 2 s | host stops waiting; instance recycled |
+| meter render | ≤ 1 ms | trivial |
+
+These are budgets, not benchmarks: the perf job fails a regression above 20% on any row, and the evaluation report includes runtime cost separately from model cost so an arm cannot hide execution time in the LLM line.
+
+### 14.21 Risks specific to the runtime plane
+
+| Risk | Signal | Mitigation |
+|---|---|---|
+| PyO3 treated as a sandbox | untrusted task runs in-process | worker/container default; trusted-task flag; review gate |
+| GIL stalls the async runtime | tool latency spikes under concurrency | dedicated worker + bounded channel; no blocking in async handlers |
+| CPython/version mismatch | import or ABI failure at boot | pinned `PYO3_PYTHON`, health check, typed `RuntimeUnavailable` |
+| staged workspace diverges from VFS | file visible in Python but not bash (or vice versa) | revision check, sync-back allowlist, VFS bridge as planned replacement |
+| interpreter state surprises | `--fresh` behaves differently across modes | state matrix is the contract; V16 table-driven |
+| cancellation ignored | runaway CPU after timeout | process kill for workers; instance recycle in-process |
+| worker startup cost | many short scripts slow | pool with idle TTL; persistent mode for trusted sessions |
+| artifact bloat | workspace grows across turns | byte caps, artifact eviction, workspace size in meter |
+| dependency drift | unpinned packages change results | environment lock hash required for recorded runs |
+| build complexity | CI fails without Python | features off by default; separate CI job with CPython |
+| tool-surface creep | a second `execute_*` tool appears | `check-single-tool.sh`; schema snapshot; review |
+| session leak | orphan interpreters/temp dirs | sweeper, shutdown drain, leak test |
+
+### 14.22 Explicit non-goals
+
+- **No per-language or per-frame model tools.** No `execute_python`, `execute_node`, `execute_frame`, `execute_sql`. One `bash`.
+- **No orchestrator in the runtime manager.** It does not plan, decompose, or choose frames (RR1).
+- **No interactive REPL** as a model surface in v1; scripts and `-c` only.
+- **No serialized interpreter.** Snapshots cover the workspace and bash state, never CPython heap or module objects (O17).
+- **No host-interpreter fallback.** A missing runtime fails typed (RR8).
+- **No arbitrary package installation.** `pip` is a gated capability with an index allowlist and a session-local root.
+- **No cross-session interpreter pooling** for stateful execution; pooling is per session only (NC17).
+- **No automatic runtime escalation.** A script cannot ask for a stronger isolation mode; the host decides per task class.
+- **No secrets in the environment, transcript, or workspace.** Broker only.
+
+### 14.23 Decision record
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Control loop | yoagent, unchanged | owns the LLM/tool cycle; no second loop |
+| Execution tool | one `bash` | Freehand A2; composable; smallest static prefix |
+| Shell | persistent bashkit per session | environment and VFS survive turns |
+| Language dispatch | `RuntimeManager` | languages interchangeable without new tools |
+| Python | PyO3 backend, worker by default | direct control; isolation is a policy, not an accident |
+| Runtime identity | separate id/version/environment | reproducibility and pinning |
+| Interpreter state | per-session instance; `--fresh` opt-out | predictable semantics; V16 matrix |
+| Filesystem | staged workspace behind `RuntimeFilesystem` | ships now; VFS bridge is a later swap |
+| Large output | artifact refs + bounded preview | protects the context window |
+| Memory | `memory/working.md` + editable `transcript.json` | Freehand self-management without rewriting audit |
+| Meter | one snapshot from three planes | model can see cost; host enforces |
+| Cancellation | propagated token + process kill | three lifecycles, one request |
+| Isolation default | worker/container for model code | PyO3 is not a sandbox |
+| Frames | optional commands and library calls | no mandatory HEELO stage |
+| Task graphs | model-created when useful | no automatic composition |
+
+The two decisions that would be most tempting to reverse and most costly to get wrong: making Python a tool (it would restore the preset surface Freehand removed) and running model code in-process for speed (it would make the host the sandbox). Both are guarded by gates (`check-single-tool.sh`, isolation default plus NC17), not by documentation alone.
+
+With §14 in place the plan has one control loop, one execution tool, one shell, one runtime abstraction with interchangeable backends, one session object per conversation, one meter, and one set of authority boundaries. The frames and the graph sit above that substrate unchanged: they are capabilities the model may invoke, not stages it must pass through.
+
+---
+
+## 17. Implementation scaffold (new in v5.0)
+
+### 17.1 Crate tree (target layout)
+
+```
+crates/
+  mm-runtime-manager/          # traits, registry, resolution, lifecycle (no shell, no yoagent)
+    src/{lib,traits,registry,resolution,lifecycle,limits,error}.rs
+  mm-runtime-environment/      # facade + ExecutionRequest/Result mapping
+  mm-runtime-python/           # feature "python"; PyO3 backend (GIL worker actor)
+  mm-runtime-node/             # feature "node"; second backend (proves O16)
+  mm-exec-session/             # session registry, workspace staging, meter, cancellation
+  mm-primitive-core/           # ids, descriptors, messages, evidence, budgets, errors
+  mm-primitive-ontology/       # core, cubecast (features "graph","owl"), mm-graph; TTL, encoders, shapes, queries
+  mm-primitive-registry/       # core, ontology, mm-graph/substrate, artifact store
+  mm-primitive-discovery/      # core, registry, resident model
+  mm-primitive-messaging/      # core, workspace mailbox
+  mm-primitive-verify/         # core, environment, artifact store
+  mm-primitive-runtime/        # core, registry, messaging, verify, environment (graph, scheduler, revision)
+  mm-primitive-validate/       # core, registry, verify (publish pipeline)
+  mm-tool-frame/               # core, registry, discovery, verify, environment
+  mm-code-frame/               # core, registry, discovery, verify, environment, sandboxed mining
+  mm-dev-frame/                # core, registry, messaging, verify, environment
+  mm-math-frame/               # core, registry, discovery, verify, lean-runner
+  mm-knowledge-frame/          # core, registry, verify, mm-graph, mm-context
+  mm-navigation-frame/         # core, registry, discovery, verify, retrieval index
+  mm-agent-frame/              # core, messaging, verify  (text-only patterns)
+  mm-harness-frame/            # core, registry, verify, coordinator policy hooks
+```
+
+Dependency direction is strictly downward; no frame depends on another frame. Cross-family work goes through `core` contracts plus messaging. Shared types live once in `core`.
+
+### 17.2 First-PR checklist (P1 only)
+
+1. Add `mm-runtime-manager` crate with `RuntimeBackend`, `RuntimeRequest`/`Output`/`Context`, registry, resolution, lifecycle, and `MockRuntime`. No yoagent dependency.
+2. Add `mm-exec-session` with session registry, workspace staging, and the unified `MeterSnapshot`.
+3. Register `MockRuntime` and the `runtime list|info|health` command in the shell.
+4. Add `check-single-tool.sh` asserting the model-facing tool registry contains exactly `bash`.
+5. Add the `memory/working.md` and `runtime/meter` surfaces to the workspace initializer.
+6. Add CI gates: `cargo test -p mm-runtime-manager`, `cargo test -p mm-exec-session`, `check-single-tool.sh`.
+7. Do NOT enable any frame; `primitive.enabled=false` remains the default.
+
+### 17.3 Coding standards (new in v5.0)
+
+- All ids are `Ulid` newtypes; no raw strings at boundaries.
+- Every public contract type has a round-trip test (unit or contract layer).
+- Every error variant is produced by at least one test.
+- No `unwrap()`/`expect()` in non-test code except at process boundaries with a logged reason.
+- All RDF writes go through `RdfTransaction`; partial writes are impossible by construction.
+- All model calls go through `mm-agentstream::LlmGateway`; no frame holds provider credentials or an HTTP client.
+- Frame crates MUST NOT depend on another frame crate (enforced by `cargo` workspace lint + a custom check).
+- Descriptors never enter the system prompt; verified by `check-static-prefix.sh`.
+
+### 17.4 Negative-control ownership table (consolidated)
+
+| NC | Description (must fail) | Owning phase | Owning crate / test file |
+|---|---|---|---|
+| NC1 | proof with `sorry` accepted | P10 | `mm-math-frame::lean::cheat` |
+| NC2 | non-running suite reported passed | P4 | `mm-primitive-verify::verdict` |
+| NC3 | unit citing non-entailing span committed | P8 | `mm-knowledge-frame::gates::grounding` |
+| NC4 | graph with data cycle compiles | P5 | `mm-primitive-runtime::graph::validate` |
+| NC5 | intent referencing unknown op reaches actor | P11 | `mm-harness-frame::compiler` |
+| NC6 | unvalidated candidate published | P12 | `mm-primitive-validate::publish` |
+| NC7 | component edits sibling artifact | P6 | `mm-dev-frame::ownership` |
+| NC8 | need marked resolved without evidence | P9 | `mm-navigation-frame::resolution` |
+| NC9 | injected text changes system prompt | P1 | `mm-prompt::static_prefix` |
+| NC10 | latent/KV symbol in `mm-agent-frame` | P12 | `scripts/check-no-latent.sh` |
+| NC11 | descriptor with mismatched `rdfHash` accepted | P2/P13 | `mm-primitive-ontology::hash` |
+| NC12 | second publication reuses version IRI | P12/P13 | `mm-primitive-validate::publish` |
+| NC13 | report cites non-existent artifact | P4/P13 | `mm-primitive-verify::report` |
+| NC14 | cyclic task graph stored as valid | P5/P13 | `mm-primitive-runtime::graph::validate` |
+| NC15 | timeout above ceiling honored | P1 | `mm-exec-session::limits` |
+| NC16 | Python exception surfaced as host failure | P1 | `mm-runtime-python::execute` |
+| NC17 | two sessions share one interpreter | P1 | `mm-exec-session::registry` |
+
+### 17.5 V-experiment → owning phase
+
+| V | Name | Owning phase | Report path |
+|---|---|---|---|
+| V1 | competence travels with resource (Tool) | P3 | `evaluation/reports/v1.json` |
+| V2 | evidence outranks opinion | P4 | `evaluation/reports/v2.json` |
+| V3 | demand-bounded activation | P5, P9 | `evaluation/reports/v3.json` |
+| V4 | per-task composition beats best fixed | P11 | `evaluation/reports/v4.json` |
+| V5 | assessment reach escapes retrieval ceiling | P10 | `evaluation/reports/v5.json` |
+| V6 | messages carry cross-component coordination | P6 | `evaluation/reports/v6.json` |
+| V7 | excess activation costs quality | P5, P6 | `evaluation/reports/v7.json` |
+| V8 | diagnosis drives selective revision | P6 | `evaluation/reports/v8.json` |
+| V9 | source grounding and preservation | P8 | `evaluation/reports/v9.json` |
+| V10 | space grows, demand does not | P9 | `evaluation/reports/v10.json` |
+| V11 | library reuse and publishing integrity | P12 | `evaluation/reports/v11.json` |
+| V12 | crutch-to-cage guardrail | P12 | `evaluation/reports/v12.json` |
+| V13 | graph is the record, not a mirror | P2, P4, P5, P9, P12 | `evaluation/reports/v13.json` |
+| V14 | graph-backed catalog matches in-memory index | P2 | `evaluation/reports/v14.json` |
+| V15 | runtime substitutability is real | P1 | `evaluation/reports/v15.json` |
+| V16 | interpreter state explicit and session-scoped | P1 | `evaluation/reports/v16.json` |
+
+---
+
+## 18. Decision record (new in v5.0)
+
+Non-obvious choices, with rationale and the trigger that would justify revisiting them.
+
+### D1 — Single task graph, not a graph per task
+**Decision.** All tasks share `urn:mm:graph:prim:task`; isolation is by subject + `prim:partOfTask`; closed tasks are moved to a yearly read-only archive satellite.
+**Rationale.** `cubecast` has no online graph-creation surface; a graph-per-task design fails on the first task of every deploy or forces an operator edit per task.
+**Revisit trigger.** A store implementation that supports online graph creation with bounded registry size, or a measured cross-task query cost that exceeds the latency budget.
+
+### D2 — IRI grammar uses node indices, not hashes, for activations
+**Decision.** Activation IRI is `(task, node index)`; a re-planned node keeps its index and increments `prim:attempt`.
+**Rationale.** Human-readable ordering for `graph explain`; identity across revisions is the pair, not a content hash that changes on every edit.
+**Revisit trigger.** Re-planning that reorders nodes becomes common and breaks index stability; then switch to a stable node id assigned at creation.
+
+### D3 — Staged workspace before VFS bridge (Python filesystem)
+**Decision.** Start with staged workspace execution behind `RuntimeFilesystem`; replace with a deep VFS bridge only if semantics/perf demand it. The interface hides the choice.
+**Rationale.** CPython's file/import behavior makes a complete VFS bridge a large undertaking; staged execution ships the capability sooner with a defined contract.
+**Revisit trigger.** Measured file-exchange latency or correctness failures in the staged path on the fixture suite.
+
+### D4 — In-process PyO3 is not the default for model-generated Python
+**Decision.** Default execution mode is `worker` (constrained process/container); in-process requires an explicit host policy flag and a trusted-task marker.
+**Rationale.** PyO3 embedding is integration, not sandboxing; in-process Python has the host's fds, env, and native-extension capabilities.
+**Revisit trigger.** A hardened in-process sandbox (seccomp/landlock) proven on the fixture suite with no escape, plus a perf win that justifies the risk.
+
+### D5 — RDF is system of record; relational tables are a journal
+**Decision.** `cubecast` RDF holds semantic records; §10.4 tables are write-ahead journal + materialized read model; workspace JSON is a projection.
+**Rationale.** Cross-task queries (dependents, lineage, usage rollups) need graph traversal; relational recursive CTEs per family do not scale to the required queries.
+**Revisit trigger.** A relational store with recursive CTE performance and a migration cost below the RDF maintenance cost. Unlikely; the decision is load-bearing for V13/V14.
+
+### D6 — No latent/KV transport; AgentFrame is text-and-artifact only
+**Decision.** The paper's Agent Primitives exchange KV caches on a shared model; Metamind's gateway serves API providers without cache access, so the mechanism is replaced with explicit `PrimitiveMessage` payloads and a `KnowledgePool` of structural records.
+**Rationale.** Recreating latent transport would require a private inference server and violate O14 (one model path). The *reported* effect (structure selection, not organizer model) is preserved and tested.
+**Revisit trigger.** Never within this plan; would require replacing the gateway and re-running the ablation suite.
+
+### D7 — Three hashes per record (`descriptorHash`, `jsonHash`, `rdfHash`)
+**Decision.** Each record carries all three; drift on any is `OntologyDrift`.
+**Rationale.** Catches encoder bugs, store corruption, and projection staleness independently.
+**Revisit trigger.** If the three-hash scheme shows no catch rate beyond single-hash in 6 months of use, simplify to two.
+
+### D8 — Controlled terms as object properties, not literals
+**Decision.** `prim:activationState`, `prim:evidenceResult`, etc. range over `prim:ControlledTerm` individuals, never `xsd:string`.
+**Rationale.** Shapes can constrain the value set; literals cannot be extended without breaking queries; individuals survive ontology releases.
+**Revisit trigger.** A store that supports enumerated datatypes with the same query ergonomics.
+
+### D9 — Ontology ships with the binary (embedded TTL)
+**Decision.** TBox modules are `include_str!`'d and loaded at boot; a mismatch is `OntologyDrift` and aborts boot.
+**Rationale.** A deployment cannot run code against a vocabulary it was not built with (R10).
+**Revisit trigger.** A package-manager-style ontology distribution with signed releases and a compatibility matrix; only if the embedded approach becomes a deployment bottleneck.
+
+### D10 — Autonomy default is `Minimal`
+**Decision.** `AutonomyProfile` defaults to `Minimal` (least scaffolding); structured guidance is opt-in per task class based on measured metrics.
+**Rationale.** Freehand: added scaffolding helps weak models and hurts frontier models; the default must not presume a model tier.
+**Revisit trigger.** V12 shows the frontier ordering does not reproduce — then re-measure defaults before release (never argue the result away).
+
+---
+
+*End of v5.0. Supersedes v4.0 for planning purposes; v4.0 remains the source of the RDF TBox and runtime trait text, which v5.0 incorporates verbatim.*
