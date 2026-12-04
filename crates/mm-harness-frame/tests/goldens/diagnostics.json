@@ -1,0 +1,7 @@
+[
+  {
+    "code": "unknown-op",
+    "message": "intent references unknown op `mystery-op`; falling back to seed",
+    "op": "mystery-op"
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "checks": [
+    "scaffold_compile",
+    "example_compile",
+    "obligations",
+    "cheat_scan"
+  ],
+  "contract_id": "induction-nat",
+  "passed": true,
+  "scaffold_hash": "11369c20490b07f8b717f8f115c64b47c3e894e9c4bb105fa34027a1c62890b6",
+  "version": "1.0.0"
+}

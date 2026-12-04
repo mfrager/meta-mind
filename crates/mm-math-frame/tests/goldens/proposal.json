@@ -1,0 +1,14 @@
+{
+  "action": "induction n",
+  "contract_id": "induction-nat",
+  "offers": true,
+  "required_facts": [
+    "wellformed"
+  ],
+  "role": "main",
+  "score": 1.0,
+  "supporting_evidence": [
+    "induction-nat-material"
+  ],
+  "target_instance": "forall-nat succ zero motive instance of forall-nat property"
+}

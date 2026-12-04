@@ -37,11 +37,15 @@ pub use config::{
 };
 pub use errors::EnvironmentError;
 pub use execution::{ExecutionRequest, ExecutionResult, ResourceUsage, TruncationInfo};
+// Phase 1 facade (§14.15): the environment maps over the manager. Re-export
+// the manager so callers use one facade path; the manager itself stays
+// dependency-free (no yoagent, no bashkit).
 pub use files::{EnvironmentPath, FileContent};
 pub use ids::{EnvironmentHandle, EnvironmentId, LifecycleState, SnapshotId};
 pub use isolation::{EffectivePermissions, Enforcement, IsolationDescriptor, IsolationKind};
 pub use lifecycle::{EnvironmentSnapshot, RuntimeEnvironment, SnapshotMeta};
 pub use manager::{validate_handle, EnvironmentManager};
+pub use mm_runtime_manager as manager_backend;
 pub use mock::{MockEnvironment, MockManager};
 pub use tool::{
     bash_tool_def, bash_tool_json_schema, ConcurrencyClass, RuntimeToolDef, ToolClassification,

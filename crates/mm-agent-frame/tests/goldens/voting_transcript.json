@@ -1,0 +1,34 @@
+{
+  "justification": "ev-run-log shows backoff works; ev-policy allows reporting",
+  "selected": "b",
+  "transcript": [
+    {
+      "from": "solver",
+      "kind": "candidate",
+      "seq": 0,
+      "text": "restart the service now|ev:",
+      "to": "selector"
+    },
+    {
+      "from": "solver",
+      "kind": "candidate",
+      "seq": 1,
+      "text": "retry with backoff then report|ev:ev-run-log,ev-policy",
+      "to": "selector"
+    },
+    {
+      "from": "solver",
+      "kind": "candidate",
+      "seq": 2,
+      "text": "a very long and detailed restart plan with many words words words|ev:",
+      "to": "selector"
+    },
+    {
+      "from": "selector",
+      "kind": "choice",
+      "seq": 3,
+      "text": "b|ev-run-log shows backoff works; ev-policy allows reporting",
+      "to": "solver"
+    }
+  ]
+}

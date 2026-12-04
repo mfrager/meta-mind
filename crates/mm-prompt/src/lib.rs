@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod freehand;
 pub mod substrate;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -369,12 +369,10 @@ mod tests {
             validate_topic_label(Some("spruce trees")).unwrap(),
             Some("spruce trees".into())
         );
-        assert!(
-            validate_topic_label(Some(
-                "this topic label is far too long to be a valid current topic indeed"
-            ))
-            .is_err()
-        );
+        assert!(validate_topic_label(Some(
+            "this topic label is far too long to be a valid current topic indeed"
+        ))
+        .is_err());
     }
 
     #[test]
@@ -665,10 +663,7 @@ mod tests {
             .unwrap();
         // The tool succeeds with the topic unchanged instead of failing the
         // turn; the log carries the budget outcome for the operator.
-        assert_eq!(
-            outcome.topic.as_deref(),
-            Some("Old established topic here")
-        );
+        assert_eq!(outcome.topic.as_deref(), Some("Old established topic here"));
         assert_eq!(
             outcome.previous.as_deref(),
             Some("Old established topic here")

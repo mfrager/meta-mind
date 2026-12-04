@@ -1,0 +1,77 @@
+{
+  "arms": {
+    "compressed_budget_diagnostic": {
+      "grounded_touched": 1.0,
+      "grounded_untouched": 1.0,
+      "retrieval_only_touched": 1.0,
+      "retrieval_only_untouched": 1.0,
+      "scale": 0.25,
+      "summary_touched": 0.25,
+      "summary_untouched": 0.25
+    },
+    "grounded_source_model": {
+      "overall_accuracy": 1.0,
+      "touched_accuracy": 1.0,
+      "untouched_accuracy": 1.0
+    },
+    "grounded_without_preservation_gate": {
+      "preservation_violations": 1,
+      "touched_accuracy": 1.0,
+      "untouched_accuracy": 1.0
+    },
+    "retrieval_only": {
+      "overall_accuracy": 1.0,
+      "touched_accuracy": 1.0,
+      "untouched_accuracy": 1.0
+    },
+    "retrieval_plus_summary": {
+      "overall_accuracy": 0.25,
+      "touched_accuracy": 0.25,
+      "untouched_accuracy": 0.25
+    }
+  },
+  "citation_support_rate": 1.0,
+  "cost": {
+    "activation_budget_tokens": 24000,
+    "mean_grounded_budget_used": 2725.0
+  },
+  "experiment": "V9",
+  "fixture": {
+    "heldout_questions": 8,
+    "note": "the fixture is small enough that flat retrieval at the grounded arm's budget can include most of the source; the equal-budget comparison is therefore reported as non-inferiority, not a gain",
+    "regions": 32,
+    "source": "retention-spec",
+    "spans": 101,
+    "touched_regions": 4,
+    "units": 101,
+    "version": "2026-11-30"
+  },
+  "gates": {
+    "disabled_gate_preservation_violations": 1,
+    "fully_supported_share_after_learning": 1.0,
+    "fully_supported_share_before_learning": 1.0,
+    "gated_preservation_violations": 0,
+    "gated_update_blocked": true,
+    "memorized_answers": 0,
+    "unsupported_unit_rate": 0.0,
+    "unsupported_units_after_learning": 0
+  },
+  "hypothesis": "a grounded source model beats equal-budget retrieval and its gates prevent unsupported or lossy updates",
+  "learning": {
+    "constructed_units": 98,
+    "self_learn_added": 2,
+    "self_learn_linked": 36,
+    "task_learn_failed_after": 0,
+    "task_learn_failed_before": 1,
+    "task_learn_regions_revised": 1
+  },
+  "pass": {
+    "citation_support_rate_1_0": true,
+    "disabled_gate_shows_violations": true,
+    "gated_preservation_violations_zero": true,
+    "grounded_not_worse_compressed": true,
+    "grounded_not_worse_equal_budget": true,
+    "no_guidance_answer_verbatim": true,
+    "unsupported_unit_rate_le_5pct": true
+  }
+}

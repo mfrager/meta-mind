@@ -1,0 +1,20 @@
+[package]
+name = "mm-primitive-discovery"
+description = "Phase 2 discovery: retrieval adapter, batch assessor, hit@m/recall@m, assessment cost (Prop. 3.3)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-primitive-core = { workspace = true }
+mm-primitive-registry = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

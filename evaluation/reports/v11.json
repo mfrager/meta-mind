@@ -1,0 +1,55 @@
+{
+  "arms": {
+    "fresh_per_task": {
+      "cost_per_task": 100.0,
+      "pass_rate": 1.0
+    },
+    "shared_library": {
+      "cost_per_task": 76.0,
+      "pass_rate": 1.0,
+      "reuse_count": 12
+    },
+    "shared_poisoned": {
+      "pass_rate": 0.72
+    }
+  },
+  "experiment": "V11",
+  "fixture": {
+    "candidates": {
+      "defective": 4,
+      "valid": 6
+    },
+    "task_pairs": 25
+  },
+  "hypothesis": "a validated library improves repeated work, and nothing enters it without independent evidence",
+  "metrics": {
+    "cost_delta": 24.0,
+    "regression_from_poison": 0.28
+  },
+  "note": "fixture is exact rather than statistical; rejection reasons are exact assertions",
+  "pass": {
+    "all_defective_rejected": true,
+    "poison_lowers_pass": true,
+    "shared_cheaper": true,
+    "shared_ge_fresh": true,
+    "versions_immutable": true
+  },
+  "rejections": [
+    [
+      "math-broken",
+      "domain check failed: scaffold_compile"
+    ],
+    [
+      "tool-noprov",
+      "provenance required"
+    ],
+    [
+      "harness-mismatch",
+      "domain check failed: scope_contract"
+    ],
+    [
+      "know-lie",
+      "domain check failed: citation_support"
+    ]
+  ]
+}

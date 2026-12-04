@@ -1,0 +1,29 @@
+{"run_id":"1796344951-329476773","line":25,"new":{"module_name":"exec_golden","snapshot_name":"golden_exec_result_json","metadata":{"source":"crates/mm-runtime-environment/tests/exec_golden.rs","assertion_line":25,"expression":"value"},"snapshot":"{\n  \"cancelled\": false,\n  \"exit_status\": 0,\n  \"resource_usage\": {\n    \"commands_used\": 1,\n    \"duration_ms\": 180,\n    \"output_bytes\": 9\n  },\n  \"stderr\": \"\",\n  \"stdout\": \"mean=3.5\\n\",\n  \"stopped\": true,\n  \"truncated\": {\n    \"bytes_kept\": 9,\n    \"bytes_total\": 9,\n    \"truncated\": false\n  }\n}"},"old":{"module_name":"exec_golden","metadata":{},"snapshot":"{\n  \"stdout\": \"mean=3.5\\n\",\n  \"stderr\": \"\",\n  \"exit_status\": 0,\n  \"truncated\": {\n    \"truncated\": false,\n    \"bytes_kept\": 9,\n    \"bytes_total\": 9\n  },\n  \"resource_usage\": {\n    \"commands_used\": 1,\n    \"output_bytes\": 9,\n    \"duration_ms\": 180\n  },\n  \"cancelled\": false,\n  \"stopped\": true\n}"}}
+{"run_id":"1796344956-768983419","line":25,"new":{"module_name":"exec_golden","snapshot_name":"golden_exec_result_json","metadata":{"source":"crates/mm-runtime-environment/tests/exec_golden.rs","assertion_line":25,"expression":"value"},"snapshot":"{\n  \"cancelled\": false,\n  \"exit_status\": 0,\n  \"resource_usage\": {\n    \"commands_used\": 1,\n    \"duration_ms\": 180,\n    \"output_bytes\": 9\n  },\n  \"stderr\": \"\",\n  \"stdout\": \"mean=3.5\\n\",\n  \"stopped\": true,\n  \"truncated\": {\n    \"bytes_kept\": 9,\n    \"bytes_total\": 9,\n    \"truncated\": false\n  }\n}"},"old":{"module_name":"exec_golden","metadata":{},"snapshot":"{\n  \"stdout\": \"mean=3.5\\n\",\n  \"stderr\": \"\",\n  \"exit_status\": 0,\n  \"truncated\": {\n    \"truncated\": false,\n    \"bytes_kept\": 9,\n    \"bytes_total\": 9\n  },\n  \"resource_usage\": {\n    \"commands_used\": 1,\n    \"output_bytes\": 9,\n    \"duration_ms\": 180\n  },\n  \"cancelled\": false,\n  \"stopped\": true\n}"}}
+{"run_id":"1796344964-724454597","line":25,"new":null,"old":null}
+{"run_id":"1796345015-489685426","line":25,"new":null,"old":null}
+{"run_id":"1796345073-697953546","line":25,"new":null,"old":null}
+{"run_id":"1796348050-283489364","line":25,"new":null,"old":null}
+{"run_id":"1796348225-619002215","line":25,"new":null,"old":null}
+{"run_id":"1796348233-956342460","line":25,"new":null,"old":null}
+{"run_id":"1796348248-425754031","line":25,"new":null,"old":null}
+{"run_id":"1796348321-849993391","line":25,"new":null,"old":null}
+{"run_id":"1796349078-852960611","line":25,"new":null,"old":null}
+{"run_id":"1796349105-305722081","line":25,"new":null,"old":null}
+{"run_id":"1796349119-287603069","line":25,"new":null,"old":null}
+{"run_id":"1796350645-884672715","line":25,"new":null,"old":null}
+{"run_id":"1796350753-664531203","line":25,"new":null,"old":null}
+{"run_id":"1796352847-38015400","line":25,"new":null,"old":null}
+{"run_id":"1796352972-522744000","line":25,"new":null,"old":null}
+{"run_id":"1796353738-99018920","line":25,"new":null,"old":null}
+{"run_id":"1796353763-880219386","line":25,"new":null,"old":null}
+{"run_id":"1796353805-444727334","line":25,"new":null,"old":null}
+{"run_id":"1796353825-53812505","line":25,"new":null,"old":null}
+{"run_id":"1796355195-950588914","line":25,"new":null,"old":null}
+{"run_id":"1796397807-224463366","line":25,"new":null,"old":null}
+{"run_id":"1796397878-518399176","line":25,"new":null,"old":null}
+{"run_id":"1796397984-31502139","line":25,"new":null,"old":null}
+{"run_id":"1796399829-194366670","line":25,"new":null,"old":null}
+{"run_id":"1796399899-33164454","line":25,"new":null,"old":null}
+{"run_id":"1796400204-416863933","line":25,"new":null,"old":null}
+{"run_id":"1796416398-806723399","line":25,"new":null,"old":null}

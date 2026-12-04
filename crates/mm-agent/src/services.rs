@@ -169,7 +169,7 @@ pub trait PolicyGate: Send + Sync + fmt::Debug {
 pub trait ContextService: Send + Sync + fmt::Debug {
     /// Compute the update applied before the next model request.
     async fn refresh_before_request(&self, run_id: &RunId)
-    -> Result<ContextUpdate, AgentLoopError>;
+        -> Result<ContextUpdate, AgentLoopError>;
 }
 
 /// Stores artifacts produced during a run.

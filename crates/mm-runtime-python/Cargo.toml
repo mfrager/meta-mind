@@ -1,0 +1,32 @@
+[package]
+name = "mm-runtime-python"
+description = "Phase 3 CPython backend: PyO3 embedding (persistent/fresh) + worker subprocess, behind runtime.python.enabled (S4-S5, V15 partial, V16)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-runtime-manager = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tempfile = { workspace = true }
+async-trait = { workspace = true }
+pyo3 = { version = "0.30", features = ["auto-initialize"], optional = true }
+
+[features]
+default = []
+# In-process CPython via PyO3 (persistent/fresh modes). Off by default:
+# worker subprocess isolation is the default for model-generated code (§14.13).
+python = ["dep:pyo3"]
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+ulid = { workspace = true }

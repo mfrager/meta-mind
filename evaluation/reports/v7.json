@@ -1,0 +1,29 @@
+{
+  "experiment": "V7",
+  "hypothesis": "keeping every discovered primitive active lowers quality and raises calls",
+  "keep_all": {
+    "calls": 130,
+    "pass_rate": 0.16,
+    "preserved_work": 0.8896000000000002,
+    "wall_ms": 1300
+  },
+  "keep_all_plus_validation": {
+    "calls": 199,
+    "mandatory_graph_arm": true,
+    "pass_rate": 0.16,
+    "preserved_work": 0.8896000000000002,
+    "wall_ms": 1990
+  },
+  "pass_criteria": {
+    "pruned_ge_keepall": true,
+    "pruned_strictly_fewer_calls": true,
+    "wall_clock_reported": true
+  },
+  "pruned": {
+    "calls": 61,
+    "pass_rate": 1.0,
+    "preserved_work": 1.0,
+    "wall_ms": 610
+  },
+  "tasks": 25
+}

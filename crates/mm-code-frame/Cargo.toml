@@ -1,0 +1,33 @@
+[package]
+name = "mm-code-frame"
+description = "Phase 7 CodeFrame: components that adapt themselves (O1, O4, O10)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-primitive-core = { workspace = true }
+mm-primitive-registry = { workspace = true }
+mm-primitive-discovery = { workspace = true }
+mm-primitive-verify = { workspace = true }
+mm-runtime-manager = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+ulid = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tempfile = { workspace = true }
+sha2 = { workspace = true }
+cubecast = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+proptest = { workspace = true }
+insta = { workspace = true }

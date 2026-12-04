@@ -1,0 +1,20 @@
+[package]
+name = "mm-primitive-messaging"
+description = "Phase 5 COMPOSE messaging: directed-primitive message bus and mailbox (O5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-primitive-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,0 +1,23 @@
+{
+  "cross_file": {
+    "full_pass_rate": 1.0,
+    "no_messages_pass_rate": 0.0,
+    "preserved_work": 0.5833333333333333,
+    "requirement_application_rate": 1.0,
+    "round_end_rounds": 40,
+    "same_round_rounds": 20,
+    "tasks": 20
+  },
+  "experiment": "V6",
+  "hypothesis": "removing directed requirement messages degrades cross-file changes more than single-file changes",
+  "pass_criteria": {
+    "cross_drop_greater_than_single_drop": true,
+    "no_edits_outside_ownership": true,
+    "same_round_beats_round_end": true
+  },
+  "single_file": {
+    "full_pass_rate": 1.0,
+    "no_messages_pass_rate": 1.0,
+    "tasks": 20
+  }
+}

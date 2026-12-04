@@ -1,0 +1,53 @@
+{
+  "commit": {
+    "grounding_accepted": 1,
+    "grounding_rejected": 0,
+    "meanings_lost": 0,
+    "sequence": 1
+  },
+  "counts": {
+    "entities": 36,
+    "regions": 32,
+    "relations": 174,
+    "spans": 101,
+    "units": 101
+  },
+  "first_units": [
+    {
+      "kind": "mechanism",
+      "origin": "constructed",
+      "statement": "**Ledger** retention is 90 days by default."
+    },
+    {
+      "kind": "property",
+      "origin": "constructed",
+      "statement": "**Ledger** entries are immutable once written."
+    },
+    {
+      "kind": "property",
+      "origin": "constructed",
+      "statement": "**Archive** stores cold segments for seven years."
+    }
+  ],
+  "source": {
+    "hash": "6f3f3897363cc8c9825eed70010f26e49e2c34e65f3086fb7801f86b84256e92",
+    "id": "retention-spec",
+    "model_version": "0.1.1",
+    "policy_granularity": "unit",
+    "policy_version": 1,
+    "version": "2026-11-30"
+  },
+  "stages": [
+    "construct",
+    "self_learn",
+    "commit",
+    "task_learn"
+  ],
+  "units_by_kind": {
+    "condition": 6,
+    "exception": 2,
+    "mechanism": 9,
+    "negative": 4,
+    "property": 80
+  }
+}

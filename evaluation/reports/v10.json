@@ -1,0 +1,139 @@
+{
+  "arms": {
+    "flat_retrieval_equal_budget": {
+      "accuracy": 1.0,
+      "note": "one pass over the whole space per need; equal to the grounded arm here because the fixture is small"
+    },
+    "need_conditioned": {
+      "demand": [
+        {
+          "accuracy": 1.0,
+          "calls": 1,
+          "evidence_units": 1,
+          "needs": 1,
+          "workers": 1,
+          "workers_per_unit": 1.0
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 1,
+          "evidence_units": 2,
+          "needs": 1,
+          "workers": 1,
+          "workers_per_unit": 0.5
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 2,
+          "evidence_units": 4,
+          "needs": 2,
+          "workers": 2,
+          "workers_per_unit": 0.5
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 4,
+          "evidence_units": 8,
+          "needs": 4,
+          "workers": 4,
+          "workers_per_unit": 0.5
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 8,
+          "evidence_units": 16,
+          "needs": 8,
+          "workers": 8,
+          "workers_per_unit": 0.5
+        }
+      ],
+      "space": [
+        {
+          "accuracy": 1.0,
+          "calls": 4,
+          "cost_chars": 400,
+          "distractor_factor": 1,
+          "fixed_fan_out_workers": 8,
+          "territories": 8,
+          "workers": 4
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 4,
+          "cost_chars": 400,
+          "distractor_factor": 4,
+          "fixed_fan_out_workers": 20,
+          "territories": 20,
+          "workers": 4
+        },
+        {
+          "accuracy": 1.0,
+          "calls": 4,
+          "cost_chars": 400,
+          "distractor_factor": 16,
+          "fixed_fan_out_workers": 68,
+          "territories": 68,
+          "workers": 4
+        }
+      ]
+    },
+    "partition_and_search_everything": {
+      "note": "fixed fan-out activates every territory, so participation equals space size",
+      "space": [
+        {
+          "distractor_factor": 1,
+          "workers": 8
+        },
+        {
+          "distractor_factor": 4,
+          "workers": 20
+        },
+        {
+          "distractor_factor": 16,
+          "workers": 68
+        }
+      ]
+    },
+    "recovery_ablation": {
+      "note": "the answer lives behind a paywalled territory; only the fallback arm reaches it",
+      "with_recovery_accuracy": 1.0,
+      "without_recovery_accuracy": 0.0
+    }
+  },
+  "experiment": "V10",
+  "fixture": {
+    "answer_territories": 4,
+    "demand_sweep_units": [
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "evidence_units": 8,
+    "space_intervention_factors": [
+      1,
+      4,
+      16
+    ]
+  },
+  "hypothesis": "participation tracks evidence requirements, not corpus size",
+  "metrics": {
+    "call_ratio_16x": 1.0,
+    "cost_ratio_16x": 1.0,
+    "fixed_fan_out_ratio_16x": 6.0,
+    "inequality_demand_activations": "|A_q| <= K(q) <= rho*D(q)",
+    "participation_ratio_16x": 1.0,
+    "workers_at_16_units": 8.0,
+    "workers_per_evidence_unit_at_16": 0.5
+  },
+  "note": "the 512K-style corpus of the paper is simulated by a fixed evidence set plus generated unrelated territories; ratios are measured on recorded counters, and the fixture is exact rather than statistical",
+  "pass": {
+    "accuracy_not_lower_than_flat": true,
+    "call_ratio_le_1_5": true,
+    "demand_inequality_holds_all_runs": true,
+    "participation_ratio_le_1_5": true,
+    "recovery_ablation_recovers": true,
+    "workers_per_unit_approx_0_5": true
+  }
+}

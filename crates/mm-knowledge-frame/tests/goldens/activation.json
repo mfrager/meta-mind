@@ -1,0 +1,158 @@
+{
+  "answer": {
+    "citations": [
+      "span:spec.md#0.0.57840c70",
+      "span:spec.md#0.1.0ba97413",
+      "span:spec.md#1.3.9d27248b",
+      "span:spec.md#2.2.c235fe57",
+      "span:ops.md#6.3.c1ee5e6f",
+      "span:policy.md#8.1.296e52f3",
+      "span:policy.md#8.0.49929995",
+      "span:distractors.md#12.0.de2edc03",
+      "span:distractors.md#13.0.7af2a7a4",
+      "span:distractors.md#14.0.1c9e70dc",
+      "span:distractors.md#15.0.53e77ef8",
+      "span:distractors.md#16.0.a3e2f1b0"
+    ],
+    "claims": 12,
+    "grounded": true,
+    "unresolved": [
+      "no activated source support for `long`"
+    ]
+  },
+  "budget_used": 2740,
+  "evidence": [
+    "span:spec.md#0.0.57840c70",
+    "span:distractors.md#12.0.de2edc03",
+    "span:distractors.md#13.0.7af2a7a4",
+    "span:distractors.md#14.0.1c9e70dc"
+  ],
+  "fallback_to_source": false,
+  "fragments": [
+    {
+      "region": "region:spec.md#ledger-retention",
+      "units": 3
+    },
+    {
+      "region": "region:spec.md#eviction",
+      "units": 5
+    },
+    {
+      "region": "region:spec.md#archival",
+      "units": 3
+    },
+    {
+      "region": "region:spec.md#notes",
+      "units": 5
+    },
+    {
+      "region": "region:appendix.md#appendix-a-latency",
+      "units": 3
+    },
+    {
+      "region": "region:appendix.md#appendix-b-special-cases",
+      "units": 3
+    },
+    {
+      "region": "region:ops.md#key-rotation",
+      "units": 4
+    },
+    {
+      "region": "region:ops.md#escalation",
+      "units": 3
+    },
+    {
+      "region": "region:policy.md#deletion-policy",
+      "units": 4
+    },
+    {
+      "region": "region:policy.md#legal-hold",
+      "units": 5
+    },
+    {
+      "region": "region:policy.md#holds-review",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-0",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-1",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-2",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-3",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-4",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-5",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-6",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-7",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-8",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-9",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-10",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-11",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-12",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-13",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-14",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-15",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-16",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-17",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-18",
+      "units": 3
+    },
+    {
+      "region": "region:distractors.md#note-19",
+      "units": 3
+    }
+  ],
+  "structure_truncated": false
+}

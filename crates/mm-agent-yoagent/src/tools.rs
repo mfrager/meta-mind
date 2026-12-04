@@ -201,7 +201,7 @@ impl ToolMiddleware for MetaMiddleware {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mm_agent::{MockPolicy, mock_services};
+    use mm_agent::{mock_services, MockPolicy};
 
     #[test]
     fn tool_descriptor_mirrors_the_resolved_tool() {

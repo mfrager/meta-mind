@@ -165,7 +165,9 @@ async fn graph_list_skips_empty_graphs() {
     );
     // Memory starts empty: omitted from the picker.
     assert!(
-        !graphs.iter().any(|entry| entry["graph"] == "urn:mm:graph:memory"),
+        !graphs
+            .iter()
+            .any(|entry| entry["graph"] == "urn:mm:graph:memory"),
         "{list}"
     );
 }

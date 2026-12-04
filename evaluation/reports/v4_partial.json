@@ -1,0 +1,44 @@
+{
+  "arms": {
+    "adapt_no_v": {
+      "admissible": 9,
+      "cost": 960,
+      "mean_score": 0.9000000000000001
+    },
+    "full_adaptation": {
+      "admissible": 11,
+      "cost": 1200,
+      "mean_score": 1.0
+    },
+    "generic_editing": {
+      "admissible": 2,
+      "cost": 240,
+      "mean_score": 0.5
+    },
+    "read_only_context": {
+      "cost": 384,
+      "raw_pass": 5
+    },
+    "retrieval_vendored": {
+      "admissible": 0,
+      "cost": 360,
+      "raw_pass": 5
+    },
+    "small_resident": {
+      "admissible": 11,
+      "cost": 912,
+      "mean_score": 0.95
+    }
+  },
+  "cost_delta": 0.24,
+  "experiment": "V4-partial",
+  "hypothesis": "per-task code composition beats the best fixed reuse",
+  "pass_criteria": {
+    "full_beats_all": true,
+    "read_only_near_no_library": true,
+    "vendored_inadmissible_without_provenance": true,
+    "withholding_v_drops": true
+  },
+  "retention_ratio": 0.95,
+  "tasks": 12
+}

@@ -1,0 +1,30 @@
+{
+  "attribution_accuracy_single_component": 1.0,
+  "experiment": "V8",
+  "full": {
+    "cost_per_success": 13.333333333333334,
+    "pass_rate": 1.0,
+    "preserved_work": 0.6111111111111109,
+    "revision_rounds": 30
+  },
+  "hypothesis": "evidence-attributed diagnosis improves outcomes over undirected retry and preserves unaffected work",
+  "no_diagnosis": {
+    "cost_per_success": 100.0,
+    "pass_rate": 1.0,
+    "preserved_work": 0.0,
+    "revision_rounds": 90
+  },
+  "pass_criteria": {
+    "attribution_ge_0_8": true,
+    "full_cheaper_than_retry": true,
+    "full_ge_no_diagnosis": true,
+    "full_preserves_more_than_revise_all": true
+  },
+  "revise_everything": {
+    "cost_per_success": 33.333333333333336,
+    "pass_rate": 1.0,
+    "preserved_work": 0.0,
+    "revision_rounds": 30
+  },
+  "tasks": 30
+}

@@ -1,0 +1,78 @@
+{
+  "refusal": {
+    "answer": null,
+    "complete": false,
+    "confidence": 0.0,
+    "note": "unable to answer: 1 required need(s) have no supporting evidence",
+    "open_needs": [
+      {
+        "description": "What is vault retention",
+        "id": "need:1",
+        "resolution": "unresolved"
+      }
+    ],
+    "refused": [
+      {
+        "reason": "required need has no supporting evidence",
+        "text": "What is vault retention"
+      }
+    ],
+    "rows": []
+  },
+  "supported": {
+    "answer": "Ledger retention is 90 days by default. Retention exceptions require an approved ticket from the Steward. Legal hold blocks deletion until counsel clears the case. Hold reviews happen monthly by the compliance desk. Archive compaction often runs weekly by an operator job. Compaction preserves the citation chain.",
+    "complete": true,
+    "confidence": 1.0,
+    "refused": [],
+    "rows": [
+      {
+        "claim": "Ledger retention is 90 days by default.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-1:territory-product-docs-docs-billing-retention-md:9b6438c2:0"
+        ],
+        "need": "need:1"
+      },
+      {
+        "claim": "Retention exceptions require an approved ticket from the Steward.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-1:territory-product-docs-docs-billing-retention-md:9b6438c2:1"
+        ],
+        "need": "need:1"
+      },
+      {
+        "claim": "Legal hold blocks deletion until counsel clears the case.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-3:territory-product-docs-docs-legal-hold-md:228237c9:0"
+        ],
+        "need": "need:3"
+      },
+      {
+        "claim": "Hold reviews happen monthly by the compliance desk.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-3:territory-product-docs-docs-legal-hold-md:228237c9:1"
+        ],
+        "need": "need:3"
+      },
+      {
+        "claim": "Archive compaction often runs weekly by an operator job.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-4:territory-product-docs-docs-billing-archive-md:f5565c35:0"
+        ],
+        "need": "need:4"
+      },
+      {
+        "claim": "Compaction preserves the citation chain.",
+        "conflict": false,
+        "evidence": [
+          "ev:need-4:territory-product-docs-docs-billing-archive-md:f5565c35:1"
+        ],
+        "need": "need:4"
+      }
+    ]
+  }
+}

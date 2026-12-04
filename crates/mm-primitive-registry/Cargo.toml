@@ -1,0 +1,26 @@
+[package]
+name = "mm-primitive-registry"
+description = "Phase 2 primitive substrate: registry, artifact store, CLI, fixtures, graph projection (P2 RDF catalog increment)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-primitive-core = { workspace = true }
+mm-graph = { workspace = true }
+cubecast = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+serde_json = { workspace = true }
+insta = { workspace = true }
+mm-primitive-discovery = { workspace = true }

@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use mm_agent::{
-    AgentEvent, AgentEventKind, AgentLoop, AgentLoopId, AgentMessage, AgentRunRequest,
-    ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, RequiredCapabilities,
-    ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason, mock_services,
+    mock_services, AgentEvent, AgentEventKind, AgentLoop, AgentLoopId, AgentMessage,
+    AgentRunRequest, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    RequiredCapabilities, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason,
 };
 use mm_agent_yoagent::YoagentLoop;
 use mm_agentstream::{EventStore, LlmGateway};
@@ -93,12 +93,10 @@ async fn text_only_run_ends_as_model_stop_with_a_journaled_request() {
         .await
         .unwrap();
     assert_eq!(result.termination, TerminationReason::ModelStop);
-    assert!(
-        result
-            .messages
-            .iter()
-            .any(|message| message.text_content(false).contains("hello"))
-    );
+    assert!(result
+        .messages
+        .iter()
+        .any(|message| message.text_content(false).contains("hello")));
 
     let events = drain(receiver).await;
     assert!(kinds(&events).contains(&AgentEventKind::RunStarted));
@@ -113,11 +111,9 @@ async fn text_only_run_ends_as_model_stop_with_a_journaled_request() {
     assert_eq!(request_event.data["messages"].as_array().unwrap().len(), 2);
     assert_eq!(request_event.data["tools"].as_array().unwrap().len(), 1);
     assert_eq!(request_event.data["strategy"], "agent.yoagent");
-    assert!(
-        logged
-            .iter()
-            .any(|event| event.event_type.as_str() == "llm.response")
-    );
+    assert!(logged
+        .iter()
+        .any(|event| event.event_type.as_str() == "llm.response"));
 }
 
 #[tokio::test]
@@ -190,16 +186,12 @@ async fn provider_failure_is_fail_closed_with_one_journaled_attempt() {
         .filter(|event| event.event_type.as_str() == "llm.request")
         .count();
     assert_eq!(requests, 1);
-    assert!(
-        logged
-            .iter()
-            .any(|event| event.event_type.as_str() == "llm.error")
-    );
-    assert!(
-        !logged
-            .iter()
-            .any(|event| event.event_type.as_str() == "llm.response")
-    );
+    assert!(logged
+        .iter()
+        .any(|event| event.event_type.as_str() == "llm.error"));
+    assert!(!logged
+        .iter()
+        .any(|event| event.event_type.as_str() == "llm.response"));
 }
 
 #[tokio::test]

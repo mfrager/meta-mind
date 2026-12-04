@@ -1,0 +1,8 @@
+{
+  "compose": {
+    "ops": [
+      "state-guard"
+    ],
+    "rationale": "scopes matched for task: task 0: fix the handler but you must not modify the protected files"
+  }
+}

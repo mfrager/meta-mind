@@ -425,7 +425,7 @@ Every phase also carries one RDF increment (§13.18) and one runtime increment (
 **Inputs.** `cubecast` (rev `6660668`), `pyo3` (version chosen in spike), `bashkit` (version chosen in spike), a throwaway crate `mm-spike`.
 **Outputs.** `docs/spike-report.md` with: (a) cubecast encode→store→query→decode→compare result for one `Primitive` + `PrimitiveVersion` + `Dependency`, including export/reload into a fresh store; (b) PyO3 embedding smoke test printing `sys.version` and importing a stdlib module, on the CI OS; (c) bashkit custom builtin smoke test that receives args and returns stdout/stderr/exit; (d) chosen crate versions pinned in a spike `Cargo.toml`.
 **Dependencies.** none.
-**Exit artifacts.** spike report committed; `mm-spike` crate builds in CI on Linux (and macOS if targeted); a note in §11.2 listing the pinned versions.
+**Exit artifacts.** spike report committed; `mm-spike` crate builds in CI on Linux (and macOS if targeted); a note in §11.2 listing the pinned versions. `mm-spike` is temporary: retained through P1–P2 as a regression reference, removed at P3 exit once all three smoke paths have real-crate successors (§14.17: P1 manager/mock, P2 ontology, P3 real CPython); `docs/spike-report.md` is kept as history.
 **RDF/runtime increment.** none — Phase 0 is pre-substrate; it produces constraints, not records.
 **Estimated effort.** 1 engineer-week. **Risk.** Medium — but it *removes* risk from P1–P2.
 
@@ -547,7 +547,7 @@ Every phase also carries one RDF increment (§13.18) and one runtime increment (
 **Inputs.** P2 registry, resident model, `mm-runtime-environment`.
 **Outputs.** `ToolResource`, resolver + deterministic gate, executors (HTTP/process/script/MCP), session store, `ToolRequestOrchestrator`, `ToolFace` loader.
 **Dependencies.** P2, P4 (verify, partial).
-**Exit artifacts.** golden resolver prompts/outputs; 5-step nested integration test; V1 harness scaffold.
+**Exit artifacts.** golden resolver prompts/outputs; 5-step nested integration test; V1 harness scaffold; `mm-spike` removed (crate deleted, workspace membership and `check-core-only.sh` updated, `docs/spike-report.md` kept).
 
 **Goal.** The first complete resident-competence path: caller states a need; the `ToolFrame` grounds typed arguments against its own schema, validates, invokes, and returns a structured result with provenance.
 
@@ -595,7 +595,7 @@ Every phase also carries one RDF increment (§13.18) and one runtime increment (
 - *Evaluation*: budget-matched control — same model calls spent on self-refinement over raw schemas vs `ToolFrame` grounding; `ToolFrame` must win on the fixture suite (directional replication of the paper's 34.2% vs 75.1% contrast).
 - *Perf*: resolution p95 < 2 s at 20-candidate retrieval; 100 sequential invocations without fd growth.
 
-**Exit gate.** O2, O3, O4 for the tool family; sessions and provenance audited; no tool schemas in the system prompt.
+**Exit gate.** O2, O3, O4 for the tool family; sessions and provenance audited; no tool schemas in the system prompt; `mm-spike` deleted from the workspace (all three spike paths superseded: bashkit builtin by P1 shell adapters, cubecast round-trip by P2 `mm-primitive-ontology`, PyO3 embedding by P3 `mm-runtime-python` behind `runtime.python.enabled`) with pinned versions carried in §11.2 and `Cargo.toml`, and `cargo metadata --no-deps` no longer lists it.
 
 ---
 

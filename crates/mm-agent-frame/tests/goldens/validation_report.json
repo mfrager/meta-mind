@@ -1,0 +1,28 @@
+{
+  "published": {
+    "approver": "miner",
+    "compatibility": "compatible with harness-guard 1.0.0",
+    "id": "harness-guard",
+    "version": "1.0.0"
+  },
+  "report": {
+    "candidate": "harness-guard",
+    "checks": [
+      {
+        "name": "mechanism_tests",
+        "passed": true
+      },
+      {
+        "name": "matched_delta",
+        "passed": true
+      },
+      {
+        "name": "scope_contract",
+        "passed": true
+      }
+    ],
+    "license": "MIT",
+    "provenance": "urn:mm:prim:agent:publisher",
+    "verdict": "pass"
+  }
+}

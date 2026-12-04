@@ -1,0 +1,41 @@
+{
+  "accepted": {
+    "evidence": [
+      "ev-run-log"
+    ],
+    "id": "draft-1",
+    "text": "the handler retries twice then reports; state the backoff interval"
+  },
+  "converged": true,
+  "iterations": 2,
+  "transcript": [
+    {
+      "from": "solver",
+      "kind": "candidate",
+      "seq": 0,
+      "text": "the handler retries twice then reports",
+      "to": "critic"
+    },
+    {
+      "from": "critic",
+      "kind": "critique",
+      "seq": 1,
+      "text": "retries twice|changes:state the backoff interval|ref:yes",
+      "to": "solver"
+    },
+    {
+      "from": "solver",
+      "kind": "revision",
+      "seq": 2,
+      "text": "the handler retries twice then reports; state the backoff interval",
+      "to": "critic"
+    },
+    {
+      "from": "critic",
+      "kind": "critique",
+      "seq": 3,
+      "text": "retries twice|changes:|ref:yes",
+      "to": "solver"
+    }
+  ]
+}

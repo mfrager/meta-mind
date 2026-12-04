@@ -25,7 +25,7 @@ pub struct ExportQuery {
     /// Must be `rdf-xml` (the only inspector format).
     #[serde(default = "default_format")]
     pub format: String,
-    /// Optional graph IRI for a per-graph triple export. Omitted = legacy union.
+    /// Optional graph IRI for a per-graph triple export. Omitted = default union.
     #[serde(default)]
     pub graph: Option<String>,
 }
@@ -54,7 +54,7 @@ fn now_ms() -> u64 {
 
 /// Builds the export snapshot at the current graph revision.
 /// `graph = Some(iri)` renders that graph only as plain triples;
-/// `None` renders the legacy union (reified `mm:Statement` blocks).
+/// `None` renders the default union (reified `mm:Statement` blocks).
 pub fn project_export(state: &Arc<AppState>, graph: Option<&str>) -> Result<GraphExport, AppError> {
     let rev = state.graph.graph_revision();
     let at = now_ms();
@@ -147,27 +147,32 @@ pub async fn stream(
     if first.rev > from {
         frames.push(frame(&first, SSE_INLINE_THRESHOLD));
     }
-    let tail = futures::stream::unfold((state, first.rev, selected), |(state, last, selected)| async move {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        let next = match project_export(&state, selected.as_deref()) {
-            Ok(next) => next,
-            Err(_) => {
-                return Some((
+    let tail = futures::stream::unfold(
+        (state, first.rev, selected),
+        |(state, last, selected)| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let next = match project_export(&state, selected.as_deref()) {
+                Ok(next) => next,
+                Err(_) => {
+                    return Some((
+                        Ok::<_, Infallible>(
+                            axum::response::sse::Event::default().comment("heartbeat"),
+                        ),
+                        (state, last, selected),
+                    ));
+                }
+            };
+            if next.rev != last {
+                let event = frame(&next, SSE_INLINE_THRESHOLD);
+                Some((Ok::<_, Infallible>(event), (state, next.rev, selected)))
+            } else {
+                Some((
                     Ok::<_, Infallible>(axum::response::sse::Event::default().comment("heartbeat")),
                     (state, last, selected),
-                ));
+                ))
             }
-        };
-        if next.rev != last {
-            let event = frame(&next, SSE_INLINE_THRESHOLD);
-            Some((Ok::<_, Infallible>(event), (state, next.rev, selected)))
-        } else {
-            Some((
-                Ok::<_, Infallible>(axum::response::sse::Event::default().comment("heartbeat")),
-                (state, last, selected),
-            ))
-        }
-    });
+        },
+    );
     let stream = stream::iter(frames.into_iter().map(Ok::<_, Infallible>)).chain(tail);
     Ok(Sse::new(stream.boxed()).keep_alive(KeepAlive::default()))
 }

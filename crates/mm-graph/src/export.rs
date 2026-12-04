@@ -17,40 +17,24 @@ use crate::rdf_xml::{escape_xml, has_required_blocks};
 fn render_quad(quad: &cubecast::core::model::Quad) -> String {
     use cubecast::core::model::{GraphName, Term};
     let graph = match &quad.graph {
-        GraphName::Iri(id) => format!(
-            "<mm:graph rdf:resource=\"{}\"/>",
-            escape_xml(id.as_str())
-        ),
-        GraphName::BlankNode(id) => format!(
-            "<mm:graph rdf:nodeID=\"{}\"/>",
-            escape_xml(id)
-        ),
+        GraphName::Iri(id) => format!("<mm:graph rdf:resource=\"{}\"/>", escape_xml(id.as_str())),
+        GraphName::BlankNode(id) => format!("<mm:graph rdf:nodeID=\"{}\"/>", escape_xml(id)),
         GraphName::Default => "<mm:graph rdf:resource=\"urn:mm:graph:default\"/>".to_owned(),
     };
     let subject = match &quad.subject {
-        Term::Iri(id) => format!(
-            "<mm:subject rdf:resource=\"{}\"/>",
-            escape_xml(id.as_str())
-        ),
-        Term::BlankNode(id) => format!(
-            "<mm:subject rdf:nodeID=\"{}\"/>",
-            escape_xml(id)
-        ),
-        Term::Literal(literal) => format!("<mm:subject>{}</mm:subject>", escape_xml(&literal.value)),
+        Term::Iri(id) => format!("<mm:subject rdf:resource=\"{}\"/>", escape_xml(id.as_str())),
+        Term::BlankNode(id) => format!("<mm:subject rdf:nodeID=\"{}\"/>", escape_xml(id)),
+        Term::Literal(literal) => {
+            format!("<mm:subject>{}</mm:subject>", escape_xml(&literal.value))
+        }
     };
     let predicate = format!(
         "<mm:predicate rdf:resource=\"{}\"/>",
         escape_xml(quad.predicate.as_str())
     );
     let object = match &quad.object {
-        Term::Iri(id) => format!(
-            "<mm:object rdf:resource=\"{}\"/>",
-            escape_xml(id.as_str())
-        ),
-        Term::BlankNode(id) => format!(
-            "<mm:object rdf:nodeID=\"{}\"/>",
-            escape_xml(id)
-        ),
+        Term::Iri(id) => format!("<mm:object rdf:resource=\"{}\"/>", escape_xml(id.as_str())),
+        Term::BlankNode(id) => format!("<mm:object rdf:nodeID=\"{}\"/>", escape_xml(id)),
         Term::Literal(literal) => {
             let mut attrs = String::new();
             if let Some(lang) = literal.language.as_deref() {
@@ -62,13 +46,14 @@ fn render_quad(quad: &cubecast::core::model::Quad) -> String {
                     escape_xml(datatype.as_str())
                 ));
             }
-            format!("<mm:object{attrs}>{}</mm:object>", escape_xml(&literal.value))
+            format!(
+                "<mm:object{attrs}>{}</mm:object>",
+                escape_xml(&literal.value)
+            )
         }
     };
     format!("    <mm:Statement>\n      {graph}\n      {subject}\n      {predicate}\n      {object}\n    </mm:Statement>\n")
 }
-
-
 
 /// One header resource block. A present, non-blank value renders its value
 /// element; an absent value renders a bare element, so no tuple is emitted
@@ -188,7 +173,12 @@ pub fn export_union(
 fn local_name(predicate: &str) -> String {
     let local = predicate
         .strip_prefix(crate::names::MM_NS)
-        .unwrap_or_else(|| predicate.rsplit(['/', '#', ':']).next().unwrap_or(predicate));
+        .unwrap_or_else(|| {
+            predicate
+                .rsplit(['/', '#', ':'])
+                .next()
+                .unwrap_or(predicate)
+        });
     let cleaned: String = local
         .chars()
         .map(|ch| {
@@ -268,16 +258,17 @@ pub fn export_single(
                 "    <mm:{pred} rdf:resource=\"{}\"/>\n",
                 escape_xml(id.as_str())
             ),
-            Term::BlankNode(id) => format!(
-                "    <mm:{pred} rdf:nodeID=\"{}\"/>\n",
-                escape_xml(id)
-            ),
+            Term::BlankNode(id) => format!("    <mm:{pred} rdf:nodeID=\"{}\"/>\n", escape_xml(id)),
             Term::Literal(literal) => {
                 let (attrs, text) = literal_body(literal);
                 format!("    <mm:{pred}{attrs}>{text}</mm:{pred}>\n")
             }
         };
-        subjects.entry(key).or_insert((open, Vec::new())).1.push((pred, body));
+        subjects
+            .entry(key)
+            .or_insert((open, Vec::new()))
+            .1
+            .push((pred, body));
     }
     let quads_total = quads.len();
     let mut truncated = false;
@@ -396,33 +387,61 @@ mod tests {
         let engine = GraphEngine::in_memory().unwrap();
         let seed = crate::seed::BeingSeed::new("Test Being", "Test User", "primary-user").unwrap();
         engine.seed(&seed).unwrap();
-        let export = export_union(engine.store(), "Test Being", "Test User", None, 262_144, 0, 0);
+        let export = export_union(
+            engine.store(),
+            "Test Being",
+            "Test User",
+            None,
+            262_144,
+            0,
+            0,
+        );
         // Conversation participant is an IRI object: must be a resource link.
         assert!(
-            export.xml.contains("<mm:subject rdf:resource=\"urn:mm:conversation:current\"/>"),
+            export
+                .xml
+                .contains("<mm:subject rdf:resource=\"urn:mm:conversation:current\"/>"),
             "{xml}",
             xml = export.xml
         );
         assert!(
-            export.xml.contains("<mm:object rdf:resource=\"urn:mm:being:self\"/>"),
+            export
+                .xml
+                .contains("<mm:object rdf:resource=\"urn:mm:being:self\"/>"),
             "{xml}",
             xml = export.xml
         );
         assert!(
-            export.xml.contains("<mm:predicate rdf:resource=\"urn:mm:participant\"/>"),
+            export
+                .xml
+                .contains("<mm:predicate rdf:resource=\"urn:mm:participant\"/>"),
             "{xml}",
             xml = export.xml
         );
         assert!(
-            export.xml.contains("<mm:graph rdf:resource=\"urn:mm:graph:conversation\"/>"),
+            export
+                .xml
+                .contains("<mm:graph rdf:resource=\"urn:mm:graph:conversation\"/>"),
             "{xml}",
             xml = export.xml
         );
         // Literal objects stay as text without N-Triples quoting/escaping.
-        assert!(export.xml.contains("<mm:object>active</mm:object>"), "{xml}", xml = export.xml);
+        assert!(
+            export.xml.contains("<mm:object>active</mm:object>"),
+            "{xml}",
+            xml = export.xml
+        );
         // No stringified-term leakage: angle brackets or quoted literals as text.
-        assert!(!export.xml.contains("&lt;urn:mm:"), "{xml}", xml = export.xml);
-        assert!(!export.xml.contains("&quot;active&quot;"), "{xml}", xml = export.xml);
+        assert!(
+            !export.xml.contains("&lt;urn:mm:"),
+            "{xml}",
+            xml = export.xml
+        );
+        assert!(
+            !export.xml.contains("&quot;active&quot;"),
+            "{xml}",
+            xml = export.xml
+        );
         assert!(
             !export.xml.contains("<mm:subject>&lt;"),
             "{xml}",
@@ -457,15 +476,28 @@ mod tests {
             0,
             0,
         );
-        assert_eq!(export.graph.as_deref(), Some(crate::names::graphs::IDENTITY));
+        assert_eq!(
+            export.graph.as_deref(),
+            Some(crate::names::graphs::IDENTITY)
+        );
         assert_eq!(export.quads, 2);
-        assert!(!export.xml.contains("mm:Statement"), "{xml}", xml = export.xml);
         assert!(
-            export.xml.contains("<rdf:Description rdf:about=\"urn:mm:being:self\">"),
+            !export.xml.contains("mm:Statement"),
             "{xml}",
             xml = export.xml
         );
-        assert!(export.xml.contains("<mm:name>Test Being</mm:name>"), "{xml}", xml = export.xml);
+        assert!(
+            export
+                .xml
+                .contains("<rdf:Description rdf:about=\"urn:mm:being:self\">"),
+            "{xml}",
+            xml = export.xml
+        );
+        assert!(
+            export.xml.contains("<mm:name>Test Being</mm:name>"),
+            "{xml}",
+            xml = export.xml
+        );
     }
 
     #[test]
@@ -474,9 +506,15 @@ mod tests {
         let seed = crate::seed::BeingSeed::new("Test Being", "Test User", "primary-user").unwrap();
         engine.seed(&seed).unwrap();
         let listed = list_graphs(engine.store());
-        assert!(listed.iter().any(|(graph, _)| graph == crate::names::graphs::IDENTITY));
-        assert!(listed.iter().any(|(graph, _)| graph == crate::names::graphs::CONVERSATION));
+        assert!(listed
+            .iter()
+            .any(|(graph, _)| graph == crate::names::graphs::IDENTITY));
+        assert!(listed
+            .iter()
+            .any(|(graph, _)| graph == crate::names::graphs::CONVERSATION));
         // Memory starts empty: omitted from the picker.
-        assert!(!listed.iter().any(|(graph, _)| graph == crate::names::graphs::MEMORY));
+        assert!(!listed
+            .iter()
+            .any(|(graph, _)| graph == crate::names::graphs::MEMORY));
     }
 }

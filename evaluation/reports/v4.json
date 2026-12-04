@@ -1,0 +1,43 @@
+{
+  "arms": {
+    "best_fixed": {
+      "arm": "guard-only",
+      "pass_rate": 0.6666666666666666
+    },
+    "oracle": {
+      "pass_rate": 1.0
+    },
+    "per_task": {
+      "composition_permille": 30,
+      "pass_rate": 1.0
+    },
+    "random": {
+      "pass_rate": 0.4
+    },
+    "seed": {
+      "pass_rate": 0.3333333333333333
+    }
+  },
+  "experiment": "V4",
+  "fixture": {
+    "classes": [
+      "guard",
+      "replay",
+      "plain"
+    ],
+    "tasks": 30
+  },
+  "hypothesis": "per-task composition beats the best fixed harness",
+  "metrics": {
+    "composition_share": 0.03,
+    "gamma_fixed": 0.4444444444444445,
+    "measured_gap": 0.33333333333333337,
+    "regret_vs_oracle": 0.0
+  },
+  "note": "fixture is exact rather than statistical; oracle gap and Γ_fixed reported per §12.4",
+  "pass": {
+    "best_fixed_gt_random": true,
+    "composition_le_5pct": true,
+    "per_task_gt_best_fixed": true
+  }
+}

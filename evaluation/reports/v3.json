@@ -1,0 +1,14 @@
+{
+  "arms": [
+    "demand-driven",
+    "fixed-fan-out"
+  ],
+  "experiment": "V3",
+  "fanout_worse_cost_no_better_quality": true,
+  "hypothesis": "|A_q| <= K(q) <= rho*D(q); library growth alone does not grow the active set",
+  "inequality_holds_all_runs": true,
+  "mandatory_graph_arm": "fixed-fan-out (host forces every discovered primitive active: worse cost, no better score)",
+  "padded_library_flat": true,
+  "participation_bound": 1.5,
+  "participation_ratio_16x_max": 1.0
+}

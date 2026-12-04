@@ -149,8 +149,8 @@ impl GraphConfig {
 /// on a missing name; the generated value is seeded into the RDF graph
 /// and persisted back to `server.toml` for future boots.
 pub fn generate_fake_name() -> String {
-    use fake::Fake;
     use fake::faker::name::en::{FirstName, LastName};
+    use fake::Fake;
     let first: String = FirstName().fake();
     let last: String = LastName().fake();
     format!("{first} {last}")

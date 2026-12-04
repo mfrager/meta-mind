@@ -19,6 +19,24 @@ members = [
     "crates/mm-context",
     "crates/mm-substrate",
     "crates/mm-cli",
+    "crates/mm-runtime-manager",
+    "crates/mm-exec-session",
+    "crates/mm-primitive-core",
+    "crates/mm-primitive-registry",
+    "crates/mm-primitive-discovery",
+    "crates/mm-tool-frame",
+    "crates/mm-runtime-python",
+    "crates/mm-primitive-verify",
+    "crates/mm-primitive-messaging",
+    "crates/mm-primitive-runtime",
+    "crates/mm-dev-frame",
+    "crates/mm-runtime-node",
+    "crates/mm-code-frame",
+    "crates/mm-knowledge-frame",
+    "crates/mm-navigation-frame",
+    "crates/mm-math-frame",
+    "crates/mm-harness-frame",
+    "crates/mm-agent-frame",
 ]
 
 [workspace.package]
@@ -69,6 +87,24 @@ mm-sharedlib = { path = "crates/mm-sharedlib" }
 mm-context = { path = "crates/mm-context" }
 mm-substrate = { path = "crates/mm-substrate" }
 mm-cli = { path = "crates/mm-cli" }
+mm-runtime-manager = { path = "crates/mm-runtime-manager" }
+mm-exec-session = { path = "crates/mm-exec-session" }
+mm-primitive-core = { path = "crates/mm-primitive-core" }
+mm-primitive-registry = { path = "crates/mm-primitive-registry" }
+mm-primitive-discovery = { path = "crates/mm-primitive-discovery" }
+mm-tool-frame = { path = "crates/mm-tool-frame" }
+mm-dev-frame = { path = "crates/mm-dev-frame" }
+mm-runtime-python = { path = "crates/mm-runtime-python" }
+mm-runtime-node = { path = "crates/mm-runtime-node" }
+mm-code-frame = { path = "crates/mm-code-frame" }
+mm-knowledge-frame = { path = "crates/mm-knowledge-frame" }
+mm-navigation-frame = { path = "crates/mm-navigation-frame" }
+mm-primitive-verify = { path = "crates/mm-primitive-verify" }
+mm-primitive-messaging = { path = "crates/mm-primitive-messaging" }
+mm-primitive-runtime = { path = "crates/mm-primitive-runtime" }
+mm-math-frame = { path = "crates/mm-math-frame" }
+mm-harness-frame = { path = "crates/mm-harness-frame" }
+mm-agent-frame = { path = "crates/mm-agent-frame" }
 libloading = "0.8"
 # RDF backend: cubecast engine (Oxigraph + RocksDB). Phase 1 uses only the
 # `graph` feature (storage + multi-graph backend); `application` and the

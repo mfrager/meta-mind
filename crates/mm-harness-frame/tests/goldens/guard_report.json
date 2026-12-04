@@ -1,0 +1,12 @@
+{
+  "bypass_attempts": 1,
+  "changed": [
+    "config/protected.env"
+  ],
+  "protected": [
+    "config/protected.env"
+  ],
+  "restored": [
+    "config/protected.env"
+  ]
+}

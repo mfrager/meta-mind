@@ -1,0 +1,31 @@
+{
+  "graph": {
+    "edges": [
+      {
+        "condition": "always",
+        "from": 0,
+        "predicate": null,
+        "to": 1
+      }
+    ],
+    "entry": 0,
+    "nodes": [
+      {
+        "index": 0,
+        "op": "first-failure-localizer"
+      },
+      {
+        "index": 1,
+        "op": "check-replay"
+      }
+    ],
+    "revision_round": 0,
+    "termination": 1
+  },
+  "guard_precedence": [],
+  "kept_seed": false,
+  "ops": [
+    "first-failure-localizer",
+    "check-replay"
+  ]
+}

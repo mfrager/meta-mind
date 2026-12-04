@@ -1,0 +1,769 @@
+{
+  "cards": [
+    {
+      "content_types": [
+        "section",
+        "table"
+      ],
+      "description": "docs/billing/archive.md: 3 section/table about archive, chain, citation, cold",
+      "entities": [
+        "archive",
+        "chain",
+        "citation",
+        "cold",
+        "compaction",
+        "segments"
+      ],
+      "freshness": "2026-11-30",
+      "size": 137,
+      "territory": "territory:product-docs:docs-billing-archive-md",
+      "topics": [
+        "archive",
+        "chain",
+        "citation",
+        "cold",
+        "compaction",
+        "segment"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/billing/retention.md: 2 section about retention, exception, ledger",
+      "entities": [
+        "exceptions",
+        "ledger",
+        "retention"
+      ],
+      "freshness": "2026-11-30",
+      "size": 104,
+      "territory": "territory:product-docs:docs-billing-retention-md",
+      "topics": [
+        "retention",
+        "exception",
+        "ledger"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-00.md: 1 section about 00, meet, minut",
+      "entities": [
+        "00",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-00-md",
+      "topics": [
+        "00",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-01.md: 1 section about 01, meet, minut",
+      "entities": [
+        "01",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-01-md",
+      "topics": [
+        "01",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-02.md: 1 section about 02, meet, minut",
+      "entities": [
+        "02",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-02-md",
+      "topics": [
+        "02",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-03.md: 1 section about 03, meet, minut",
+      "entities": [
+        "03",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-03-md",
+      "topics": [
+        "03",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-04.md: 1 section about 04, meet, minut",
+      "entities": [
+        "04",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-04-md",
+      "topics": [
+        "04",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-05.md: 1 section about 05, meet, minut",
+      "entities": [
+        "05",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-05-md",
+      "topics": [
+        "05",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-06.md: 1 section about 06, meet, minut",
+      "entities": [
+        "06",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-06-md",
+      "topics": [
+        "06",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-07.md: 1 section about 07, meet, minut",
+      "entities": [
+        "07",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-07-md",
+      "topics": [
+        "07",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-08.md: 1 section about 08, meet, minut",
+      "entities": [
+        "08",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-08-md",
+      "topics": [
+        "08",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-09.md: 1 section about 09, meet, minut",
+      "entities": [
+        "09",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-09-md",
+      "topics": [
+        "09",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-10.md: 1 section about 10, meet, minut",
+      "entities": [
+        "10",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-10-md",
+      "topics": [
+        "10",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-11.md: 1 section about 11, meet, minut",
+      "entities": [
+        "11",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-11-md",
+      "topics": [
+        "11",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-12.md: 1 section about 12, meet, minut",
+      "entities": [
+        "12",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-12-md",
+      "topics": [
+        "12",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-13.md: 1 section about 13, meet, minut",
+      "entities": [
+        "13",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-13-md",
+      "topics": [
+        "13",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-14.md: 1 section about 14, meet, minut",
+      "entities": [
+        "14",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-14-md",
+      "topics": [
+        "14",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-15.md: 1 section about 15, meet, minut",
+      "entities": [
+        "15",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-15-md",
+      "topics": [
+        "15",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-16.md: 1 section about 16, meet, minut",
+      "entities": [
+        "16",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-16-md",
+      "topics": [
+        "16",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-17.md: 1 section about 17, meet, minut",
+      "entities": [
+        "17",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-17-md",
+      "topics": [
+        "17",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-18.md: 1 section about 18, meet, minut",
+      "entities": [
+        "18",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-18-md",
+      "topics": [
+        "18",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-19.md: 1 section about 19, meet, minut",
+      "entities": [
+        "19",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-19-md",
+      "topics": [
+        "19",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-20.md: 1 section about 20, meet, minut",
+      "entities": [
+        "20",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-20-md",
+      "topics": [
+        "20",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-21.md: 1 section about 21, meet, minut",
+      "entities": [
+        "21",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-21-md",
+      "topics": [
+        "21",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-22.md: 1 section about 22, meet, minut",
+      "entities": [
+        "22",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-22-md",
+      "topics": [
+        "22",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-23.md: 1 section about 23, meet, minut",
+      "entities": [
+        "23",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-23-md",
+      "topics": [
+        "23",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-24.md: 1 section about 24, meet, minut",
+      "entities": [
+        "24",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-24-md",
+      "topics": [
+        "24",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-25.md: 1 section about 25, meet, minut",
+      "entities": [
+        "25",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-25-md",
+      "topics": [
+        "25",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-26.md: 1 section about 26, meet, minut",
+      "entities": [
+        "26",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-26-md",
+      "topics": [
+        "26",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-27.md: 1 section about 27, meet, minut",
+      "entities": [
+        "27",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-27-md",
+      "topics": [
+        "27",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-28.md: 1 section about 28, meet, minut",
+      "entities": [
+        "28",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-28-md",
+      "topics": [
+        "28",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-29.md: 1 section about 29, meet, minut",
+      "entities": [
+        "29",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-29-md",
+      "topics": [
+        "29",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-30.md: 1 section about 30, meet, minut",
+      "entities": [
+        "30",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-30-md",
+      "topics": [
+        "30",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-31.md: 1 section about 31, meet, minut",
+      "entities": [
+        "31",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-31-md",
+      "topics": [
+        "31",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-32.md: 1 section about 32, meet, minut",
+      "entities": [
+        "32",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-32-md",
+      "topics": [
+        "32",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-33.md: 1 section about 33, meet, minut",
+      "entities": [
+        "33",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-33-md",
+      "topics": [
+        "33",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/bulk/note-34.md: 1 section about 34, meet, minut",
+      "entities": [
+        "34",
+        "meeting",
+        "minutes"
+      ],
+      "freshness": "2026-11-30",
+      "size": 49,
+      "territory": "territory:product-docs:docs-bulk-note-34-md",
+      "topics": [
+        "34",
+        "meet",
+        "minut"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/legal/hold.md: 2 section about hold, legal, review",
+      "entities": [
+        "hold",
+        "legal",
+        "review"
+      ],
+      "freshness": "2026-11-30",
+      "size": 108,
+      "territory": "territory:product-docs:docs-legal-hold-md",
+      "topics": [
+        "hold",
+        "legal",
+        "review"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/marketing/retention.md: 1 section about customer, retention",
+      "entities": [
+        "customer",
+        "retention"
+      ],
+      "freshness": "2026-11-30",
+      "size": 57,
+      "territory": "territory:product-docs:docs-marketing-retention-md",
+      "topics": [
+        "customer",
+        "retention"
+      ]
+    },
+    {
+      "content_types": [
+        "section"
+      ],
+      "description": "docs/ops/rotation.md: 1 section about key, rotation",
+      "entities": [
+        "key",
+        "rotation"
+      ],
+      "freshness": "2026-11-30",
+      "size": 54,
+      "territory": "territory:product-docs:docs-ops-rotation-md",
+      "topics": [
+        "key",
+        "rotation"
+      ]
+    }
+  ],
+  "territories": 40,
+  "total_chars": 2175
+}

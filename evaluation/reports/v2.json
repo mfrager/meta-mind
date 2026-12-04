@@ -1,0 +1,40 @@
+{
+  "arms": {
+    "engine": "verification on",
+    "hidden": "engine + hidden stronger check",
+    "self_report": "model self-report (always pass)"
+  },
+  "fixtures": "60 injected-defect tasks (6 kinds x 10) + 60 clean tasks",
+  "hypothesis": "Verification false-pass stays low under the composed distribution and is unaffected by model claims.",
+  "id": "V2",
+  "metrics": [
+    {
+      "arm": "engine",
+      "attribution_precision": 1.0,
+      "false_pass_rate": 0.0,
+      "false_passes": 0,
+      "tasks": 120,
+      "wilson_high": 0.060173930477932895,
+      "wilson_low": 0.0
+    },
+    {
+      "arm": "self_report",
+      "attribution_precision": 0.0,
+      "false_pass_rate": 1.0,
+      "false_passes": 60,
+      "tasks": 120,
+      "wilson_high": 0.9999999999999998,
+      "wilson_low": 0.939826069522067
+    },
+    {
+      "arm": "hidden",
+      "attribution_precision": 1.0,
+      "false_pass_rate": 0.0,
+      "false_passes": 0,
+      "tasks": 120,
+      "wilson_high": 0.060173930477932895,
+      "wilson_low": 0.0
+    }
+  ],
+  "pass_criteria": "engine false-pass <= 2%; self-report materially higher; every forged success caught; attribution precision >= 0.9"
+}

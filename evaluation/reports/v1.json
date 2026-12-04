@@ -1,0 +1,55 @@
+{
+  "arms": {
+    "raw_schema_self_refine": "strict endpoint, proposal as-is",
+    "toolframe_grounding": "gate + clarification + strict endpoint"
+  },
+  "cost": {
+    "budget_per_task_calls": 2,
+    "frame_composition_calls": 9,
+    "frame_executions": 6
+  },
+  "fixtures": "6 fixed tasks (2 clean, 2 hallucinated/missing, 1 coercible, 1 hallucinated path)",
+  "hypothesis": "At matched model calls, NL grounding inside ToolFrame beats self-refinement over raw schemas.",
+  "id": "V1",
+  "metrics": {
+    "frame_pass": 6,
+    "frame_total": 6,
+    "raw_pass": 2,
+    "raw_total": 6
+  },
+  "pass_criteria": "frame pass rate > raw pass rate",
+  "per_task": [
+    {
+      "frame_pass": true,
+      "raw_pass": true,
+      "task": "clean-send"
+    },
+    {
+      "frame_pass": true,
+      "raw_pass": true,
+      "task": "clean-upload"
+    },
+    {
+      "frame_pass": true,
+      "raw_pass": false,
+      "task": "hallucinated-recipient"
+    },
+    {
+      "frame_pass": true,
+      "raw_pass": false,
+      "task": "missing-recipient"
+    },
+    {
+      "frame_pass": true,
+      "raw_pass": false,
+      "task": "coercible-timeout"
+    },
+    {
+      "frame_pass": true,
+      "raw_pass": false,
+      "task": "hallucinated-upload-path"
+    }
+  ],
+  "statistics": "task-paired comparison on fixed fixtures (N=6); directional scaffold, not a paper-scale trial",
+  "verdict": "pass"
+}

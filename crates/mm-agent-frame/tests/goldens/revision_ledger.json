@@ -1,0 +1,16 @@
+{
+  "rounds": 1,
+  "rows": [
+    {
+      "disposition": "revised",
+      "node": "solver",
+      "round": 1
+    },
+    {
+      "disposition": "re_run",
+      "node": "tests",
+      "round": 1
+    }
+  ],
+  "stopped_by_oscillation": false
+}

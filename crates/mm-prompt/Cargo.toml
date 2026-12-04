@@ -13,6 +13,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+insta = { workspace = true }
 
 [package.metadata.metamind]
 owned_by_phase = 0

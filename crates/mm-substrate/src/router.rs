@@ -788,12 +788,10 @@ mod tests {
             )
             .await;
         assert!(result.ok, "{:?}", result.error);
-        assert!(
-            result.payload["rdf_xml"]
-                .as_str()
-                .unwrap()
-                .contains("Test Being")
-        );
+        assert!(result.payload["rdf_xml"]
+            .as_str()
+            .unwrap()
+            .contains("Test Being"));
 
         let result = router
             .execute(
@@ -1009,9 +1007,9 @@ mod tests {
     async fn loop_level_turn_uses_only_the_six_tools() {
         use mm_agent::RunId;
         use mm_agent::{
-            AgentLoop, AgentModelResponse, AgentRunRequest, ContextRefreshPolicy, MockLoop,
-            MockScript, ModelHandle, ModelToolCall, ResolvedTool, ResolvedToolSet, RunLimits,
-            mock_services,
+            mock_services, AgentLoop, AgentModelResponse, AgentRunRequest, ContextRefreshPolicy,
+            MockLoop, MockScript, ModelHandle, ModelToolCall, ResolvedTool, ResolvedToolSet,
+            RunLimits,
         };
 
         let (router, _store) = ToolRouter::for_test(backend(), vec![]);

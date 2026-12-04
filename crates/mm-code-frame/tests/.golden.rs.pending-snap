@@ -1,0 +1,31 @@
+{"run_id":"1796355037-983948042","line":90,"new":{"module_name":"golden","snapshot_name":"golden_delivery_report","metadata":{"source":"crates/mm-code-frame/tests/golden.rs","assertion_line":90,"expression":"report"},"snapshot":"{\n  \"score\": 0.9375,\n  \"admissible\": 2,\n  \"inadmissible\": 1,\n  \"zero_rate\": 0.0,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0\n}"},"old":{"module_name":"golden","metadata":{},"snapshot":"{\n  \"admissible\": 2,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0,\n  \"inadmissible\": 1,\n  \"score\": 0.9375,\n  \"zero_rate\": 0.0\n}"}}
+{"run_id":"1796355042-461771391","line":13,"new":null,"old":null}
+{"run_id":"1796355042-461771391","line":90,"new":{"module_name":"golden","snapshot_name":"golden_delivery_report","metadata":{"source":"crates/mm-code-frame/tests/golden.rs","assertion_line":90,"expression":"report"},"snapshot":"{\n  \"score\": 0.9375,\n  \"admissible\": 2,\n  \"inadmissible\": 1,\n  \"zero_rate\": 0.0,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0\n}"},"old":{"module_name":"golden","metadata":{},"snapshot":"{\n  \"admissible\": 2,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0,\n  \"inadmissible\": 1,\n  \"score\": 0.9375,\n  \"zero_rate\": 0.0\n}"}}
+{"run_id":"1796355045-812187342","line":13,"new":null,"old":null}
+{"run_id":"1796355045-812187342","line":90,"new":{"module_name":"golden","snapshot_name":"golden_delivery_report","metadata":{"source":"crates/mm-code-frame/tests/golden.rs","assertion_line":90,"expression":"report"},"snapshot":"{\n  \"score\": 0.9375,\n  \"admissible\": 2,\n  \"inadmissible\": 1,\n  \"zero_rate\": 0.0,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0\n}"},"old":{"module_name":"golden","metadata":{},"snapshot":"{\n  \"admissible\": 2,\n  \"ceiling\": 1.0,\n  \"floor\": 0.0,\n  \"inadmissible\": 1,\n  \"score\": 0.9375,\n  \"zero_rate\": 0.0\n}"}}
+{"run_id":"1796355057-760088602","line":90,"new":null,"old":null}
+{"run_id":"1796355057-760088602","line":13,"new":null,"old":null}
+{"run_id":"1796355078-153630901","line":90,"new":null,"old":null}
+{"run_id":"1796355078-153630901","line":13,"new":null,"old":null}
+{"run_id":"1796355097-931814785","line":90,"new":null,"old":null}
+{"run_id":"1796355097-931814785","line":13,"new":null,"old":null}
+{"run_id":"1796355102-65907322","line":90,"new":null,"old":null}
+{"run_id":"1796355102-65907322","line":13,"new":null,"old":null}
+{"run_id":"1796355160-323771701","line":90,"new":null,"old":null}
+{"run_id":"1796355160-323771701","line":13,"new":null,"old":null}
+{"run_id":"1796355184-321516822","line":90,"new":null,"old":null}
+{"run_id":"1796355184-321516822","line":13,"new":null,"old":null}
+{"run_id":"1796397775-582239789","line":90,"new":null,"old":null}
+{"run_id":"1796397775-582239789","line":13,"new":null,"old":null}
+{"run_id":"1796397854-984589130","line":90,"new":null,"old":null}
+{"run_id":"1796397854-984589130","line":13,"new":null,"old":null}
+{"run_id":"1796397960-308860376","line":90,"new":null,"old":null}
+{"run_id":"1796397960-308860376","line":13,"new":null,"old":null}
+{"run_id":"1796399795-295862933","line":90,"new":null,"old":null}
+{"run_id":"1796399795-295862933","line":13,"new":null,"old":null}
+{"run_id":"1796399873-707944113","line":90,"new":null,"old":null}
+{"run_id":"1796399873-707944113","line":13,"new":null,"old":null}
+{"run_id":"1796400164-480497288","line":90,"new":null,"old":null}
+{"run_id":"1796400164-480497288","line":13,"new":null,"old":null}
+{"run_id":"1796416349-585512843","line":90,"new":null,"old":null}
+{"run_id":"1796416349-585512843","line":13,"new":null,"old":null}

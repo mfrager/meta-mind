@@ -1,0 +1,31 @@
+{
+  "ranked": [
+    "rewrite-add",
+    "simp-arith",
+    "apply-lemma",
+    "cases-bool",
+    "contradiction",
+    "contrapositive",
+    "exact-assumption",
+    "induction-nat",
+    "inversion",
+    "omega-lia",
+    "recursion-nat",
+    "ring-norm"
+  ],
+  "roles": [
+    "Main",
+    "Main",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support",
+    "Support"
+  ],
+  "swaps": 1
+}

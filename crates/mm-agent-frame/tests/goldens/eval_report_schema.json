@@ -1,0 +1,21 @@
+{
+  "experiment": "V12e",
+  "metrics": {
+    "acceptance": 1.0,
+    "activation_demand_ratio": 1.0,
+    "activations": 6,
+    "arm": "ModelGraph",
+    "cost_per_success": 98.0,
+    "false_negative": 0.02,
+    "false_pass": 0.05,
+    "unnecessary": 0,
+    "wall_p50_ms": 160,
+    "wall_p95_ms": 320
+  },
+  "required_keys": [
+    "acceptance",
+    "cost_per_success",
+    "activations",
+    "false_pass"
+  ]
+}

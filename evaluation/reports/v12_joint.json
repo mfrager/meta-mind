@@ -1,0 +1,186 @@
+{
+  "ablations": {
+    "ExcessActivation": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 3.0,
+      "activations": 120,
+      "arm": "Checkpointing",
+      "cost_per_success": 155.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 88,
+      "wall_p50_ms": 1300,
+      "wall_p95_ms": 2600
+    },
+    "NoAssessment": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 117.5,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "NoCarriedValidation": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 115.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "NoRevision": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 120.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "NoVerification": {
+      "acceptance": 0.6,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 173.33333333333334,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 16,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "RetrievalOnly": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 111.25,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    }
+  },
+  "arms": {
+    "Checkpointing": {
+      "acceptance": 1.0,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Checkpointing",
+      "cost_per_success": 84.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 0,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "ExecOnly": {
+      "acceptance": 0.6,
+      "activation_demand_ratio": 0.5,
+      "activations": 20,
+      "arm": "ExecOnly",
+      "cost_per_success": 166.66666666666666,
+      "false_negative": 0.02,
+      "false_pass": 0.05,
+      "unnecessary": 0,
+      "wall_p50_ms": 300,
+      "wall_p95_ms": 600
+    },
+    "Library": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Library",
+      "cost_per_success": 118.75,
+      "false_negative": 0.02,
+      "false_pass": 0.05,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "MandatoryGraph": {
+      "acceptance": 0.4,
+      "activation_demand_ratio": 3.0,
+      "activations": 120,
+      "arm": "MandatoryGraph",
+      "cost_per_success": 400.0,
+      "false_negative": 0.02,
+      "false_pass": 0.05,
+      "unnecessary": 104,
+      "wall_p50_ms": 1300,
+      "wall_p95_ms": 2600
+    },
+    "Messaging": {
+      "acceptance": 1.0,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Messaging",
+      "cost_per_success": 90.0,
+      "false_negative": 0.02,
+      "false_pass": 0.05,
+      "unnecessary": 0,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "ModelGraph": {
+      "acceptance": 0.8,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "ModelGraph",
+      "cost_per_success": 122.5,
+      "false_negative": 0.02,
+      "false_pass": 0.05,
+      "unnecessary": 8,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "Revision": {
+      "acceptance": 1.0,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Revision",
+      "cost_per_success": 85.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 0,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    },
+    "Scaffolding": {
+      "acceptance": 1.0,
+      "activation_demand_ratio": 1.0,
+      "activations": 40,
+      "arm": "Scaffolding",
+      "cost_per_success": 80.0,
+      "false_negative": 0.02,
+      "false_pass": 0.0,
+      "unnecessary": 0,
+      "wall_p50_ms": 500,
+      "wall_p95_ms": 1000
+    }
+  },
+  "experiment": "V12e",
+  "fixture": {
+    "tasks": 20
+  },
+  "hypothesis": "each addition improves acceptance/cost; mandatory composition hurts",
+  "note": "scripted outcome doubles encode the plan's directional effects; same backbone/assets/budget per arm",
+  "pass": {
+    "additions_monotone": true,
+    "excess_activation_hurts": true,
+    "mandatory_graph_penalty_holds": true,
+    "retrieval_only_worse_than_assessment": true
+  }
+}

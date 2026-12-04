@@ -7,14 +7,17 @@
 # mm-runtime-container (second environment backend). Cognitive substrate
 # Phase 1 adds mm-graph (cubecast RDF backend); Phase 2 adds mm-plugin-abi
 # (frozen C ABI) and mm-sharedlib (native loader, sole workspace unsafe
-# owner alongside the ABI helpers).
+# owner alongside the ABI helpers). Phase 8 adds mm-knowledge-frame,
+# Phase 9 adds mm-navigation-frame, Phase 10 adds mm-math-frame,
+# Phase 11 adds mm-harness-frame, and Phase 12 adds mm-agent-frame
+# (five induced family libraries).
 set -euo pipefail
 
 actual=$(cargo metadata --no-deps --format-version 1 \
   | python3 -c 'import json,sys; print("\n".join(sorted(p["name"] for p in json.load(sys.stdin)["packages"])))')
 # LC_ALL=C keeps the ordering identical to the Python `sorted()` below.
 expected=$(printf '%s\n' \
-  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-cli mm-context mm-core mm-graph mm-llm mm-plugin-abi mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-serve mm-sharedlib mm-substrate | LC_ALL=C sort)
+  mm-agent mm-agent-runtime mm-agent-yoagent mm-agentstream mm-cli mm-context mm-core   mm-agent-frame mm-dev-frame mm-exec-session mm-graph mm-harness-frame mm-knowledge-frame mm-llm mm-math-frame mm-navigation-frame mm-plugin-abi mm-primitive-core mm-primitive-discovery mm-primitive-messaging mm-primitive-registry mm-primitive-runtime mm-primitive-verify mm-prompt mm-runtime-bashkit mm-runtime-container mm-runtime-environment mm-runtime-manager mm-runtime-python mm-serve mm-sharedlib mm-substrate mm-tool-frame mm-runtime-node mm-code-frame | LC_ALL=C sort)
 
 if [ "$actual" != "$expected" ]; then
   echo "unexpected workspace members:"
@@ -79,4 +82,4 @@ for file in $unsafe_files; do
   esac
 done
 
-echo "core-only guard: ok (17 crates, no archived imports, no retired frontend surfaces)"
+echo "core-only guard: ok (35 crates, no archived imports, no retired frontend surfaces)"

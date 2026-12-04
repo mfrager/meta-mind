@@ -1,0 +1,55 @@
+{
+  "arms": {
+    "frontier_mandatory": {
+      "cost": 180.0,
+      "pass_rate": 0.35
+    },
+    "frontier_minimal": {
+      "cost": 100.0,
+      "pass_rate": 0.85
+    },
+    "frontier_moderate": {
+      "cost": 130.0,
+      "pass_rate": 0.75
+    },
+    "frontier_structured": {
+      "cost": 150.0,
+      "pass_rate": 0.75
+    },
+    "weak_mandatory": {
+      "cost": 180.0,
+      "pass_rate": 0.35
+    },
+    "weak_minimal": {
+      "cost": 100.0,
+      "pass_rate": 0.35
+    },
+    "weak_moderate": {
+      "cost": 130.0,
+      "pass_rate": 0.5
+    },
+    "weak_structured": {
+      "cost": 150.0,
+      "pass_rate": 0.75
+    }
+  },
+  "experiment": "V12",
+  "fixture": {
+    "tasks": 20,
+    "tiers": [
+      "frontier",
+      "weak"
+    ]
+  },
+  "hypothesis": "scaffolding helps a weak model and hurts a frontier model",
+  "metrics": {
+    "tier_scaffolding_interaction": 0.5
+  },
+  "note": "fixture is exact rather than statistical; autonomy defaults re-measured, not argued",
+  "pass": {
+    "default_stays_minimal": true,
+    "frontier_minimal_ge_structured": true,
+    "mandatory_worse_on_frontier": true,
+    "weak_structured_gt_minimal": true
+  }
+}

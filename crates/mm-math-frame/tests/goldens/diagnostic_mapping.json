@@ -1,0 +1,23 @@
+[
+  {
+    "code": "error",
+    "col": 5,
+    "line": 3,
+    "message": "unsolved goals",
+    "path": "Main.lean"
+  },
+  {
+    "code": "warning",
+    "col": 1,
+    "line": 7,
+    "message": "unused variable `h`",
+    "path": "Main.lean"
+  },
+  {
+    "code": "info",
+    "col": 0,
+    "line": 9,
+    "message": "all done",
+    "path": "Main.lean"
+  }
+]
