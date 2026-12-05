@@ -1905,6 +1905,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-live-eval"
+version = "0.1.0"
+dependencies = [
+ "dotenvy",
+ "mm-agent-frame",
+ "mm-agentstream",
+ "mm-code-frame",
+ "mm-dev-frame",
+ "mm-harness-frame",
+ "mm-knowledge-frame",
+ "mm-llm",
+ "mm-math-frame",
+ "mm-navigation-frame",
+ "mm-primitive-core",
+ "mm-primitive-discovery",
+ "mm-primitive-messaging",
+ "mm-primitive-registry",
+ "mm-primitive-runtime",
+ "mm-primitive-verify",
+ "mm-runtime-environment",
+ "mm-tool-frame",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "mm-llm"
 version = "0.1.0"
 dependencies = [

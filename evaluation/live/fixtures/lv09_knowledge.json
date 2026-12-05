@@ -1,0 +1,21 @@
+{
+  "answer": "Ledger retention is 30 days.",
+  "conflict": "The March brief stated that ledger retention is 90 days by default, but the November brief changed it to 30 days.",
+  "conflict_flags": true,
+  "eval": "lv09_knowledge",
+  "grounded": true,
+  "live_cost_micros": 12500,
+  "live_tokens_in": 146,
+  "live_tokens_out": 458,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "newer_cited": true,
+  "preservation": {
+    "before": 2,
+    "blocked": false,
+    "lost": [],
+    "retained": 2
+  },
+  "preservation_green": true,
+  "quote": "Ledger retention is 30 days.",
+  "temperature": 0.0
+}

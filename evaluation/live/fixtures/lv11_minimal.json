@@ -1,0 +1,50 @@
+{
+  "cases": [
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-0"
+    },
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-1"
+    },
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-2"
+    },
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-3"
+    },
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-4"
+    },
+    {
+      "decision": "keep_seed",
+      "minimal": true,
+      "ops": [],
+      "task": "simple-greet-5"
+    }
+  ],
+  "complex_guidance": "Structured",
+  "eval": "lv11_minimal_default",
+  "live_cost_micros": 75000,
+  "live_tokens_in": 1106,
+  "live_tokens_out": 804,
+  "minimal": 6,
+  "minimal_holds": true,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "simple_guidance": "Minimal",
+  "temperature": 0.0
+}

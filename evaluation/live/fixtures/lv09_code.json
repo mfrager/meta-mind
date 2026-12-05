@@ -1,0 +1,15 @@
+{
+  "adapt_ok": true,
+  "assess": "Suitable",
+  "assess_suitable": true,
+  "carries_fix": true,
+  "eval": "lv09_code",
+  "implementation": "pub async fn retry_with_backoff(op: &dyn Fn() -> bool) {\n    for _ in 0..3 {\n        if op() { return; }\n        sleep_async_ms(100).await;\n    }\n}",
+  "ledger_green": true,
+  "live_cost_micros": 12500,
+  "live_tokens_in": 200,
+  "live_tokens_out": 286,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "rewrite_names_export": true,
+  "temperature": 0.0
+}

@@ -1,0 +1,44 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv11_ledger.json",
+      "id": "lv11_cost_ledger",
+      "live_cost_micros": 25000,
+      "recomputes": true,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 24253,
+      "within_2x": true
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv11_loop.json",
+      "id": "lv11_full_loop",
+      "live_cost_micros": 12500,
+      "loop_green": 1,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 12817
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv11_minimal.json",
+      "id": "lv11_minimal_default",
+      "live_cost_micros": 75000,
+      "minimal": 6,
+      "runs": 6,
+      "verdict": "pass",
+      "wall_ms": 77364
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv11_slice.json",
+      "id": "lv11_overnight_slice",
+      "live_cost_micros": 12500,
+      "reproduced": 6,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 13397
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv11",
+  "provider": "configured"
+}

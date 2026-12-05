@@ -1,0 +1,27 @@
+{
+  "evals": [
+    {
+      "attempts": 1,
+      "blob_opens_large": 0,
+      "blob_opens_small": 0,
+      "gate": "check-descriptor-isolation.sh green",
+      "id": "lv02_isolation",
+      "prompts_byte_identical_across_sizes": true,
+      "verdict": "pass"
+    },
+    {
+      "attempts": 5,
+      "blob_opens": 0,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv02_assess.json",
+      "id": "lv02_assess_proposal",
+      "queries_passed": 5,
+      "queries_total": 5,
+      "total_cost_micros": 62500,
+      "transport_retries": 0,
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv02",
+  "provider": "configured"
+}

@@ -1,0 +1,19 @@
+{
+  "cost_micros": 12500,
+  "eval": "lv00_single_tool",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "prompt_words": 33,
+  "request_messages": [
+    {
+      "content": "You have exactly one tool available: `bash` (run a shell command). Reply with the single word READY and nothing else. This is a connectivity check: your answer proves the live model path works.",
+      "role": "user"
+    }
+  ],
+  "response_text": "READY",
+  "tokens_in": 58,
+  "tokens_out": 49,
+  "tool_registry": [
+    "bash"
+  ],
+  "wall_ms": 11972
+}

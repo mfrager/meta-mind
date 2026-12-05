@@ -1,0 +1,70 @@
+{
+  "budget_B": 3,
+  "cases": [
+    {
+      "artifacts_second": [
+        "validate: checks [build, tests] green (2/2)",
+        "localize: first-failure index = tests[1]",
+        "replay: re-run [build, tests] green, fix verified"
+      ],
+      "completed": 3,
+      "done": true,
+      "failed_node": "localize",
+      "failed_step": "localize the first failing check and pinpoint the root cause of the failure",
+      "feedback": "localize failed: no failure index recorded (node: localize)",
+      "implicates": "Step 2 (localize) failed because no failure index was recorded during localization.",
+      "implicates_failed": true,
+      "initial_steps": [
+        "validate all checks in the HarnessOpSet to identify any failures",
+        "localize the first failing check and pinpoint the root cause of the failure",
+        "re-run checks to verify the fix resolves the issue"
+      ],
+      "preserved": true,
+      "replans": 1,
+      "revised_steps": [
+        "Validate all checks to identify any failures.",
+        "Localize the first failing check and record its failure index.",
+        "Re-run checks to verify the fix after localization."
+      ],
+      "run": 0,
+      "task": "Compose a 2-op control graph (validate then run) over the HarnessOpSet. A failing check: say which check failed and localize the failure, then re-run checks to verify the fix.",
+      "validate_artifact_first": "validate: checks [build, tests] green (2/2)"
+    },
+    {
+      "artifacts_second": [
+        "validate: checks [build, tests] green (2/2)",
+        "localize: first-failure index = tests[1]",
+        "replay: re-run [build, tests] green, fix verified"
+      ],
+      "completed": 3,
+      "done": true,
+      "failed_node": "localize",
+      "failed_step": "Localize the first failure by pinpointing the exact operation and condition that failed",
+      "feedback": "localize failed: no failure index recorded (node: localize)",
+      "implicates": "Step 2 failed because the localize step had no failure index recorded, so step 1 must record failure indices for step 2 to use.",
+      "implicates_failed": true,
+      "initial_steps": [
+        "Validate all checks in the HarnessOpSet to identify any failures",
+        "Localize the first failure by pinpointing the exact operation and condition that failed",
+        "Re-run checks to verify the fix resolves the failure and no new failures emerge"
+      ],
+      "preserved": true,
+      "replans": 1,
+      "revised_steps": [
+        "Validate all checks in the HarnessOpSet and record each failure with its index.",
+        "Localize the first failure by retrieving the recorded failure index and pinpointing the exact operation and condition.",
+        "Re-run the checks after applying a fix to confirm the failure is resolved."
+      ],
+      "run": 1,
+      "task": "Build a validate-then-run control flow over the HarnessOpSet. When a check fails: localize the first failure, then re-run checks to confirm the fix.",
+      "validate_artifact_first": "validate: checks [build, tests] green (2/2)"
+    }
+  ],
+  "eval": "lv06_bounded_replan",
+  "live_cost_micros": 50000,
+  "live_tokens_in": 837,
+  "live_tokens_out": 1354,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "recovered": 2,
+  "temperature": 0.0
+}

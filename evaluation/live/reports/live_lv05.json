@@ -1,0 +1,31 @@
+{
+  "evals": [
+    {
+      "best_fixed_arm": "guard-only",
+      "fixed_rate": 0.6666666666666666,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv05_pertask.json",
+      "id": "lv05_per_task_vs_fixed",
+      "live_cost_micros": 225000,
+      "paired_wins": 6,
+      "per_task_rate": 1.0,
+      "tasks": 6,
+      "verdict": "pass",
+      "wall_ms": 298297
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv05_mandatory.json",
+      "id": "lv05_mandatory_penalty",
+      "live_cost_micros": 225000,
+      "mandatory_rate": 1.0,
+      "modeled_cost_mandatory": 240000,
+      "modeled_cost_per_task": 120000,
+      "per_task_rate": 1.0,
+      "tasks": 6,
+      "verdict": "pass",
+      "wall_ms": 281633
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv05",
+  "provider": "configured"
+}

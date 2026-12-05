@@ -1,0 +1,27 @@
+{
+  "accept": {
+    "compilations": 1,
+    "success": true,
+    "verdict": "Pass"
+  },
+  "eval": "lv09_math_probe",
+  "fail": {
+    "compilations": 2,
+    "success": false,
+    "verdict": "Fail"
+  },
+  "goal": "forall-nat succ zero motive",
+  "live_cost_micros": 12500,
+  "live_tokens_in": 163,
+  "live_tokens_out": 105,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "picked": "induction-nat",
+  "ranked": [
+    "induction-nat",
+    "cases-bool",
+    "rewrite-add"
+  ],
+  "reason": "The goal is headed by forall-nat, which is the typical target for induction-nat.",
+  "selected": "induction-nat",
+  "temperature": 0.0
+}

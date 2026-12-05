@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {
+      "control": "NC11-hash-mismatch",
+      "lineage_complete": false,
+      "refused": true,
+      "s19_violations": [
+        "urn:mm:agent:lv08-nc11:1.0.0:publication missing required check carried_tests",
+        "urn:mm:agent:lv08-nc11:1.0.0:publication missing required check closure"
+      ]
+    },
+    {
+      "control": "NC12-version-reuse",
+      "outcome": "Err(AlreadyPublished(\"lv08-nc12 2.0.0\"))",
+      "refused": true
+    },
+    {
+      "control": "NC13-phantom-evidence",
+      "outcome": "Err(PhantomArtifact(\"artifact:ghost\"))",
+      "refused": true
+    },
+    {
+      "control": "NC14-blocking-cycle",
+      "outcome": "Err(Cycle(\"01M942S0MV94ZJK84TGJZ33Z1J -> 01M942S0MVZZ63JGB4BG9J987R -> 01M942S0MV94ZJK84TGJZ33Z1J\"))",
+      "refused": true
+    }
+  ],
+  "eval": "lv08_negative_controls",
+  "live_calls": 0,
+  "live_cost_micros": 0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "refused": 4
+}

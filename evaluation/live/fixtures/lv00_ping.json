@@ -1,0 +1,15 @@
+{
+  "cost_micros": 12500,
+  "eval": "lv00_ping",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "request_messages": [
+    {
+      "content": "Reply with the single word READY and nothing else. This is a connectivity check: your answer proves the live model path works.",
+      "role": "user"
+    }
+  ],
+  "response_text": "READY",
+  "tokens_in": 42,
+  "tokens_out": 34,
+  "wall_ms": 11056
+}

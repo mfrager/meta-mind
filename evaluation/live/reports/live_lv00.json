@@ -1,0 +1,31 @@
+{
+  "evals": [
+    {
+      "attempts": 1,
+      "cost_micros": 12500,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv00_ping.json",
+      "id": "lv00_ping",
+      "tokens_in": 42,
+      "tokens_out": 34,
+      "verdict": "pass",
+      "wall_ms": 11056
+    },
+    {
+      "attempts": 1,
+      "cost_micros": 12500,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv00_single_tool.json",
+      "id": "lv00_single_tool",
+      "prompt_words": 33,
+      "tokens_in": 58,
+      "tokens_out": 49,
+      "tool_registry": [
+        "bash"
+      ],
+      "verdict": "pass",
+      "wall_ms": 11972
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv00",
+  "provider": "configured"
+}

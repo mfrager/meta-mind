@@ -37,6 +37,7 @@ members = [
     "crates/mm-math-frame",
     "crates/mm-harness-frame",
     "crates/mm-agent-frame",
+    "crates/mm-live-eval",
 ]
 
 [workspace.package]
@@ -105,6 +106,7 @@ mm-primitive-runtime = { path = "crates/mm-primitive-runtime" }
 mm-math-frame = { path = "crates/mm-math-frame" }
 mm-harness-frame = { path = "crates/mm-harness-frame" }
 mm-agent-frame = { path = "crates/mm-agent-frame" }
+mm-live-eval = { path = "crates/mm-live-eval" }
 libloading = "0.8"
 # RDF backend: cubecast engine (Oxigraph + RocksDB). Phase 1 uses only the
 # `graph` feature (storage + multi-graph backend); `application` and the

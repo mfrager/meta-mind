@@ -1,0 +1,52 @@
+{
+  "evals": [
+    {
+      "code_green": 1,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv09_code.json",
+      "id": "lv09_code",
+      "live_cost_micros": 12500,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 12922
+    },
+    {
+      "dev_green": 1,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv09_dev.json",
+      "id": "lv09_dev",
+      "live_cost_micros": 22500,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 28153
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv09_math.json",
+      "id": "lv09_math_probe",
+      "live_cost_micros": 12500,
+      "probe_green": 1,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 14736
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv09_navigation.json",
+      "id": "lv09_navigation",
+      "live_cost_micros": 12500,
+      "navigation_green": 1,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 13202
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv09_knowledge.json",
+      "id": "lv09_knowledge",
+      "knowledge_green": 1,
+      "live_cost_micros": 12500,
+      "runs": 1,
+      "verdict": "pass",
+      "wall_ms": 18528
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv09",
+  "provider": "configured"
+}

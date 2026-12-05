@@ -1,0 +1,43 @@
+{
+  "composition": {
+    "cost_micros": 12500,
+    "executions": 0,
+    "input_tokens": 66,
+    "model_calls": 1,
+    "output_tokens": 171,
+    "wall_ms": 0
+  },
+  "estimate_2calls": 25000,
+  "eval": "lv11_cost_ledger",
+  "execution": {
+    "cost_micros": 0,
+    "executions": 1,
+    "input_tokens": 0,
+    "model_calls": 0,
+    "output_tokens": 0,
+    "wall_ms": 7
+  },
+  "live_cost_micros": 25000,
+  "live_tokens_in": 114,
+  "live_tokens_out": 237,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "recomputes": true,
+  "revision": {
+    "cost_micros": 12500,
+    "executions": 0,
+    "input_tokens": 48,
+    "model_calls": 1,
+    "output_tokens": 66,
+    "wall_ms": 0
+  },
+  "temperature": 0.0,
+  "total": {
+    "cost_micros": 25000,
+    "executions": 1,
+    "input_tokens": 114,
+    "model_calls": 2,
+    "output_tokens": 237,
+    "wall_ms": 7
+  },
+  "within_2x": true
+}

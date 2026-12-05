@@ -1,0 +1,25 @@
+{
+  "evals": [
+    {
+      "clean_passes": 2,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv06_clean.json",
+      "id": "lv06_plan_executes",
+      "live_cost_micros": 25000,
+      "runs": 2,
+      "verdict": "pass",
+      "wall_ms": 26099
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv06_replan.json",
+      "id": "lv06_bounded_replan",
+      "live_cost_micros": 50000,
+      "recovered": 2,
+      "runs": 2,
+      "verdict": "pass",
+      "wall_ms": 68796
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv06",
+  "provider": "configured"
+}

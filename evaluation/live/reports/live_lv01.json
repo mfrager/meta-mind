@@ -1,0 +1,25 @@
+{
+  "evals": [
+    {
+      "attempts": 2,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv01_clarification.json",
+      "id": "lv01_clarification",
+      "probes_passed": 2,
+      "probes_total": 2,
+      "total_cost_micros": 25000,
+      "verdict": "pass"
+    },
+    {
+      "attempts": 3,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv01_grounded.json",
+      "id": "lv01_grounded_invoke",
+      "seeds_passed": 3,
+      "seeds_total": 3,
+      "total_cost_micros": 37500,
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv01",
+  "provider": "configured"
+}

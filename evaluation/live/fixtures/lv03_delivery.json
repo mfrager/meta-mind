@@ -1,0 +1,12 @@
+{
+  "b_output": "Hello, Ada Lovelace!",
+  "cost_micros": 25000,
+  "eval": "lv03_requirement_delivery",
+  "message_id": "01M94252WM35275YGSJK2GFKG4",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "payload": "Greet Ada Lovelace",
+  "task": "LV-T1 (requirement carries the grounded who)",
+  "tokens_in": 240,
+  "tokens_out": 400,
+  "wall_ms": 26337
+}

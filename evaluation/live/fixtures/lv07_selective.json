@@ -1,0 +1,30 @@
+{
+  "budget_B": 3,
+  "cases": [
+    {
+      "applied": true,
+      "carries_fix": true,
+      "helper_preserved": true,
+      "retry_revised": true,
+      "revised": "pub async fn retry_with_backoff(op: &dyn Fn() -> bool) {\n    for _ in 0..3 {\n        if op() { return; }\n        sleep_async_ms(100).await;\n    }\n}",
+      "run": 0,
+      "task": "Adapt the `retry_with_backoff` helper to the fixture repo: the sleep call was renamed from `sleep_ms` to `sleep_async_ms`. Fix ONLY the retry helper; leave every other file untouched."
+    },
+    {
+      "applied": true,
+      "carries_fix": true,
+      "helper_preserved": true,
+      "retry_revised": true,
+      "revised": "pub async fn retry_with_backoff(op: &dyn Fn() -> bool) {\n    for _ in 0..3 {\n        if op() { return; }\n        sleep_async_ms(100).await;\n    }\n}",
+      "run": 1,
+      "task": "Port `retry_with_backoff` to the renamed sleep API: replace the `sleep_ms` call with `sleep_async_ms`. Revise ONLY the retry helper — no other file may change."
+    }
+  ],
+  "eval": "lv07_selective",
+  "live_cost_micros": 25000,
+  "live_tokens_in": 451,
+  "live_tokens_out": 889,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "selective_passes": 2,
+  "temperature": 0.0
+}

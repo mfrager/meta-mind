@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "artifact": "t1_greet.txt",
+      "reproduced": true
+    },
+    {
+      "artifact": "t2_retry.txt",
+      "reproduced": true
+    },
+    {
+      "artifact": "t3_note.txt",
+      "reproduced": true
+    },
+    {
+      "artifact": "t4_runbook.txt",
+      "reproduced": true
+    },
+    {
+      "artifact": "t5_patch.txt",
+      "reproduced": true
+    },
+    {
+      "artifact": "t6_policy.txt",
+      "reproduced": true
+    }
+  ],
+  "eval": "lv11_overnight_slice",
+  "grounded_who": "Ada Lovelace",
+  "live_cost_micros": 12500,
+  "live_tokens_in": 63,
+  "live_tokens_out": 95,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "reproduced": 6,
+  "temperature": 0.0
+}

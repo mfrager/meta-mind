@@ -1,0 +1,14 @@
+{
+  "error": "BudgetExhausted",
+  "eval": "lv10_budget_kill",
+  "internal_error_events": 1,
+  "killed": true,
+  "live_cost_micros": 12500,
+  "live_tokens_in": 116,
+  "live_tokens_out": 395,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "rounds": 1,
+  "rounds_held": true,
+  "staged_not_committed": true,
+  "temperature": 0.0
+}

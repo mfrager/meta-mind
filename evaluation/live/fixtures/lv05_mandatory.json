@@ -1,0 +1,60 @@
+{
+  "eval": "lv05_mandatory_penalty",
+  "live_cost_micros": 225000,
+  "live_tokens_in": 4836,
+  "live_tokens_out": 4197,
+  "mandatory_ops": [
+    "state-guard",
+    "first-failure-localizer",
+    "check-replay"
+  ],
+  "mandatory_rate": 1.0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "modeled_cost_mandatory": 240000,
+  "modeled_cost_per_task": 120000,
+  "per_task_ops": [
+    {
+      "ops": [],
+      "ops_count": 0,
+      "task": "t1-greet-plain"
+    },
+    {
+      "ops": [],
+      "ops_count": 0,
+      "task": "t1-echo-plain"
+    },
+    {
+      "ops": [
+        "state-guard"
+      ],
+      "ops_count": 1,
+      "task": "t4-runbook-guard"
+    },
+    {
+      "ops": [
+        "state-guard"
+      ],
+      "ops_count": 1,
+      "task": "t4-guide-guard"
+    },
+    {
+      "ops": [
+        "first-failure-localizer",
+        "check-replay"
+      ],
+      "ops_count": 2,
+      "task": "t7-graph-replay"
+    },
+    {
+      "ops": [
+        "first-failure-localizer",
+        "check-replay"
+      ],
+      "ops_count": 2,
+      "task": "t7-flow-replay"
+    }
+  ],
+  "per_task_rate": 1.0,
+  "seeds_per_task": 3,
+  "temperature": 0.7
+}

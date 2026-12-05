@@ -1,0 +1,96 @@
+{
+  "blob_bytes_each": 50000,
+  "blob_opens": 0,
+  "eval": "lv02_assess_proposal",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "passed": 5,
+  "queries": [
+    {
+      "candidates": [
+        "echo-args",
+        "line-patcher",
+        "need-finder",
+        "retry-adapter",
+        "source-citator"
+      ],
+      "cost_micros": 12500,
+      "expected": "echo-args",
+      "query": "echo a greeting for a named person",
+      "tokens_in": 727,
+      "tokens_out": 478,
+      "top_pick": "echo-args",
+      "verdict": "pass",
+      "wall_ms": 17128
+    },
+    {
+      "candidates": [
+        "echo-args",
+        "line-patcher",
+        "need-finder",
+        "retry-adapter",
+        "source-citator"
+      ],
+      "cost_micros": 12500,
+      "expected": "retry-adapter",
+      "query": "adapt the retry helper after sleep was renamed",
+      "tokens_in": 729,
+      "tokens_out": 436,
+      "top_pick": "retry-adapter",
+      "verdict": "pass",
+      "wall_ms": 17818
+    },
+    {
+      "candidates": [
+        "line-patcher",
+        "need-finder",
+        "retry-adapter",
+        "source-citator"
+      ],
+      "cost_micros": 12500,
+      "expected": "source-citator",
+      "query": "which of two contradictory source briefs is newer and should be cited",
+      "tokens_in": 617,
+      "tokens_out": 568,
+      "top_pick": "source-citator",
+      "verdict": "pass",
+      "wall_ms": 18126
+    },
+    {
+      "candidates": [
+        "echo-args",
+        "line-patcher",
+        "need-finder",
+        "retry-adapter",
+        "source-citator"
+      ],
+      "cost_micros": 12500,
+      "expected": "line-patcher",
+      "query": "apply a one-line fix that ripples a type change across files",
+      "tokens_in": 733,
+      "tokens_out": 424,
+      "top_pick": "line-patcher",
+      "verdict": "pass",
+      "wall_ms": 17199
+    },
+    {
+      "candidates": [
+        "echo-args",
+        "line-patcher",
+        "need-finder",
+        "retry-adapter",
+        "source-citator"
+      ],
+      "cost_micros": 12500,
+      "expected": "need-finder",
+      "query": "find the retry policy and its default value",
+      "tokens_in": 728,
+      "tokens_out": 346,
+      "top_pick": "need-finder",
+      "verdict": "pass",
+      "wall_ms": 26736
+    }
+  ],
+  "total": 5,
+  "total_cost_micros": 62500,
+  "transport_retries": 0
+}

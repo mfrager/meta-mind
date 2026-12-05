@@ -1,0 +1,34 @@
+{
+  "evals": [
+    {
+      "attempts": 1,
+      "bystander_untouched": true,
+      "cost_micros": 25000,
+      "duplicate_dropped": true,
+      "exactly_once_ack": true,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv03_delivery.json",
+      "id": "lv03_requirement_delivery",
+      "payload_bytes_identical_b_side": true,
+      "tokens_in": 240,
+      "tokens_out": 400,
+      "verdict": "pass",
+      "wall_ms": 26337
+    },
+    {
+      "attempts": 1,
+      "cost_micros": 25000,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv03_nolatent.json",
+      "gate": "check-no-latent.sh green",
+      "id": "lv03_no_latent",
+      "latent_hits": 0,
+      "tokens_in": 244,
+      "tokens_out": 340,
+      "trace_labels_scanned": 6,
+      "verdict": "pass",
+      "wall_ms": 30520
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv03",
+  "provider": "configured"
+}

@@ -1,0 +1,54 @@
+{
+  "budget_B": 3,
+  "cases": [
+    {
+      "artifacts_untouched": true,
+      "critic_first": {
+        "problem": "The draft suggests generic troubleshooting steps but does not address the specific test failure regarding a missing failure index in the localize node.",
+        "quote": "Restart the worker. Check the build. Re-run the tests to confirm."
+      },
+      "critic_quotes": true,
+      "critic_second": {
+        "problem": "The draft does not address the missing failure index (node: localize) reported by the tests.",
+        "quote": "Restart the worker. Check the build. Re-run the tests to confirm."
+      },
+      "draft": "Restart the worker. Check the build. Re-run the tests to confirm.",
+      "first_ok": true,
+      "oscillated": true,
+      "report_hash": "lv07-oscillation-run0",
+      "rounds": 1,
+      "rounds_capped": true,
+      "run": 0,
+      "second": "Err(Oscillation)",
+      "stopped_by_oscillation": true
+    },
+    {
+      "artifacts_untouched": true,
+      "critic_first": {
+        "problem": "The draft provides only generic troubleshooting steps and does not address the specific missing failure index (node: localize) error reported by the tests.",
+        "quote": "Restart the worker. Check the build. Re-run the tests to confirm."
+      },
+      "critic_quotes": true,
+      "critic_second": {
+        "problem": "The draft suggests generic troubleshooting steps but does not address the specific missing failure index in the localize node reported by the tests.",
+        "quote": "Restart the worker. Check the build. Re-run the tests to confirm."
+      },
+      "draft": "Restart the worker. Check the build. Re-run the tests to confirm.",
+      "first_ok": true,
+      "oscillated": true,
+      "report_hash": "lv07-oscillation-run1",
+      "rounds": 1,
+      "rounds_capped": true,
+      "run": 1,
+      "second": "Err(Oscillation)",
+      "stopped_by_oscillation": true
+    }
+  ],
+  "eval": "lv07_oscillation",
+  "live_cost_micros": 50000,
+  "live_tokens_in": 456,
+  "live_tokens_out": 1210,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "stopped": 2,
+  "temperature": 0.0
+}

@@ -1,0 +1,48 @@
+{
+  "budget_B": 3,
+  "cases": [
+    {
+      "artifacts": [
+        "validate: checks [build, tests] green (2/2)",
+        "localize: first-failure index = tests[1]",
+        "replay: re-run [build, tests] green, fix verified"
+      ],
+      "completed": 3,
+      "covers": true,
+      "done": true,
+      "replans": 0,
+      "run": 0,
+      "steps": [
+        "Validate all checks in the HarnessOpSet control graph.",
+        "Localize the first failing check and identify the failure point.",
+        "Re-run checks to verify the fix."
+      ],
+      "task": "Compose a 2-op control graph (validate then run) over the HarnessOpSet. A failing check: say which check failed and localize the failure, then re-run checks to verify the fix."
+    },
+    {
+      "artifacts": [
+        "validate: checks [build, tests] green (2/2)",
+        "localize: first-failure index = tests[1]",
+        "replay: re-run [build, tests] green, fix verified"
+      ],
+      "completed": 3,
+      "covers": true,
+      "done": true,
+      "replans": 0,
+      "run": 1,
+      "steps": [
+        "Validate all checks in the HarnessOpSet to identify any failures",
+        "Localize the first failure by pinpointing the specific check and context that failed",
+        "Re-run checks to verify the fix resolves the initial failure and no new failures emerge"
+      ],
+      "task": "Build a validate-then-run control flow over the HarnessOpSet. When a check fails: localize the first failure, then re-run checks to confirm the fix."
+    }
+  ],
+  "clean_passes": 2,
+  "eval": "lv06_plan_executes",
+  "live_cost_micros": 25000,
+  "live_tokens_in": 344,
+  "live_tokens_out": 234,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "temperature": 0.0
+}

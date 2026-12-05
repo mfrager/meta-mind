@@ -1,0 +1,38 @@
+{
+  "eval": "lv01_grounded_invoke",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "seeds": [
+    {
+      "cost_micros": 12500,
+      "seed": 0,
+      "stdout": "hello, Ada Lovelace!",
+      "tokens_in": 174,
+      "tokens_out": 565,
+      "verdict": "pass",
+      "wall_ms": 21492
+    },
+    {
+      "cost_micros": 12500,
+      "seed": 1,
+      "stdout": "hello, Ada Lovelace!",
+      "tokens_in": 174,
+      "tokens_out": 262,
+      "verdict": "pass",
+      "wall_ms": 17184
+    },
+    {
+      "cost_micros": 12500,
+      "seed": 2,
+      "stdout": "hello, Ada Lovelace!",
+      "tokens_in": 174,
+      "tokens_out": 297,
+      "verdict": "pass",
+      "wall_ms": 17837
+    }
+  ],
+  "task": "LV-T1",
+  "task_json": {
+    "who": "Ada Lovelace"
+  },
+  "total_cost_micros": 37500
+}

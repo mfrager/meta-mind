@@ -1,0 +1,23 @@
+{
+  "api": "use crate::types::UserId;\nuse crate::model::User;\n\npub fn get_user(id: UserId) -> User {\n    crate::model::new(id, \"anon\")\n}\n\npub fn format_id(id: UserId) -> String {\n    format!(\"user:{id}\")\n}",
+  "api_fixed": true,
+  "auth": "use crate::types::UserId;\n\npub const ANON: UserId = 0;\n\npub fn is_anon(id: UserId) -> bool {\n    id == ANON\n}",
+  "auth_fixed": true,
+  "build_passed": true,
+  "build_stdout_tail": "",
+  "eval": "lv09_dev",
+  "heldout_passed": true,
+  "heldout_stdout_tail": "\n\ns00.0 ni dehsinif ;tuo deretlif 0 ;derusaem 0 ;derongi 0 ;deliaf 0 ;dessap 1 .ko :tluser tset\n\nko ... dengisnu_si_di_resu tset\ntset 1 gninnur\n",
+  "holdout_hidden": true,
+  "impact": [
+    "src/api.rs",
+    "src/auth.rs",
+    "src/model.rs"
+  ],
+  "live_cost_micros": 22500,
+  "live_tokens_in": 263,
+  "live_tokens_out": 1019,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "ripple_covers": true,
+  "temperature": 0.0
+}

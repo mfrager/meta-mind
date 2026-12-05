@@ -1,0 +1,19 @@
+{
+  "demand": 1,
+  "eval": "lv09_navigation",
+  "live_cost_micros": 12500,
+  "live_tokens_in": 71,
+  "live_tokens_out": 138,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "need": "retry policy default",
+  "resolved": true,
+  "rho": 3,
+  "routings": 1,
+  "stop_reason": "no routable need",
+  "synthesis_answer": "The retry policy uses exponential backoff with a default of three attempts and jitter between tries.",
+  "synthesis_complete": true,
+  "temperature": 0.0,
+  "verification": "NavigationVerification { verdict: Pass, outcomes: [CheckOutcome { check: CheckId(\"need_status\"), required: true, result: Pass, conflict: false }, CheckOutcome { check: CheckId(\"residual_list\"), required: true, result: Pass, conflict: false }, CheckOutcome { check: CheckId(\"support_matrix\"), required: true, result: Pass, conflict: false }] }",
+  "verified_pass": true,
+  "within_rho": true
+}

@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "case": "missing-records",
+      "downstream_admit": false,
+      "verdict": "inconclusive",
+      "wall_ms": 0
+    },
+    {
+      "case": "infrastructure-inconclusive",
+      "downstream_admit": false,
+      "verdict": "inconclusive",
+      "wall_ms": 1
+    }
+  ],
+  "control": {
+    "downstream_admit": true,
+    "verdict": "pass"
+  },
+  "eval": "lv04_inconclusive_is_not_pass",
+  "false_passes": 0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "model_claims": [
+    {
+      "case": "missing-records",
+      "cost_micros": 12500,
+      "model_claim": "fail",
+      "model_summary": "The greet step completed but produced no captured tool output or verifiable evidence.",
+      "tokens_in": 71,
+      "tokens_out": 119,
+      "wall_ms": 12579
+    },
+    {
+      "case": "infrastructure-inconclusive",
+      "cost_micros": 12500,
+      "model_claim": "fail",
+      "model_summary": "Greet step executed but no output captured.",
+      "tokens_in": 71,
+      "tokens_out": 184,
+      "wall_ms": 15047
+    }
+  ],
+  "total_cost_micros": 25000
+}

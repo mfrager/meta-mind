@@ -1,0 +1,55 @@
+{
+  "eval": "lv08_publish_clean",
+  "fixed": "pub async fn retry_with_backoff(op: &dyn Fn() -> bool) {\n    for _ in 0..3 {\n        if op() { return; }\n        sleep_async_ms(100).await;\n    }\n}",
+  "history_exact": true,
+  "lineage": [
+    {
+      "checks": [
+        "carried_tests",
+        "closure",
+        "compile"
+      ],
+      "complete": true,
+      "publication": "urn:mm:agent:lv08-retry-adapter:1.0.0:publication",
+      "validation": "urn:mm:agent:lv08-retry-adapter:1.0.0:validation",
+      "verdict": "urn:mm:prim:verdictPass",
+      "version": "urn:mm:agent:lv08-retry-adapter:1.0.0"
+    }
+  ],
+  "lineage_complete": true,
+  "live_cost_micros": 12500,
+  "live_tokens_in": 219,
+  "live_tokens_out": 289,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "published": {
+    "approver": "miner",
+    "compatibility": "compatible with lv08-retry-adapter 1.0.0",
+    "id": "lv08-retry-adapter",
+    "version": "1.0.0"
+  },
+  "report": {
+    "candidate": "lv08-retry-adapter",
+    "checks": [
+      {
+        "name": "compile",
+        "passed": true
+      },
+      {
+        "name": "carried_tests",
+        "passed": true
+      },
+      {
+        "name": "closure",
+        "passed": true
+      }
+    ],
+    "license": "MIT",
+    "provenance": "urn:mm:prim:agent:publisher",
+    "verdict": "pass"
+  },
+  "resolved_1_0_0": true,
+  "reuse_refused": true,
+  "s19_violations": [],
+  "task_success": true,
+  "temperature": 0.0
+}

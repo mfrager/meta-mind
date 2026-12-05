@@ -1,0 +1,18 @@
+{
+  "cost_micros": 25000,
+  "eval": "lv03_no_latent",
+  "gate": "check-no-latent.sh green",
+  "latent_hits": 0,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "tokens_in": 244,
+  "tokens_out": 340,
+  "trace_labels_scanned": [
+    "emit_prompt",
+    "payload",
+    "message_json",
+    "apply_prompt",
+    "output",
+    "mailbox_jsonl"
+  ],
+  "wall_ms": 30520
+}

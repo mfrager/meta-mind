@@ -1,0 +1,27 @@
+{
+  "ceilings_hold": true,
+  "command": "echo 'Hello, Ada Lovelace!'",
+  "eval": "lv11_full_loop",
+  "evidence_ok": true,
+  "live_cost_micros": 12500,
+  "live_tokens_in": 60,
+  "live_tokens_out": 102,
+  "meter": {
+    "elapsed_ms": 12816,
+    "llm_cost_micros": 12500,
+    "llm_input_tokens": 60,
+    "llm_output_tokens": 102,
+    "remaining_budget": {
+      "exhausted": false,
+      "percent_remaining": 95
+    },
+    "runtime_executions": 1,
+    "shell_commands": 1
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "no_new_tool": true,
+  "service_ok": true,
+  "stdout": "Hello, Ada Lovelace!",
+  "temperature": 0.0,
+  "tool": "bash"
+}

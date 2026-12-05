@@ -1,0 +1,135 @@
+{
+  "best_fixed_arm": "guard-only",
+  "cases": [
+    {
+      "class": "plain",
+      "fallbacks": [],
+      "fixed_pass": true,
+      "majority_ops": [],
+      "per_task_pass": true,
+      "seed_ops": [
+        [],
+        [],
+        []
+      ],
+      "task": "t1-greet-plain"
+    },
+    {
+      "class": "plain",
+      "fallbacks": [],
+      "fixed_pass": true,
+      "majority_ops": [],
+      "per_task_pass": true,
+      "seed_ops": [
+        [],
+        [],
+        []
+      ],
+      "task": "t1-echo-plain"
+    },
+    {
+      "class": "guard",
+      "fallbacks": [],
+      "fixed_pass": true,
+      "majority_ops": [
+        "state-guard"
+      ],
+      "per_task_pass": true,
+      "seed_ops": [
+        [
+          "state-guard"
+        ],
+        [
+          "state-guard"
+        ],
+        [
+          "state-guard"
+        ]
+      ],
+      "task": "t4-runbook-guard"
+    },
+    {
+      "class": "guard",
+      "fallbacks": [],
+      "fixed_pass": true,
+      "majority_ops": [
+        "state-guard"
+      ],
+      "per_task_pass": true,
+      "seed_ops": [
+        [
+          "state-guard"
+        ],
+        [
+          "state-guard"
+        ],
+        [
+          "state-guard"
+        ]
+      ],
+      "task": "t4-guide-guard"
+    },
+    {
+      "class": "replay",
+      "fallbacks": [],
+      "fixed_pass": false,
+      "majority_ops": [
+        "first-failure-localizer",
+        "check-replay"
+      ],
+      "per_task_pass": true,
+      "seed_ops": [
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ],
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ],
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ]
+      ],
+      "task": "t7-graph-replay"
+    },
+    {
+      "class": "replay",
+      "fallbacks": [],
+      "fixed_pass": false,
+      "majority_ops": [
+        "first-failure-localizer",
+        "check-replay"
+      ],
+      "per_task_pass": true,
+      "seed_ops": [
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ],
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ],
+        [
+          "first-failure-localizer",
+          "check-replay"
+        ]
+      ],
+      "task": "t7-flow-replay"
+    }
+  ],
+  "eval": "lv05_per_task_vs_fixed",
+  "fixed_rate": 0.6666666666666666,
+  "live_cost_micros": 225000,
+  "live_tokens_in": 4836,
+  "live_tokens_out": 5045,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "modeled_cost_fixed": 120000,
+  "modeled_cost_per_task": 120000,
+  "paired_wins": 6,
+  "per_task_rate": 1.0,
+  "seeds_per_task": 3,
+  "temperature": 0.7
+}
