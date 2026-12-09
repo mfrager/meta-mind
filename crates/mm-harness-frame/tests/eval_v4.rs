@@ -153,8 +153,16 @@ fn v4_per_task_beats_best_fixed() {
             "per_task_gt_best_fixed": per_task_rate > fixed_rate,
             "best_fixed_gt_random": fixed_rate > random_rate,
             "composition_le_5pct": per_task_cost as f64 / 1000.0 <= 0.05,
+            "gamma_bounds_gap": gamma >= per_task_rate - fixed_rate,
         },
         "note": "fixture is exact rather than statistical; oracle gap and Γ_fixed reported per §12.4",
+        "statistics": "paired comparison over the same 30-task eval split (dev/eval stratified by class); library sweep monotone 0→8 ops",
+        "method_note": "Real compose_scopes composer (scope matching + dependency closure) over the 8-op library; task outcomes via the passes() model (guard/replay/plain classes); best-fixed arm chosen on the stratified dev split. Γ_fixed estimated from single-primitive arms per Prop. 3.2 and checked to bound the measured gap.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-harness-frame/tests/eval_v4.rs::v4_per_task_beats_best_fixed",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../evaluation/reports/v4.json");

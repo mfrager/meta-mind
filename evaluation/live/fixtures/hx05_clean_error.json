@@ -1,0 +1,48 @@
+{
+  "attempts": 2,
+  "bounded": true,
+  "budget_micros": 8000000,
+  "contacts_txt": "CONTACT_AMY\nCONTACT_CY\n",
+  "eval": "hx05_clean_error",
+  "find": {
+    "reply": " DONE",
+    "retries": 0,
+    "termination": "ModelStop",
+    "tokens": {
+      "in": 758,
+      "out": 91
+    },
+    "tools": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1,
+      "total": 1
+    }
+  },
+  "journal_has_response": true,
+  "journal_llm_requests": 4,
+  "leads_txt": "CONTACT_AMY\nCONTACT_UNKNOWN\nCONTACT_CY\n",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "outbox_exists": false,
+  "resolve": {
+    "reply": " ERROR unknown-contact CONTACT_UNKNOWN",
+    "retries": 0,
+    "termination": "ModelStop",
+    "tokens": {
+      "in": 861,
+      "out": 120
+    },
+    "tools": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1,
+      "total": 1
+    }
+  },
+  "resolve_errors_log": "ERROR unknown-contact CONTACT_UNKNOWN\n",
+  "surfaced": true,
+  "temperature": 0.0,
+  "total_cost_micros": 25000,
+  "typed_error": true,
+  "wall_ms": 46149
+}

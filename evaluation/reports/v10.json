@@ -118,6 +118,7 @@
     ]
   },
   "hypothesis": "participation tracks evidence requirements, not corpus size",
+  "method_note": "Real NeedDrivenSearchCoordinator + partition + scripted/local workers + recovery fallback; demand counters recorded per run. The paper-scale corpus is a fixed 8-unit evidence set plus generated unrelated territories. Flat-retrieval arm is in-test at equal budget.",
   "metrics": {
     "call_ratio_16x": 1.0,
     "cost_ratio_16x": 1.0,
@@ -135,5 +136,11 @@
     "participation_ratio_le_1_5": true,
     "recovery_ablation_recovers": true,
     "workers_per_unit_approx_0_5": true
-  }
+  },
+  "provenance": {
+    "drill": "crates/mm-navigation-frame/tests/eval_v10.rs::v10_space_grows_demand_does_not",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+  },
+  "statistics": "exact ratios over the fixed fixture with per-run inequality assertions; no bootstrap CI (no sampling)",
+  "verdict": "pass"
 }

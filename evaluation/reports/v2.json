@@ -7,6 +7,7 @@
   "fixtures": "60 injected-defect tasks (6 kinds x 10) + 60 clean tasks",
   "hypothesis": "Verification false-pass stays low under the composed distribution and is unaffected by model claims.",
   "id": "V2",
+  "method_note": "Real VerificationEngine + FalsePassStudy + EvidenceStore; synthetic defect fixtures per §12.2 (6 kinds x 10 + 60 clean). The self-report arm is a constant-Pass stub by design (the no-verification baseline). Stale-artifact tasks move hashes after verification (TOCTOU): flagged-stale reports count as caught, never as false passes.",
   "metrics": [
     {
       "arm": "engine",
@@ -36,5 +37,11 @@
       "wilson_low": 0.0
     }
   ],
-  "pass_criteria": "engine false-pass <= 2%; self-report materially higher; every forged success caught; attribution precision >= 0.9"
+  "pass_criteria": "engine false-pass <= 2%; self-report materially higher; every forged success caught; attribution precision >= 0.9",
+  "provenance": {
+    "drill": "crates/mm-primitive-verify/tests/eval_v2.rs::v2_evidence_outranks_opinion",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+  },
+  "statistics": "Wilson 95% score intervals per arm; paired comparison of arms over the same 120 tasks",
+  "verdict": "pass"
 }

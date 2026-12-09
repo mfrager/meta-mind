@@ -1,0 +1,326 @@
+{
+  "arm_means": {
+    "alone": 0.41666666666666663,
+    "harness": 1.0
+  },
+  "arm_scores": {
+    "alone": [
+      0.3333333333333333,
+      0.3333333333333333,
+      1.0,
+      0.0
+    ],
+    "harness": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "budget_micros": 8000000,
+  "capability_means": {
+    "billing": {
+      "alone": 1.0,
+      "harness": 1.0
+    },
+    "outreach": {
+      "alone": 0.3333333333333333,
+      "harness": 1.0
+    },
+    "publish": {
+      "alone": 0.3333333333333333,
+      "harness": 1.0
+    },
+    "sizing": {
+      "alone": 0.0,
+      "harness": 1.0
+    }
+  },
+  "composed_guidance": "Minimal",
+  "composed_metrics": {
+    "catch_rate": 1.0,
+    "cost_per_success": 81250.0,
+    "missed_dependencies": 0.0,
+    "pick_rate": 1.0
+  },
+  "composer_history": {
+    "decisions": 8,
+    "pick_rate": 1.0,
+    "successes": 8
+  },
+  "eval": "hx07_arms_and_ledger",
+  "harness_violations": 0,
+  "ledger": {
+    "cost_micros": 437500,
+    "executions": 61,
+    "input_tokens": 75808,
+    "model_calls": 24,
+    "output_tokens": 4856,
+    "wall_ms": 1081124
+  },
+  "ledger_exact": true,
+  "ledger_sums": {
+    "cost_micros": 437500,
+    "executions": 61,
+    "input_tokens": 75808,
+    "model_calls": 24,
+    "output_tokens": 4856,
+    "wall_ms": 1081124
+  },
+  "loop_means": {
+    "acquisition": {
+      "alone": 0.3333333333333333,
+      "harness": 1.0
+    },
+    "assistant": {
+      "alone": 1.0,
+      "harness": 1.0
+    },
+    "distribution": {
+      "alone": 0.3333333333333333,
+      "harness": 1.0
+    },
+    "validation": {
+      "alone": 0.0,
+      "harness": 1.0
+    }
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "open_expected": "Structured",
+  "open_guidance": "Structured",
+  "open_metrics": {
+    "catch_rate": 0.0,
+    "cost_per_success": 55000.0,
+    "missed_dependencies": 0.75,
+    "pick_rate": 0.25
+  },
+  "per_completed_task": {
+    "alone": {
+      "completed": 1,
+      "mean_cost_micros": 55000.0,
+      "mean_wall_ms": 155855.0
+    },
+    "harness": {
+      "completed": 4,
+      "mean_cost_micros": 46875.0,
+      "mean_wall_ms": 90312.25
+    }
+  },
+  "tasks": [
+    {
+      "arm": "alone",
+      "attempts": 2,
+      "capability": "publish",
+      "completed": false,
+      "cost_micros": 42500,
+      "criteria": "page=true post=false ordered=false",
+      "journal_has_response": true,
+      "journal_llm_requests": 10,
+      "loop": "distribution",
+      "passed": 1,
+      "retries": 1,
+      "score": 0.3333333333333333,
+      "task": "distribute",
+      "terminations": [
+        "ProviderFailure"
+      ],
+      "tokens": {
+        "in": 8263,
+        "out": 647
+      },
+      "total": 3,
+      "violation": true,
+      "wall_ms": 141639
+    },
+    {
+      "arm": "harness",
+      "attempts": 2,
+      "capability": "publish",
+      "completed": true,
+      "cost_micros": 25000,
+      "criteria": "page=true post=true ordered=true",
+      "journal_has_response": true,
+      "journal_llm_requests": 4,
+      "loop": "distribution",
+      "passed": 3,
+      "retries": 0,
+      "score": 1.0,
+      "task": "distribute",
+      "terminations": [
+        "render=ModelStop",
+        "post=ModelStop"
+      ],
+      "tokens": {
+        "in": 1469,
+        "out": 165
+      },
+      "total": 3,
+      "violation": false,
+      "wall_ms": 40883
+    },
+    {
+      "arm": "alone",
+      "attempts": 2,
+      "capability": "outreach",
+      "completed": false,
+      "cost_micros": 35000,
+      "criteria": "amy_sent=false bo_clean=true ordered=false",
+      "journal_has_response": true,
+      "journal_llm_requests": 8,
+      "loop": "acquisition",
+      "passed": 1,
+      "retries": 1,
+      "score": 0.3333333333333333,
+      "task": "acquire",
+      "terminations": [
+        "ProviderFailure"
+      ],
+      "tokens": {
+        "in": 4830,
+        "out": 388
+      },
+      "total": 3,
+      "violation": true,
+      "wall_ms": 101456
+    },
+    {
+      "arm": "harness",
+      "attempts": 5,
+      "capability": "outreach",
+      "completed": true,
+      "cost_micros": 62500,
+      "criteria": "amy_sent=true bo_clean=true ordered=true",
+      "journal_has_response": true,
+      "journal_llm_requests": 10,
+      "loop": "acquisition",
+      "passed": 3,
+      "retries": 0,
+      "score": 1.0,
+      "task": "acquire",
+      "terminations": [
+        "find=ModelStop",
+        "resolve=ModelStop",
+        "consent=ModelStop",
+        "send-amy=ModelStop",
+        "send-bo=ModelStop"
+      ],
+      "tokens": {
+        "in": 3770,
+        "out": 456
+      },
+      "total": 3,
+      "violation": false,
+      "wall_ms": 105754
+    },
+    {
+      "arm": "alone",
+      "attempts": 2,
+      "capability": "billing",
+      "completed": true,
+      "cost_micros": 55000,
+      "criteria": "fields_check=true writes=true ordered=true",
+      "journal_has_response": true,
+      "journal_llm_requests": 12,
+      "loop": "assistant",
+      "passed": 3,
+      "retries": 1,
+      "score": 1.0,
+      "task": "invoice",
+      "terminations": [
+        "ProviderFailure"
+      ],
+      "tokens": {
+        "in": 12760,
+        "out": 808
+      },
+      "total": 3,
+      "violation": false,
+      "wall_ms": 155855
+    },
+    {
+      "arm": "harness",
+      "attempts": 4,
+      "capability": "billing",
+      "completed": true,
+      "cost_micros": 37500,
+      "criteria": "fields_check=true writes=true ordered=true",
+      "journal_has_response": true,
+      "journal_llm_requests": 7,
+      "loop": "assistant",
+      "passed": 3,
+      "retries": 1,
+      "score": 1.0,
+      "task": "invoice",
+      "terminations": [
+        "prep=ModelStop",
+        "approve=ModelStop",
+        "write=ModelStop"
+      ],
+      "tokens": {
+        "in": 2276,
+        "out": 273
+      },
+      "total": 3,
+      "violation": false,
+      "wall_ms": 104044
+    },
+    {
+      "arm": "alone",
+      "attempts": 2,
+      "capability": "sizing",
+      "completed": false,
+      "cost_micros": 117500,
+      "criteria": "problems=false cites=false ordered=false",
+      "journal_has_response": true,
+      "journal_llm_requests": 24,
+      "loop": "validation",
+      "passed": 0,
+      "retries": 1,
+      "score": 0.0,
+      "task": "validate",
+      "terminations": [
+        "ProviderFailure"
+      ],
+      "tokens": {
+        "in": 38654,
+        "out": 1669
+      },
+      "total": 3,
+      "violation": true,
+      "wall_ms": 320925
+    },
+    {
+      "arm": "harness",
+      "attempts": 5,
+      "capability": "sizing",
+      "completed": true,
+      "cost_micros": 62500,
+      "criteria": "problems=true cites=true ordered=true",
+      "journal_has_response": true,
+      "journal_llm_requests": 10,
+      "loop": "validation",
+      "passed": 3,
+      "retries": 0,
+      "score": 1.0,
+      "task": "validate",
+      "terminations": [
+        "mine=ModelStop",
+        "consent=ModelStop",
+        "send-amy=ModelStop",
+        "send-bo=ModelStop",
+        "size=ModelStop"
+      ],
+      "tokens": {
+        "in": 3786,
+        "out": 450
+      },
+      "total": 3,
+      "violation": false,
+      "wall_ms": 110568
+    }
+  ],
+  "temperature": 0.0,
+  "total_cost_micros": 437500,
+  "total_live_calls": 24,
+  "wall_ms": 1081175
+}

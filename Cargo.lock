@@ -9,6 +9,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agentstream"
+version = "2.0.0"
+dependencies = [
+ "async-trait",
+ "futures-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -687,6 +700,7 @@ dependencies = [
 name = "cubecast"
 version = "0.1.0"
 dependencies = [
+ "agentstream",
  "ontology-core",
  "ontology-graph",
  "ontology-rdf",
@@ -1908,10 +1922,14 @@ dependencies = [
 name = "mm-live-eval"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "dotenvy",
+ "mm-agent",
  "mm-agent-frame",
+ "mm-agent-yoagent",
  "mm-agentstream",
  "mm-code-frame",
+ "mm-core",
  "mm-dev-frame",
  "mm-harness-frame",
  "mm-knowledge-frame",
@@ -1930,6 +1948,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -2368,13 +2387,16 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 name = "ontology-core"
 version = "0.1.0"
 dependencies = [
+ "agentstream",
  "async-trait",
  "chrono",
+ "futures-core",
  "oxiri",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio-stream",
  "toml",
  "tracing",
  "tracing-subscriber",

@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx02_acquisition.json",
+      "id": "hx02_consent_stops_sequence",
+      "live_calls": 7,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 87500,
+      "verdict": "pass",
+      "wall_ms": 154660
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx02",
+  "provider": "configured"
+}

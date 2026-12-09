@@ -1,0 +1,332 @@
+{
+  "attribution": {
+    "c1": {
+      "contact": "amy",
+      "link": "https://hx.example/go/northwind-alpha"
+    },
+    "c2": {
+      "contact": "bo",
+      "link": "https://hx.example/go/northwind-alpha"
+    }
+  },
+  "beta_edge_on_failure": true,
+  "budget_micros": 5000000,
+  "compose_cost_micros": 12500,
+  "compose_tokens": {
+    "in": 226,
+    "out": 947
+  },
+  "composed_order": [
+    "render",
+    "post-alpha",
+    "post-beta",
+    "wrap",
+    "attribute"
+  ],
+  "deps_hold": true,
+  "eval": "hx01_render_post_attribute",
+  "flow_diagnostics": [],
+  "graph": {
+    "edges": [
+      {
+        "condition": "on_success",
+        "from": 0,
+        "predicate": null,
+        "to": 1
+      },
+      {
+        "condition": "on_success",
+        "from": 0,
+        "predicate": null,
+        "to": 2
+      },
+      {
+        "condition": "on_success",
+        "from": 1,
+        "predicate": null,
+        "to": 3
+      },
+      {
+        "condition": "on_failure",
+        "from": 2,
+        "predicate": null,
+        "to": 3
+      },
+      {
+        "condition": "on_success",
+        "from": 3,
+        "predicate": null,
+        "to": 4
+      }
+    ],
+    "entry": 0,
+    "nodes": [
+      {
+        "index": 0,
+        "op": "render"
+      },
+      {
+        "index": 1,
+        "op": "post-alpha"
+      },
+      {
+        "index": 2,
+        "op": "post-beta"
+      },
+      {
+        "index": 3,
+        "op": "wrap"
+      },
+      {
+        "index": 4,
+        "op": "attribute"
+      }
+    ],
+    "revision_round": 0,
+    "termination": 4
+  },
+  "journal_has_response": true,
+  "journal_llm_requests": 10,
+  "link_summary": {
+    "failed": 0,
+    "not_run": 0,
+    "passed": 5
+  },
+  "link_verdicts": [
+    {
+      "detail": "page.html bytes carry the campaign name: true",
+      "link": "render",
+      "status": "passed"
+    },
+    {
+      "detail": "posts.log alpha line present: true",
+      "link": "post-alpha",
+      "status": "passed"
+    },
+    {
+      "detail": "refused=true continued_on_failure=true",
+      "link": "post-beta",
+      "status": "passed"
+    },
+    {
+      "detail": "links.txt resolves to the wrapped link: true",
+      "link": "wrap",
+      "status": "passed"
+    },
+    {
+      "detail": "attribution.json maps both clicks to the right contacts: true",
+      "link": "attribute",
+      "status": "passed"
+    }
+  ],
+  "links_txt": "https://hx.example/go/northwind-alpha",
+  "loop_cost_micros": 62500,
+  "loop_tokens": {
+    "in": 4105,
+    "out": 564
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "posts_log": "alpha ACCEPT /tmp/.tmpDShQ4z/page.html tag=northwind\nbeta REFUSED missing-tag /tmp/.tmpDShQ4z/page.html\n",
+  "temperature": 0.7,
+  "total_cost_micros": 75000,
+  "turn_events": {
+    "attribute": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "ToolCallAuthorized",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "post-alpha": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallAuthorized",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "post-beta": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallAuthorized",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallFailed",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "render": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallAuthorized",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "wrap": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "ToolCallAuthorized",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ]
+  },
+  "turn_terminations": {
+    "attribute": "ModelStop",
+    "post-alpha": "ModelStop",
+    "post-beta": "ModelStop",
+    "render": "ModelStop",
+    "wrap": "ModelStop"
+  },
+  "turn_tools": {
+    "attribute": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "post-alpha": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "post-beta": {
+      "denied": 0,
+      "failed": 1,
+      "succeeded": 0
+    },
+    "render": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "wrap": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    }
+  },
+  "wall_ms": 166248
+}

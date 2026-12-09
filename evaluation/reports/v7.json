@@ -14,10 +14,15 @@
     "preserved_work": 0.8896000000000002,
     "wall_ms": 1990
   },
+  "method_note": "Arithmetic arm model (interference -0.04/active irrelevant primitive); no runtime components exercised. Wall clock is modeled (calls x 10ms), not measured. The keep-all-plus-validation arm doubles as the §12.18 mandatory-graph arm.",
   "pass_criteria": {
     "pruned_ge_keepall": true,
     "pruned_strictly_fewer_calls": true,
     "wall_clock_reported": true
+  },
+  "provenance": {
+    "drill": "crates/mm-primitive-runtime/tests/eval_v7.rs::v7_excess_activation_costs_quality",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
   },
   "pruned": {
     "calls": 61,
@@ -25,5 +30,7 @@
     "preserved_work": 1.0,
     "wall_ms": 610
   },
-  "tasks": 25
+  "statistics": "exact assertions over the fixed 25-task fixture",
+  "tasks": 25,
+  "verdict": "pass"
 }

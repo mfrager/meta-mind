@@ -28,6 +28,7 @@
     "tasks": 30
   },
   "hypothesis": "per-task composition beats the best fixed harness",
+  "method_note": "Real compose_scopes composer (scope matching + dependency closure) over the 8-op library; task outcomes via the passes() model (guard/replay/plain classes); best-fixed arm chosen on the stratified dev split. Γ_fixed estimated from single-primitive arms per Prop. 3.2 and checked to bound the measured gap.",
   "metrics": {
     "composition_share": 0.03,
     "gamma_fixed": 0.4444444444444445,
@@ -38,6 +39,13 @@
   "pass": {
     "best_fixed_gt_random": true,
     "composition_le_5pct": true,
+    "gamma_bounds_gap": true,
     "per_task_gt_best_fixed": true
-  }
+  },
+  "provenance": {
+    "drill": "crates/mm-harness-frame/tests/eval_v4.rs::v4_per_task_beats_best_fixed",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+  },
+  "statistics": "paired comparison over the same 30-task eval split (dev/eval stratified by class); library sweep monotone 0→8 ops",
+  "verdict": "pass"
 }

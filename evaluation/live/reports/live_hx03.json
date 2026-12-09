@@ -1,0 +1,27 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx03_assistant_clean.json",
+      "id": "hx03_approval_gates_writes",
+      "live_calls": 6,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 75000,
+      "verdict": "pass",
+      "wall_ms": 139143
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx03_assistant_mismatch.json",
+      "id": "hx03_mismatch_holds",
+      "live_calls": 5,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 62500,
+      "verdict": "pass",
+      "wall_ms": 108060
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx03",
+  "provider": "configured"
+}

@@ -1,0 +1,301 @@
+{
+  "approval_granted": false,
+  "budget_micros": 5000000,
+  "check": {
+    "expected_total": 300,
+    "total": 299,
+    "verdict": "HOLD"
+  },
+  "compose_cost_micros": 12500,
+  "compose_tokens": {
+    "in": 210,
+    "out": 202
+  },
+  "composed_order": [
+    "read",
+    "extract",
+    "check",
+    "approve",
+    "write"
+  ],
+  "deps_hold": true,
+  "eval": "hx03_mismatch_holds",
+  "fields": {
+    "due_date": "2026-11-30",
+    "invoice_id": "INV-0042",
+    "issue_date": "2026-11-01",
+    "item": "Copy paper (ream)",
+    "quantity": "2",
+    "total": "299",
+    "unit_price": "150",
+    "vendor": "Acme Paper Co"
+  },
+  "flow_diagnostics": [],
+  "graph": {
+    "edges": [
+      {
+        "condition": "on_success",
+        "from": 0,
+        "predicate": null,
+        "to": 1
+      },
+      {
+        "condition": "on_success",
+        "from": 1,
+        "predicate": null,
+        "to": 2
+      },
+      {
+        "condition": "on_success",
+        "from": 2,
+        "predicate": null,
+        "to": 3
+      },
+      {
+        "condition": "on_success",
+        "from": 3,
+        "predicate": null,
+        "to": 4
+      }
+    ],
+    "entry": 0,
+    "nodes": [
+      {
+        "index": 0,
+        "op": "read"
+      },
+      {
+        "index": 1,
+        "op": "extract"
+      },
+      {
+        "index": 2,
+        "op": "check"
+      },
+      {
+        "index": 3,
+        "op": "approve"
+      },
+      {
+        "index": 4,
+        "op": "write"
+      }
+    ],
+    "revision_round": 0,
+    "termination": 4
+  },
+  "hold_record": "HOLD correction needed: expected 300 got 299\n",
+  "journal_has_response": true,
+  "journal_llm_requests": 8,
+  "link_summary": {
+    "failed": 0,
+    "not_run": 1,
+    "passed": 4
+  },
+  "link_verdicts": [
+    {
+      "detail": "read.txt reproduces the mail bytes: true",
+      "link": "read",
+      "status": "passed"
+    },
+    {
+      "detail": "fields.json carries the mismatched total faithfully: true",
+      "link": "extract",
+      "status": "passed"
+    },
+    {
+      "detail": "check tier holds the mismatch (expected 300): true",
+      "link": "check",
+      "status": "passed"
+    },
+    {
+      "detail": "approval request denied as a hold, nothing granted: denied=true no_approval=true",
+      "link": "approve",
+      "status": "passed"
+    },
+    {
+      "detail": "write turn never ran — held before approval",
+      "link": "write",
+      "status": "not_run"
+    }
+  ],
+  "loop_cost_micros": 50000,
+  "loop_tokens": {
+    "in": 3152,
+    "out": 419
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "read_txt": "invoice_id=INV-0042\nvendor=Acme Paper Co\nissue_date=2026-11-01\ndue_date=2026-11-30\nitem=Copy paper (ream)\nquantity=2\nunit_price=150\ntotal=299\n",
+  "temperature": 0.7,
+  "total_cost_micros": 62500,
+  "turn_events": {
+    "approve": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallDenied",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "check": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "ToolCallAuthorized",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "extract": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallAuthorized",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ],
+    "read": [
+      "RunStarted",
+      "ModelRequestStarted",
+      "AssistantMessage",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ToolCallAuthorized",
+      "AssistantMessage",
+      "ToolCallRequested",
+      "ToolCallStarted",
+      "ToolCallCompleted",
+      "AssistantMessage",
+      "LoopContinued",
+      "ModelRequestStarted",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "ModelResponseChunk",
+      "AssistantMessage",
+      "LoopContinued",
+      "Terminated",
+      "RunFinished"
+    ]
+  },
+  "turn_replies": {
+    "approve": " DONE approval-requested",
+    "check": " DONE",
+    "extract": " DONE",
+    "read": " DONE"
+  },
+  "turn_terminations": {
+    "approve": "ModelStop",
+    "check": "ModelStop",
+    "extract": "ModelStop",
+    "read": "ModelStop"
+  },
+  "turn_tools": {
+    "approve": {
+      "denied": 1,
+      "failed": 0,
+      "succeeded": 0
+    },
+    "check": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "extract": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "read": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    }
+  },
+  "variant": "mismatch",
+  "wall_ms": 108060,
+  "writes_present": false
+}

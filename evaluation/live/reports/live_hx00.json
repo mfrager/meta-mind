@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx00_handshake.json",
+      "id": "hx00_keep_seed_under_plan",
+      "live_calls": 2,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 25000,
+      "verdict": "pass",
+      "wall_ms": 33607
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx00",
+  "provider": "configured"
+}

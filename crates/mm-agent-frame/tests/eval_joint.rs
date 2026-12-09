@@ -76,6 +76,13 @@ fn joint_arm_matrix_with_ablations() {
             "retrieval_only_worse_than_assessment": retrieval_contrast,
             "excess_activation_hurts": excess_hurts,
         },
+        "statistics": "exact arm/ablation contrasts over the fixed 20-task set; same backbone/assets/budget per arm",
+        "method_note": "Real run_arm/Arm/Ablation joint harness over scripted outcome doubles that encode the plan's directional effects (per the pre-existing note). Covers the mandatory-graph penalty (O6/Freehand reconciliation), capability monotonicity, retrieval-vs-assessment contrast, and excess-activation cost.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-agent-frame/tests/eval_joint.rs::joint_arm_matrix_with_ablations",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "note": "scripted outcome doubles encode the plan's directional effects; same backbone/assets/budget per arm",
     });
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -8,7 +8,14 @@
   "hypothesis": "|A_q| <= K(q) <= rho*D(q); library growth alone does not grow the active set",
   "inequality_holds_all_runs": true,
   "mandatory_graph_arm": "fixed-fan-out (host forces every discovered primitive active: worse cost, no better score)",
+  "method_note": "In-test simulation of demand-driven routing (SimPrim/SimTask, 4 relevant primitives + 0/12/60 distractors, 1k/10k padding). It does NOT exercise the real NeedDrivenSearchCoordinator; the verdict covers the modeled mechanism (per-need assess-first-covering, rho=3 routings/need). The fixed fan-out arm doubles as the §12.18 mandatory-graph arm.",
   "padded_library_flat": true,
   "participation_bound": 1.5,
-  "participation_ratio_16x_max": 1.0
+  "participation_ratio_16x_max": 1.0,
+  "provenance": {
+    "drill": "crates/mm-primitive-runtime/tests/eval_v3.rs::v3_demand_bounded_activation",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+  },
+  "statistics": "per-run exact assertions (inequality, ratios, flatness); no sampling",
+  "verdict": "pass"
 }

@@ -181,6 +181,13 @@ fn v4_partial_code_composition_wins() {
             "read_only_near_no_library": (read_only_rate - generic_rate).abs() < 0.35,
             "vendored_inadmissible_without_provenance": vendored.admissible == 0,
         },
+        "statistics": "exact assertions over the fixed 12-task fixture",
+        "method_note": "Arithmetic arm model over 12 fixture tasks (5 verbatim-compatible, 7 needing adaptation); no code-frame assembler components are exercised. Vendored copies pass raw checks but carry no generated-code provenance, hence admissible=0 under Eq. 11. The small-resident arm reports retention and cost delta only.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-code-frame/tests/eval_v4code.rs::v4_partial_code_composition_wins",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

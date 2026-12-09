@@ -210,12 +210,22 @@ impl PyO3Backend {
         std::fs::create_dir_all(&cwd)
             .map_err(|error| RuntimeError::Internal(format!("cwd: {error}")))?;
 
+        // Workspace-first import path (§14.7/V16): the staged script lives
+        // in `.stage/`, so without this sibling workspace modules would not
+        // import by name. Caller-supplied PYTHONPATH appends after the cwd.
+        let mut child_env: Vec<(String, String)> = request.env.clone();
+        let cwd_path = cwd.display().to_string();
+        let merged_path = match child_env.iter().find(|(key, _)| key == "PYTHONPATH") {
+            Some((_, existing)) => format!("{cwd_path}:{existing}"),
+            None => cwd_path,
+        };
+        child_env.push(("PYTHONPATH".into(), merged_path));
         let mut child = tokio::process::Command::new(&self.config.python_bin)
             .arg(&staged)
             .args(&request.args)
             .current_dir(&cwd)
             .env_clear()
-            .envs(request.env.iter().cloned())
+            .envs(child_env.iter().cloned())
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -362,6 +372,19 @@ impl PyO3Backend {
         let finished = tokio::task::spawn_blocking(move || {
             let _actor = IN_PROCESS_ACTOR.lock().expect("gil actor lock");
             pyo3::Python::attach(|py| {
+                // Fresh mode (§14.7/V16): a new globals dict is not enough —
+                // `sys.modules` is interpreter-global, so workspace modules
+                // imported by an earlier execution would be served stale.
+                // Evict them so every fresh execution re-imports.
+                if fresh {
+                    let escaped = workspace.replace('\\', "\\\\").replace('\'', "\\'");
+                    let scrub = std::ffi::CString::new(format!(
+                        "import sys, os\n_ws = '{escaped}'\nfor _m, _mod in list(sys.modules.items()):\n    _f = getattr(_mod, '__file__', '') or ''\n    if _f.startswith(_ws) or (_f and not os.path.exists(_f)):\n        try:\n            del sys.modules[_m]\n        except KeyError:\n            pass\n"
+                    ))
+                    .map_err(|error| error.to_string())?;
+                    py.run(&scrub, None, None)
+                        .map_err(|error| error.to_string())?;
+                }
                 let globals = if fresh {
                     pyo3::types::PyDict::new(py)
                 } else {

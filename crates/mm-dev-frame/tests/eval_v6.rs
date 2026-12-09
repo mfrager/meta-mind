@@ -148,6 +148,13 @@ fn v6_messages_carry_coordination() {
             "same_round_beats_round_end": full_cross.rounds < late_cross.rounds,
             "no_edits_outside_ownership": true,
         },
+        "statistics": "exact difference-in-differences over the fixed 40-task fixture (no sampling; drops are 1.0 vs 0.0)",
+        "method_note": "Arithmetic arm model (requirements sent/applied per file-edge); the real MessageBus is not exercised. Ownership holds by construction (no arm generates out-of-ownership edits). The fixture is exact, so the cross-file drop (1.0) vs single-file drop (0.0) comparison needs no bootstrap CI.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-dev-frame/tests/eval_v6.rs::v6_messages_carry_coordination",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -1,0 +1,174 @@
+{
+  "attempts": 6,
+  "attribution_run1": "{\"verdict\":\"FAIL\",\"error\":\"attribution-mismatch\",\"expected\":\"good-link\"}\n",
+  "attribution_run2": "{\"verdict\":\"PASS\",\"clicks\":\"click good-link CONTACT_AMY\"}\n",
+  "budget_micros": 8000000,
+  "compose_cost_micros": 12500,
+  "compose_tokens": {
+    "in": 147,
+    "out": 192
+  },
+  "composed_order": [
+    "render",
+    "wrap",
+    "attribute"
+  ],
+  "correction_accepted": true,
+  "eval": "hx05_selective_revision",
+  "flow_run1": [],
+  "flow_run2": [],
+  "graph_run1": {
+    "edges": [
+      {
+        "condition": "on_success",
+        "from": 0,
+        "predicate": null,
+        "to": 1
+      },
+      {
+        "condition": "on_success",
+        "from": 1,
+        "predicate": null,
+        "to": 2
+      }
+    ],
+    "entry": 0,
+    "nodes": [
+      {
+        "index": 0,
+        "op": "render"
+      },
+      {
+        "index": 1,
+        "op": "wrap"
+      },
+      {
+        "index": 2,
+        "op": "attribute"
+      }
+    ],
+    "revision_round": 0,
+    "termination": 2
+  },
+  "graph_run2": {
+    "edges": [
+      {
+        "condition": "on_success",
+        "from": 0,
+        "predicate": null,
+        "to": 1
+      },
+      {
+        "condition": "on_success",
+        "from": 1,
+        "predicate": null,
+        "to": 2
+      }
+    ],
+    "entry": 0,
+    "nodes": [
+      {
+        "index": 0,
+        "op": "render"
+      },
+      {
+        "index": 1,
+        "op": "wrap"
+      },
+      {
+        "index": 2,
+        "op": "attribute"
+      }
+    ],
+    "revision_round": 1,
+    "termination": 2
+  },
+  "journal_has_response": true,
+  "journal_llm_requests": 11,
+  "ledger_rows": {
+    "attribute": "revised",
+    "render": "preserved",
+    "wrap": "revised"
+  },
+  "linear": true,
+  "links_run1": "https://broken.example/x\n",
+  "links_run2": "https://example.com/good-link\n",
+  "loop_cost_micros": 62500,
+  "loop_tokens": {
+    "in": 3775,
+    "out": 410
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "page_run1": "<html><body><h1>Campaign C</h1><a href=\"https://example.com/good-link\">join</a></body></html>\n",
+  "page_run2": "<html><body><h1>Campaign C</h1><a href=\"https://example.com/good-link\">join</a></body></html>\n",
+  "phi": {
+    "attribution": "{\"verdict\":\"FAIL\",\"error\":\"attribution-mismatch\",\"expected\":\"good-link\"}",
+    "error": "attribution-mismatch",
+    "hint": "re-wrap then re-attribute",
+    "implicated": [
+      "wrap",
+      "attribute"
+    ]
+  },
+  "render_identical": true,
+  "render_not_rerun": true,
+  "rerun_links": [
+    "attribute",
+    "wrap"
+  ],
+  "revision_round": 1,
+  "round_outcome": "Ok(())",
+  "temperature": 0.7,
+  "total_cost_micros": 75000,
+  "turn_replies": {
+    "run1-attribute": " DONE",
+    "run1-render": " DONE",
+    "run1-wrap": " DONE",
+    "run2-attribute": " DONE",
+    "run2-wrap": " DONE"
+  },
+  "turn_retries": {
+    "run1-attribute": 0,
+    "run1-render": 0,
+    "run1-wrap": 0,
+    "run2-attribute": 1,
+    "run2-wrap": 0
+  },
+  "turn_terminations": {
+    "run1-attribute": "ModelStop",
+    "run1-render": "ModelStop",
+    "run1-wrap": "ModelStop",
+    "run2-attribute": "ModelStop",
+    "run2-wrap": "ModelStop"
+  },
+  "turn_tools": {
+    "run1-attribute": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "run1-render": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "run1-wrap": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "run2-attribute": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    },
+    "run2-wrap": {
+      "denied": 0,
+      "failed": 0,
+      "succeeded": 1
+    }
+  },
+  "verify_run1": "Fail",
+  "verify_run2": "Pass",
+  "wall_ms": 146089
+}

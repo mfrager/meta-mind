@@ -243,6 +243,13 @@ fn v3_demand_bounded_activation() {
         "fanout_worse_cost_no_better_quality": true,
         "arms": ["demand-driven", "fixed-fan-out"],
         "mandatory_graph_arm": "fixed-fan-out (host forces every discovered primitive active: worse cost, no better score)",
+        "statistics": "per-run exact assertions (inequality, ratios, flatness); no sampling",
+        "method_note": "In-test simulation of demand-driven routing (SimPrim/SimTask, 4 relevant primitives + 0/12/60 distractors, 1k/10k padding). It does NOT exercise the real NeedDrivenSearchCoordinator; the verdict covers the modeled mechanism (per-need assess-first-covering, rho=3 routings/need). The fixed fan-out arm doubles as the §12.18 mandatory-graph arm.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-primitive-runtime/tests/eval_v3.rs::v3_demand_bounded_activation",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

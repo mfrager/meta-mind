@@ -312,6 +312,13 @@ fn v2_evidence_outranks_opinion() {
         },
         "metrics": arm_metrics,
         "pass_criteria": "engine false-pass <= 2%; self-report materially higher; every forged success caught; attribution precision >= 0.9",
+        "statistics": "Wilson 95% score intervals per arm; paired comparison of arms over the same 120 tasks",
+        "method_note": "Real VerificationEngine + FalsePassStudy + EvidenceStore; synthetic defect fixtures per §12.2 (6 kinds x 10 + 60 clean). The self-report arm is a constant-Pass stub by design (the no-verification baseline). Stale-artifact tasks move hashes after verification (TOCTOU): flagged-stale reports count as caught, never as false passes.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-primitive-verify/tests/eval_v2.rs::v2_evidence_outranks_opinion",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../evaluation/reports/v2.json");

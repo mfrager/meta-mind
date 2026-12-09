@@ -401,6 +401,13 @@ fn v9_source_grounding_and_preservation() {
             "task_learn_failed_after": task_report.failed_after,
             "task_learn_regions_revised": task_report.regions_revised,
         },
+        "statistics": "exact non-inferiority assertions over the fixed held-out set (paired per question by construction); citation audit is programmatic over all grounded claims, not a two-rater human sample",
+        "method_note": "Real SourceModel/Solver/ActivationService/GroundingGate/PreservationGate/commit_revision/audit. Retrieval baselines are in-test at the grounded arm's per-question token budget; fixture is small enough that equal-budget flat retrieval can include most of the source, so the comparison is reported as non-inferiority. The §12.9 two-rater adjudicated audit is represented by the programmatic full-claim citation audit.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-knowledge-frame/tests/eval_v9.rs::v9_source_grounding_and_preservation",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "citation_support_rate": citation_support_rate,
         "cost": {
             "activation_budget_tokens": KnowledgeConfig::default().activation_budget_tokens,

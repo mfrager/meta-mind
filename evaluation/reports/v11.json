@@ -22,6 +22,7 @@
     "task_pairs": 25
   },
   "hypothesis": "a validated library improves repeated work, and nothing enters it without independent evidence",
+  "method_note": "Real Registry::publish for the 10 candidates (6 admit, 4 rejected with exact reasons; overwrite refused = AlreadyPublished). Reuse arms are arithmetic (second-of-pair costs half). The §12.11 post-publish regression-rate metric is not covered by this drill.",
   "metrics": {
     "cost_delta": 24.0,
     "regression_from_poison": 0.28
@@ -33,6 +34,10 @@
     "shared_cheaper": true,
     "shared_ge_fresh": true,
     "versions_immutable": true
+  },
+  "provenance": {
+    "drill": "crates/mm-agent-frame/tests/eval_v11.rs::v11_library_reuse_and_publishing_integrity",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
   },
   "rejections": [
     [
@@ -51,5 +56,7 @@
       "know-lie",
       "domain check failed: citation_support"
     ]
-  ]
+  ],
+  "statistics": "paired cost comparison is exact arithmetic over the fixed 25 pairs; rejections are exact assertions",
+  "verdict": "pass"
 }

@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx01_distribution.json",
+      "id": "hx01_render_post_attribute",
+      "links_passed": 5,
+      "live_calls": 6,
+      "runs": 1,
+      "total_cost_micros": 75000,
+      "verdict": "pass",
+      "wall_ms": 166248
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx01",
+  "provider": "configured"
+}

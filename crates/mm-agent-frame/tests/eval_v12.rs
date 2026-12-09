@@ -80,6 +80,13 @@ fn v12_crutch_to_cage() {
             "weak_structured_gt_minimal": weak_structured_gt_minimal,
             "default_stays_minimal": true,
         },
+        "statistics": "exact tier x scaffolding interaction over the fixed 20-task fixture; no paired bootstrap (no sampling)",
+        "method_note": "Scripted tier x arm outcome doubles (frontier decides well alone, weak needs structure). The interaction is computed exactly; the §12.12 paired-bootstrap interaction test is represented by the exact contrast. Default stays minimal unless a task class shows otherwise.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-agent-frame/tests/eval_v12.rs::v12_crutch_to_cage",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "note": "fixture is exact rather than statistical; autonomy defaults re-measured, not argued",
     });
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

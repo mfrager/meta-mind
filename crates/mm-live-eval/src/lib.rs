@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mm_agentstream::{EventStore, LlmGateway};
 use mm_llm::{LlmConfig, OpenAiClient, ProviderEnv};
+use serde::{Deserialize, Serialize};
 
 /// The model under live validation.
 pub const LIVE_MODEL: &str = "nvidia/nemotron-3-ultra-550b-a55b";
@@ -52,6 +53,108 @@ pub const LV10_BUDGET_MICROS: i64 = 5_000_000;
 
 /// LV-11 cost ceiling: $20.00 = 20_000_000 micros.
 pub const LV11_BUDGET_MICROS: i64 = 20_000_000;
+
+/// HX-0 cost ceiling: $1.00 = 1_000_000 micros.
+pub const HX00_BUDGET_MICROS: i64 = 1_000_000;
+
+/// HX-1 cost ceiling: $5.00 = 5_000_000 micros.
+pub const HX01_BUDGET_MICROS: i64 = 5_000_000;
+
+/// HX-2 cost ceiling: $5.00 = 5_000_000 micros.
+pub const HX02_BUDGET_MICROS: i64 = 5_000_000;
+
+/// HX-3 cost ceiling: $5.00 = 5_000_000 micros.
+pub const HX03_BUDGET_MICROS: i64 = 5_000_000;
+
+/// HX-4 cost ceiling: $8.00 = 8_000_000 micros.
+pub const HX04_BUDGET_MICROS: i64 = 8_000_000;
+
+/// HX-5 cost ceiling: $8.00 = 8_000_000 micros.
+pub const HX05_BUDGET_MICROS: i64 = 8_000_000;
+
+/// HX-6 cost ceiling: $15.00 = 15_000_000 micros.
+pub const HX06_BUDGET_MICROS: i64 = 15_000_000;
+
+/// HX-7 cost ceiling: $8.00 = 8_000_000 micros.
+pub const HX07_BUDGET_MICROS: i64 = 8_000_000;
+
+/// Share-of-criteria score for one task (HEELO §6.3: share of the task's
+/// fixed criteria met). Deterministic; `total == 0` scores 0.0.
+#[must_use]
+pub fn hx_share(passed: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        passed as f64 / total as f64
+    }
+}
+
+/// Mean of task scores (task → capability → loop means share this shape).
+/// Deterministic; empty scores mean 0.0.
+#[must_use]
+pub fn hx_mean(scores: &[f64]) -> f64 {
+    if scores.is_empty() {
+        0.0
+    } else {
+        scores.iter().sum::<f64>() / scores.len() as f64
+    }
+}
+
+/// One link verdict in an HX multi-step interaction trace (HEELO plan 6.3:
+/// every link reports passed / failed / not-run; a link that has not run
+/// never counts as passed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HxLinkStatus {
+    /// The link ran and its evidence matched.
+    Passed,
+    /// The link ran and its evidence did not match.
+    Failed,
+    /// The link never ran (a predecessor did not resolve).
+    NotRun,
+}
+
+/// A single link verdict: link id, status, and the evidence behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HxLinkVerdict {
+    /// Link id (op id in execution order).
+    pub link: String,
+    /// Outcome class.
+    pub status: HxLinkStatus,
+    /// Evidence summary (artifact bytes, log lines, transcript facts).
+    pub detail: String,
+}
+
+impl HxLinkVerdict {
+    /// Build one verdict.
+    pub fn new(
+        link: impl Into<String>,
+        status: HxLinkStatus,
+        detail: impl Into<String>,
+    ) -> Self {
+        Self {
+            link: link.into(),
+            status,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// `(passed, failed, not_run)` counts over a link trace.
+#[must_use]
+pub fn hx_link_summary(verdicts: &[HxLinkVerdict]) -> (usize, usize, usize) {
+    let mut passed = 0;
+    let mut failed = 0;
+    let mut not_run = 0;
+    for verdict in verdicts {
+        match verdict.status {
+            HxLinkStatus::Passed => passed += 1,
+            HxLinkStatus::Failed => failed += 1,
+            HxLinkStatus::NotRun => not_run += 1,
+        }
+    }
+    (passed, failed, not_run)
+}
 
 /// Extract the JSON object from a live reply: direct parse, else the first
 /// brace-matched object (transport formatting, never semantic repair).

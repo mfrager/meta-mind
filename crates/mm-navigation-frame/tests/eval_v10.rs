@@ -301,6 +301,13 @@ async fn v10_space_grows_demand_does_not() {
             "accuracy_not_lower_than_flat": accuracy_ok,
             "recovery_ablation_recovers": recovery_ok,
         },
+        "statistics": "exact ratios over the fixed fixture with per-run inequality assertions; no bootstrap CI (no sampling)",
+        "method_note": "Real NeedDrivenSearchCoordinator + partition + scripted/local workers + recovery fallback; demand counters recorded per run. The paper-scale corpus is a fixed 8-unit evidence set plus generated unrelated territories. Flat-retrieval arm is in-test at equal budget.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-navigation-frame/tests/eval_v10.rs::v10_space_grows_demand_does_not",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "note": "the 512K-style corpus of the paper is simulated by a fixed evidence set plus generated unrelated territories; ratios are measured on recorded counters, and the fixture is exact rather than statistical",
     });
     let path = concat!(

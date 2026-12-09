@@ -362,6 +362,13 @@ fn v5_assessment_reach_escapes_retrieval_ceiling() {
             "runoff_keeps_recall5": runoff_keeps_recall,
             "prefilter_recall_is_1": (prefilter_recall - 1.0).abs() < 1e-9,
         },
+        "statistics": "deterministic fixture (80 fixed goals): exact per-goal comparisons; pool-recall bound checked per retrieval arm",
+        "method_note": "Real advertise/apply_gate/rank/runoff/domain_prefilter from mm-math-frame; ScriptedAssessor is a recorded double (deterministic, label-driven; labels fixed before selection runs, per §12.5). BM25/trigram pools are in-test over selection text only. Mimic distractors (60) name every goal head so top-10 pools miss the quiet correct contracts (the retrieval ceiling). Kernel is the stub Lean runner.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-math-frame/tests/eval_v5.rs::v5_assessment_reach_escapes_retrieval_ceiling",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "note": "similarity pools read selection text only; the assessor stand-in is a recorded double (deterministic, label-driven); the kernel is the stub Lean runner",
     });
 

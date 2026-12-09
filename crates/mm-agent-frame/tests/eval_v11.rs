@@ -100,6 +100,13 @@ fn v11_library_reuse_and_publishing_integrity() {
             "poison_lowers_pass": poisoned_pass < shared_pass,
             "versions_immutable": true,
         },
+        "statistics": "paired cost comparison is exact arithmetic over the fixed 25 pairs; rejections are exact assertions",
+        "method_note": "Real Registry::publish for the 10 candidates (6 admit, 4 rejected with exact reasons; overwrite refused = AlreadyPublished). Reuse arms are arithmetic (second-of-pair costs half). The §12.11 post-publish regression-rate metric is not covered by this drill.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-agent-frame/tests/eval_v11.rs::v11_library_reuse_and_publishing_integrity",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
         "rejections": rejected,
         "note": "fixture is exact rather than statistical; rejection reasons are exact assertions",
     });

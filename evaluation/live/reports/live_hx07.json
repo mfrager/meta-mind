@@ -1,0 +1,20 @@
+{
+  "evals": [
+    {
+      "alone_mean": 0.41666666666666663,
+      "composed_guidance": "Minimal",
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx07_arms.json",
+      "harness_mean": 1.0,
+      "id": "hx07_arms_and_ledger",
+      "ledger_exact": true,
+      "open_guidance": "Structured",
+      "runs": 8,
+      "total_cost_micros": 437500,
+      "verdict": "pass",
+      "wall_ms": 1081175
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx07",
+  "provider": "configured"
+}

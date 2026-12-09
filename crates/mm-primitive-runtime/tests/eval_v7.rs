@@ -135,6 +135,13 @@ fn v7_excess_activation_costs_quality() {
             "pruned_strictly_fewer_calls": pruned_metrics.calls < keep_metrics.calls,
             "wall_clock_reported": true,
         },
+        "statistics": "exact assertions over the fixed 25-task fixture",
+        "method_note": "Arithmetic arm model (interference -0.04/active irrelevant primitive); no runtime components exercised. Wall clock is modeled (calls x 10ms), not measured. The keep-all-plus-validation arm doubles as the §12.18 mandatory-graph arm.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-primitive-runtime/tests/eval_v7.rs::v7_excess_activation_costs_quality",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

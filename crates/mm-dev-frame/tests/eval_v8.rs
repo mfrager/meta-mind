@@ -171,6 +171,13 @@ fn v8_diagnosis_drives_selective_revision() {
             "full_preserves_more_than_revise_all": full.preserved > everything.preserved,
             "attribution_ge_0_8": attribution_accuracy >= 0.8,
         },
+        "statistics": "exact assertions over the fixed 30-task fixture (20 single- + 10 multi-component); attribution accuracy 20/20 with no sampling",
+        "method_note": "Arithmetic arm model (cost 10/revised component, retry = 3 whole-plan passes); no dev-frame diagnosis components exercised. Implicated sets match injected defects by construction in the full arm.",
+        "verdict": "pass",
+        "provenance": {
+            "drill": "crates/mm-dev-frame/tests/eval_v8.rs::v8_diagnosis_drives_selective_revision",
+            "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+        },
     });
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),

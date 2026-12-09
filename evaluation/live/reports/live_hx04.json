@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx04_cross_loop.json",
+      "id": "hx04_cross_loop_experiment",
+      "live_calls": 10,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 125000,
+      "verdict": "pass",
+      "wall_ms": 259087
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx04",
+  "provider": "configured"
+}

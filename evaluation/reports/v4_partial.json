@@ -33,12 +33,19 @@
   "cost_delta": 0.24,
   "experiment": "V4-partial",
   "hypothesis": "per-task code composition beats the best fixed reuse",
+  "method_note": "Arithmetic arm model over 12 fixture tasks (5 verbatim-compatible, 7 needing adaptation); no code-frame assembler components are exercised. Vendored copies pass raw checks but carry no generated-code provenance, hence admissible=0 under Eq. 11. The small-resident arm reports retention and cost delta only.",
   "pass_criteria": {
     "full_beats_all": true,
     "read_only_near_no_library": true,
     "vendored_inadmissible_without_provenance": true,
     "withholding_v_drops": true
   },
+  "provenance": {
+    "drill": "crates/mm-code-frame/tests/eval_v4code.rs::v4_partial_code_composition_wins",
+    "git_head": "6bd612a7f97feaf976b04a0d48cc824236189dd6"
+  },
   "retention_ratio": 0.95,
-  "tasks": 12
+  "statistics": "exact assertions over the fixed 12-task fixture",
+  "tasks": 12,
+  "verdict": "pass"
 }

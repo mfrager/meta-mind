@@ -34,5 +34,10 @@ tempfile = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
+mm-agent = { workspace = true }
+mm-agent-yoagent = { workspace = true }
+mm-core = { workspace = true }
+tokio-util = { workspace = true }

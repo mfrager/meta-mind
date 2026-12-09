@@ -1,0 +1,15 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv12_yoagent_turn.json",
+      "id": "live_turn_through_yoagent_loop",
+      "runs": 1,
+      "termination": "ModelStop",
+      "verdict": "pass",
+      "wall_ms": 11074
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv12",
+  "provider": "configured"
+}

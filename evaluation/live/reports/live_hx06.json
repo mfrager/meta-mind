@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/hx06_campaign.json",
+      "id": "hx06_campaign_end_to_end",
+      "live_calls": 18,
+      "runs": 1,
+      "termination": "ModelStop",
+      "total_cost_micros": 250000,
+      "verdict": "pass",
+      "wall_ms": 519162
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "hx06",
+  "provider": "configured"
+}
