@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
-import { CallViewer } from "@/components/agentstream/CallViewer.tsx";
+import { CallViewer, ResponseViewer } from "@/components/agentstream/CallViewer.tsx";
 import type { Event, EventType } from "@/lib/wire/agentstream.ts";
 
 function record(seq: number, type: EventType, data: Record<string, unknown>): Event {
@@ -61,6 +61,7 @@ const records: Event[] = [
     status: "ok",
     model: "small",
     text: "final pass text",
+    reasoningText: "considering the topic",
     toolCalls: [{ id: "tc1", name: "conversation.set_topic", arguments: '{"topic":"incident"}' }],
     usage: { tokensIn: 12, tokensOut: 7 },
     latencyMs: 42,
@@ -94,39 +95,73 @@ const records: Event[] = [
 ];
 
 describe("CallViewer", () => {
-  beforeEach(() => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  it("renders every prompt message up front with a basic header and no tabs", () => {
+    render(<CallViewer request={request} />);
+
+    expect(screen.getByText("Prompt")).toBeTruthy();
+    expect(screen.getByText(/FULL SYSTEM PROMPT/)).toBeTruthy();
+    expect(screen.getByText("working")).toBeTruthy();
+    expect(screen.getByText("staged")).toBeTruthy();
+    expect(screen.getByText(/"topic":"incident"/)).toBeTruthy();
+    // The request viewer is prompt-only: no tab chrome and no copy button.
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy JSON" })).toBeNull();
   });
 
-  it("renders every message and every offered tool schema from the record", () => {
-    render(<CallViewer request={request} records={records} />);
+  it("gives the top heading a contrasted accent background", () => {
+    const { container } = render(<CallViewer request={request} />);
+    const heading = container.querySelector("[data-call-viewer] > div")!;
+    expect(heading.textContent).toContain("Prompt");
+    expect(heading.className.includes("bg-azure-100")).toBe(true);
+  });
 
-    expect(screen.getByText(/FULL SYSTEM PROMPT/)).toBeTruthy();
-    expect(screen.getByText(/"topic":"incident"/)).toBeTruthy();
-    expect(screen.getByText("staged")).toBeTruthy();
+  it("gives each message a headed box with its number and uppercase role", () => {
+    const { container } = render(<CallViewer request={request} />);
+    const systemBox = container.querySelector('[data-message-role="system"]')!;
+    expect(systemBox.textContent).toContain("1");
+    expect(systemBox.textContent).toContain("SYSTEM");
+    const heading = systemBox.querySelector("p")!;
+    expect(heading.className.includes("bg-accent")).toBe(true);
+    expect(heading.className.includes("bg-accent/")).toBe(false);
+  });
 
-    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
-    expect(screen.getByText("Set the conversation topic.")).toBeTruthy();
-    expect(screen.getByText("Set the depth.")).toBeTruthy();
-    expect(screen.getByText(/"required"/)).toBeTruthy();
-    expect(screen.getByText("called")).toBeTruthy();
+  it("renders the viewer flush and square with no side borders", () => {
+    const { container } = render(<CallViewer request={request} />);
+    const viewer = container.querySelector("[data-call-viewer]")!;
+    expect(viewer.className.includes("rounded")).toBe(false);
+    expect(viewer.className.includes("border-y")).toBe(true);
+    const systemBox = container.querySelector('[data-message-role="system"]')!;
+    expect(systemBox.className.includes("rounded")).toBe(false);
+  });
 
-    fireEvent.click(screen.getByRole("tab", { name: "Response" }));
+  it("gives text content boxes a white background", () => {
+    const { container } = render(<CallViewer request={request} />);
+    const systemBox = container.querySelector('[data-message-role="system"]')!;
+    expect(systemBox.className.includes("bg-white")).toBe(true);
+  });
+});
+
+describe("ResponseViewer", () => {
+  it("renders the matching response text, usage, and thinking on white", () => {
+    const { container } = render(<ResponseViewer request={request} records={records} />);
+
     expect(screen.getByText("final pass text")).toBeTruthy();
     expect(screen.getByText(/finish=stop/)).toBeTruthy();
     expect(screen.getByText(/tokens 12\/7/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Internals" }));
-    expect(screen.getByText(/abc123hash/)).toBeTruthy();
-    expect(screen.getByText(/matches the request/)).toBeTruthy();
-    expect(screen.getByText(/state.stage/)).toBeTruthy();
-  });
-
-  it("copies the untouched record payload as JSON", async () => {
-    render(<CallViewer request={request} records={records} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy JSON" }));
-
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(JSON.stringify(request.data, null, 2));
+    expect(screen.getByText("considering the topic")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(container.querySelector("[data-viewer-content]")!.textContent).toBe("final pass text");
+    const contentBox = container.querySelector('[data-response-section="content"]')!;
+    expect(contentBox.className.includes("bg-white")).toBe(true);
+    const contentHeading = contentBox.querySelector("p")!;
+    expect(contentHeading.className.includes("bg-accent")).toBe(true);
+    expect(contentHeading.textContent).toContain("1");
+    expect(contentHeading.querySelector(".uppercase")!.textContent).toBe("content");
+    const thinkingBox = container.querySelector('[data-response-section="thinking"]')!;
+    expect(thinkingBox.className.includes("bg-white")).toBe(true);
+    expect(thinkingBox.textContent).toContain("considering the topic");
+    const thinkingHeading = thinkingBox.querySelector("p")!;
+    expect(thinkingHeading.className.includes("bg-accent")).toBe(true);
+    expect(thinkingHeading.querySelector(".uppercase")!.textContent).toBe("thinking");
   });
 });

@@ -7,7 +7,7 @@
 //! structured reason the model can adapt to; the router journals it as
 //! `internal.action{denied}`.
 
-/// Permission policy for the six substrate tools plus the `bash` env tool.
+/// Permission policy for the substrate tools plus the `bash` env tool.
 #[derive(Debug, Clone, Default)]
 pub struct SubstratePolicy;
 
@@ -45,6 +45,20 @@ impl SubstratePolicy {
                         Err("agent create denied: new sessions require confirm:true".into())
                     }
                     Some(other) => Err(format!("agent: unknown operation `{other}`")),
+                }
+            }
+            "playbook" => {
+                let operation = args.get("operation").and_then(serde_json::Value::as_str);
+                // Lookup is free; publishing to the shared library is a
+                // confirmed write, like graph writes and agent creation.
+                match operation {
+                    Some("consult") | Some("inspect") => Ok(()),
+                    Some("propose") if confirm => Ok(()),
+                    Some("propose") => {
+                        Err("playbook propose denied: publishing requires confirm:true".into())
+                    }
+                    Some(other) => Err(format!("playbook: unknown operation `{other}`")),
+                    None => Err("playbook: `operation` is required".into()),
                 }
             }
             "system" => {
@@ -94,6 +108,8 @@ mod tests {
             ("agent", serde_json::json!({"operation": "inspect"})),
             ("system", serde_json::json!({"operation": "capabilities"})),
             ("system", serde_json::json!({"operation": "module-status"})),
+            ("playbook", serde_json::json!({"operation": "consult"})),
+            ("playbook", serde_json::json!({"operation": "inspect"})),
         ] {
             assert!(SubstratePolicy::check(tool, &args).is_ok(), "{tool}");
         }
@@ -121,6 +137,15 @@ mod tests {
             SubstratePolicy::check("system", &serde_json::json!({"operation": "lifecycle"}))
                 .is_err()
         );
+        assert!(
+            SubstratePolicy::check("playbook", &serde_json::json!({"operation": "propose"}))
+                .is_err()
+        );
+        assert!(SubstratePolicy::check(
+            "playbook",
+            &serde_json::json!({"operation": "propose", "confirm": true})
+        )
+        .is_ok());
         assert!(SubstratePolicy::check("nope", &serde_json::json!({})).is_err());
     }
 }

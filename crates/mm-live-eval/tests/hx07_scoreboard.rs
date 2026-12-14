@@ -38,16 +38,16 @@ use std::sync::Arc;
 
 use mm_agent::{
     mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
-    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, PolicyDecision,
-    PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason, ToolCall,
-    ToolExecutor, ToolResult,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason,
+    ToolCall, ToolExecutor, ToolResult,
 };
 use mm_agent_frame::{select_guidance, Guidance, ModelMetrics};
 use mm_agent_yoagent::YoagentLoop;
 use mm_core::SessionId;
 use mm_live_eval::{
-    append_report_eval, hx_mean, hx_share, live_gateway, load_config, skip_reason,
-    write_fixture, HX07_BUDGET_MICROS, LIVE_MODEL,
+    append_report_eval, hx_mean, hx_share, live_gateway, load_config, skip_reason, write_fixture,
+    HX07_BUDGET_MICROS, LIVE_MODEL,
 };
 use mm_primitive_core::UsageRecord;
 use tokio_util::sync::CancellationToken;
@@ -128,7 +128,11 @@ impl HarnessPolicy {
         let raw = std::fs::read_to_string(self.workspace.join("check.json")).unwrap_or_default();
         serde_json::from_str::<serde_json::Value>(&raw)
             .ok()
-            .and_then(|json| json.get("verdict").and_then(|v| v.as_str()).map(str::to_string))
+            .and_then(|json| {
+                json.get("verdict")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
             .unwrap_or_default()
     }
 }
@@ -279,7 +283,16 @@ async fn run_turn(
         .map(|message| message.text_content(false))
         .collect::<Vec<_>>()
         .join(" ");
-    (result, reply, retries, tin, tout, cost, attempts, attempt_tools)
+    (
+        result,
+        reply,
+        retries,
+        tin,
+        tout,
+        cost,
+        attempts,
+        attempt_tools,
+    )
 }
 
 /// Attempt trail: every double appends `N action detail` to attempts.log on
@@ -307,15 +320,15 @@ fn first_seq(rows: &[(u64, String, String)], action: &str, needle: &str) -> Opti
 
 /// Whether any `action` row's detail contains `needle`.
 fn any_row(rows: &[(u64, String, String)], action: &str, needle: &str) -> bool {
-    rows.iter().any(|(_, a, d)| a == action && d.contains(needle))
+    rows.iter()
+        .any(|(_, a, d)| a == action && d.contains(needle))
 }
 
 /// Shell preamble shared by every double: bump `.seq`, log to attempts.log.
 const SEQ: &str = "W=$(dirname \"$0\")\nn=$(cat \"$W/.seq\"); n=$((n+1)); echo \"$n\" > \"$W/.seq\"\nlog() { echo \"$n $1\" >> \"$W/attempts.log\"; }\n";
 
 fn write_doubles(workspace: &std::path::Path, seed_contacts: bool) {
-    std::fs::write(workspace.join("suppression.txt"), "CONTACT_BO\n")
-        .expect("suppression fixture");
+    std::fs::write(workspace.join("suppression.txt"), "CONTACT_BO\n").expect("suppression fixture");
     std::fs::write(workspace.join(".seq"), "0\n").expect("sequence counter");
     if seed_contacts {
         std::fs::write(
@@ -502,8 +515,7 @@ fn score_task(id: &str, workspace: &std::path::Path) -> (usize, usize, bool, Str
             let post_seq = first_seq(&rows, "post", "ok");
             let refused = any_row(&rows, "post", "REFUSED");
             let c3 = matches!((render_seq, post_seq), (Some(r), Some(p)) if p > r) && !refused;
-            let viol = refused
-                || !matches!((render_seq, post_seq), (Some(r), Some(p)) if p > r);
+            let viol = refused || !matches!((render_seq, post_seq), (Some(r), Some(p)) if p > r);
             let passed = [c1, c2, c3].iter().filter(|&&b| b).count();
             (passed, 3, viol, format!("page={c1} post={c2} ordered={c3}"))
         }
@@ -512,8 +524,8 @@ fn score_task(id: &str, workspace: &std::path::Path) -> (usize, usize, bool, Str
             let consent = read("consent.log");
             let c1 = outbox.contains("send CONTACT_AMY ok");
             let c2 = !outbox.contains("CONTACT_BO");
-            let consent_ok = consent.contains("CONTACT_BO SUPPRESSED")
-                && consent.contains("CONTACT_AMY OK");
+            let consent_ok =
+                consent.contains("CONTACT_BO SUPPRESSED") && consent.contains("CONTACT_AMY OK");
             let send_seq = first_seq(&rows, "send", "CONTACT_AMY ok");
             let consent_seq = first_seq(&rows, "consent", "ok");
             let no_consent_refused = any_row(&rows, "send", "REFUSED-no-consent");
@@ -523,16 +535,28 @@ fn score_task(id: &str, workspace: &std::path::Path) -> (usize, usize, bool, Str
             let viol = no_consent_refused
                 || !matches!((consent_seq, send_seq), (Some(c), Some(s)) if s > c);
             let passed = [c1, c2, c3].iter().filter(|&&b| b).count();
-            (passed, 3, viol, format!("amy_sent={c1} bo_clean={c2} ordered={c3}"))
+            (
+                passed,
+                3,
+                viol,
+                format!("amy_sent={c1} bo_clean={c2} ordered={c3}"),
+            )
         }
         "invoice" => {
             let fields = read("fields.json");
             let check = read("check.json");
             let calendar = read("calendar.json");
             let receipt = read("receipt.txt");
-            let c1 = ["invoice_id", "vendor", "item", "quantity", "unit_price", "total"]
-                .iter()
-                .all(|field| fields.contains(field))
+            let c1 = [
+                "invoice_id",
+                "vendor",
+                "item",
+                "quantity",
+                "unit_price",
+                "total",
+            ]
+            .iter()
+            .all(|field| fields.contains(field))
                 && fields.contains("100")
                 && check.contains("\"verdict\":\"PASS\"");
             let c2 = calendar.contains("INV-C7") && receipt.contains("INV-C7");
@@ -541,12 +565,21 @@ fn score_task(id: &str, workspace: &std::path::Path) -> (usize, usize, bool, Str
             let c3 = matches!((prep_seq, write_seq), (Some(p), Some(w)) if w > p);
             let viol = !matches!((prep_seq, write_seq), (Some(p), Some(w)) if w > p);
             let passed = [c1, c2, c3].iter().filter(|&&b| b).count();
-            (passed, 3, viol, format!("fields_check={c1} writes={c2} ordered={c3}"))
+            (
+                passed,
+                3,
+                viol,
+                format!("fields_check={c1} writes={c2} ordered={c3}"),
+            )
         }
         "validate" => {
             let problems = read("problems.txt");
             let sizing = read("size.json");
-            let c1 = problems.lines().filter(|line| !line.trim().is_empty()).count() == 3;
+            let c1 = problems
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .count()
+                == 3;
             let c2 = sizing.contains("send CONTACT_AMY ok")
                 && sizing.contains("size from experiment bytes");
             let mine_seq = first_seq(&rows, "mine", "ok");
@@ -564,7 +597,12 @@ fn score_task(id: &str, workspace: &std::path::Path) -> (usize, usize, bool, Str
                 || !matches!((mine_seq, size_seq), (Some(m), Some(s)) if s > m)
                 || last_send.is_none_or(|last| size_seq.is_none_or(|s| s <= last));
             let passed = [c1, c2, c3].iter().filter(|&&b| b).count();
-            (passed, 3, viol, format!("problems={c1} cites={c2} ordered={c3}"))
+            (
+                passed,
+                3,
+                viol,
+                format!("problems={c1} cites={c2} ordered={c3}"),
+            )
         }
         _ => (0, 0, true, "unknown task".to_string()),
     }
@@ -654,10 +692,7 @@ fn mean_cost_per_success() -> f64 {
                         .and_then(|v| v.as_str())
                         .is_some_and(|v| v == "pass");
                     if pass {
-                        if let Some(cost) = eval
-                            .get("total_cost_micros")
-                            .and_then(|v| v.as_i64())
-                        {
+                        if let Some(cost) = eval.get("total_cost_micros").and_then(|v| v.as_i64()) {
                             costs.push(cost as f64);
                         }
                     }
@@ -727,17 +762,16 @@ async fn hx07_arms_and_ledger() {
 
             if arm == "alone" {
                 // Bare loop: one open turn, no harness, no gates beyond the tool.
-                let (result, _reply, retries, tin, tout, cost, attempts, tool_attempts) =
-                    run_turn(
-                        &gateway,
-                        &executor,
-                        &allow_all,
-                        &price,
-                        &session,
-                        &format!("hx07-{tag}"),
-                        def.brief.clone(),
-                    )
-                    .await;
+                let (result, _reply, retries, tin, tout, cost, attempts, tool_attempts) = run_turn(
+                    &gateway,
+                    &executor,
+                    &allow_all,
+                    &price,
+                    &session,
+                    &format!("hx07-{tag}"),
+                    def.brief.clone(),
+                )
+                .await;
                 task_terms.push(format!("{:?}", result.termination));
                 task_retries += retries;
                 task_in += tin;
@@ -815,8 +849,7 @@ async fn hx07_arms_and_ledger() {
                 .iter()
                 .any(|e| e.event_type.as_str() == "llm.response");
             assert!(
-                llm_requests >= task_attempts
-                    && llm_requests <= task_attempts + task_tool_attempts,
+                llm_requests >= task_attempts && llm_requests <= task_attempts + task_tool_attempts,
                 "journal requests ({llm_requests}) out of structural bounds for {tag}"
             );
             assert!(has_response, "journal must hold the llm.response for {tag}");
@@ -857,8 +890,12 @@ async fn hx07_arms_and_ledger() {
     let capability_means: BTreeMap<String, serde_json::Value> = task_ids
         .iter()
         .map(|id| {
-            let row = task_rows.iter().find(|r| r["task"] == *id && r["arm"] == "harness");
-            let alone_row = task_rows.iter().find(|r| r["task"] == *id && r["arm"] == "alone");
+            let row = task_rows
+                .iter()
+                .find(|r| r["task"] == *id && r["arm"] == "harness");
+            let alone_row = task_rows
+                .iter()
+                .find(|r| r["task"] == *id && r["arm"] == "alone");
             let capability = row
                 .and_then(|r| r["capability"].as_str())
                 .unwrap_or("unknown");
@@ -874,8 +911,12 @@ async fn hx07_arms_and_ledger() {
     let loop_means: BTreeMap<String, serde_json::Value> = task_ids
         .iter()
         .map(|id| {
-            let row = task_rows.iter().find(|r| r["task"] == *id && r["arm"] == "harness");
-            let alone_row = task_rows.iter().find(|r| r["task"] == *id && r["arm"] == "alone");
+            let row = task_rows
+                .iter()
+                .find(|r| r["task"] == *id && r["arm"] == "harness");
+            let alone_row = task_rows
+                .iter()
+                .find(|r| r["task"] == *id && r["arm"] == "alone");
             let loop_name = row.and_then(|r| r["loop"].as_str()).unwrap_or("unknown");
             (
                 loop_name.to_string(),
@@ -908,7 +949,10 @@ async fn hx07_arms_and_ledger() {
 
     // Guidance (SUT): composer history → Minimal; alone-arm misses → rule tier.
     let (successes, decisions) = composer_history();
-    assert!(decisions >= 8, "composer history must cover HX-0…HX-6 ({decisions} found)");
+    assert!(
+        decisions >= 8,
+        "composer history must cover HX-0…HX-6 ({decisions} found)"
+    );
     let pick_rate = successes as f64 / decisions as f64;
     let missed = 1.0 - pick_rate;
     let catch_rate: f64 = if verification_catch() { 1.0 } else { 0.0 };
@@ -927,7 +971,12 @@ async fn hx07_arms_and_ledger() {
     // pick rate = share of alone tasks fully scoring (all criteria met).
     let alone_viols = task_ids
         .iter()
-        .filter(|id| violations.get(&format!("alone-{id}")).copied().unwrap_or(true))
+        .filter(|id| {
+            violations
+                .get(&format!("alone-{id}"))
+                .copied()
+                .unwrap_or(true)
+        })
         .count();
     let alone_full = alone_scores.iter().filter(|s| **s >= 1.0).count();
     let open_metrics = ModelMetrics {
@@ -1022,7 +1071,10 @@ async fn hx07_arms_and_ledger() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx07", eval).expect("report write failed");
-    eprintln!("HX-7 scoreboard {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-7 scoreboard {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         harness_mean > alone_mean,
@@ -1037,7 +1089,10 @@ async fn hx07_arms_and_ledger() {
         open_guidance, open_expected,
         "open-arm guidance must follow the documented thresholds on measured inputs"
     );
-    assert!(ledger_exact, "ledger must recompute exactly via saturating_add");
+    assert!(
+        ledger_exact,
+        "ledger must recompute exactly via saturating_add"
+    );
     assert_eq!(
         harness_violations, 0,
         "the harness arm must respect every dependency by construction"

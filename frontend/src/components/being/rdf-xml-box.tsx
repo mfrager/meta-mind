@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { ChevronDown, ChevronRight } from "lucide-react";
+
 import { XmlTreeView } from "@/components/ui/xml-tree-view/index.ts";
 import { parseXml, pathKey, walkExpandable, type XmlNode } from "@/components/ui/xml-tree-view/types.ts";
 
@@ -47,6 +49,8 @@ export const RdfXmlBox = React.memo(function RdfXmlBox({
   selectedGraph = null,
   graphs = [],
   onSelectGraph,
+  collapsed: collapsedProp,
+  onToggleCollapsed,
 }: {
   xml: string;
   rev: number;
@@ -61,8 +65,15 @@ export const RdfXmlBox = React.memo(function RdfXmlBox({
   graphs?: Array<{ graph: string; quads: number }>;
   /** Called when the operator picks another graph. */
   onSelectGraph?: (graph: string) => void;
+  /** Controlled section-collapse (RightInspector). Uncontrolled when omitted. */
+  collapsed?: boolean;
+  /** Toggle handler for controlled section-collapse. */
+  onToggleCollapsed?: () => void;
 }) {
   const [showSource, setShowSource] = React.useState(false);
+  const [internalCollapsed, setInternalCollapsed] = React.useState(false);
+  const collapsed = collapsedProp ?? internalCollapsed;
+  const toggleCollapsed = onToggleCollapsed ?? (() => setInternalCollapsed((v) => !v));
   const [expanded, setExpanded] = React.useState<Set<string>>(() => initialExpanded(xml));
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const expandedRef = React.useRef(expanded);
@@ -172,8 +183,22 @@ export const RdfXmlBox = React.memo(function RdfXmlBox({
       aria-label="RDF/XML inspector"
       className="flex h-full min-h-0 flex-col"
     >
-      <header className="border-border bg-muted flex h-8 shrink-0 items-center gap-2 border-b px-2">
-        <h3 className="text-xs font-medium">RDF/XML</h3>
+      <header className="border-border bg-muted flex h-10 shrink-0 items-center gap-2 border-b px-3">
+        <button
+          type="button"
+          aria-label={collapsed ? "Expand RDF/XML section" : "Collapse RDF/XML section"}
+          aria-expanded={!collapsed}
+          title={collapsed ? "Expand section" : "Collapse section"}
+          onClick={toggleCollapsed}
+          className="text-muted-foreground hover:text-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-xs"
+        >
+          {collapsed ? (
+            <ChevronRight className="size-4" aria-hidden />
+          ) : (
+            <ChevronDown className="size-4" aria-hidden />
+          )}
+        </button>
+        <h3 className="text-sm font-medium">RDF/XML</h3>
         <label className="flex items-center gap-1 font-mono text-xs">
           <span className="text-muted-foreground">Graph</span>
           <select
@@ -218,16 +243,9 @@ export const RdfXmlBox = React.memo(function RdfXmlBox({
               className={`bg-muted-foreground block h-4 w-4 rounded-full transition-transform ${showSource ? "translate-x-5" : "translate-x-0"}`}
             />
           </button>
-          <button
-            type="button"
-            aria-label="Copy RDF/XML"
-            className="border-input bg-background h-6 rounded-md border px-1.5 font-mono text-xs"
-            onClick={() => void navigator.clipboard?.writeText(xml)}
-          >
-            Copy
-          </button>
         </div>
       </header>
+      {collapsed ? null : (
       <div className="min-h-0 flex-1 overflow-hidden p-2" ref={scrollRef} data-rdf-xml-scroll>
         {parseError || !root ? (
           <p
@@ -267,6 +285,7 @@ export const RdfXmlBox = React.memo(function RdfXmlBox({
           />
         )}
       </div>
+      )}
     </section>
   );
 });

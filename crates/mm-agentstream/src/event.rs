@@ -135,11 +135,26 @@ pub enum EventType {
     /// The run was cancelled.
     #[serde(rename = "run.cancelled")]
     RunCancelled,
+    /// A primitive task-graph snapshot (Phase 1 visualizer contract).
+    #[serde(rename = "primitive.graph_snapshot")]
+    PrimitiveGraphSnapshot,
+    /// A primitive graph node started execution.
+    #[serde(rename = "primitive.node_started")]
+    PrimitiveNodeStarted,
+    /// A primitive graph node reached a terminal status.
+    #[serde(rename = "primitive.node_finished")]
+    PrimitiveNodeFinished,
+    /// Directed-message traffic on a graph edge.
+    #[serde(rename = "primitive.edge_traffic")]
+    PrimitiveEdgeTraffic,
+    /// Selective-revision guidance applied to a graph.
+    #[serde(rename = "primitive.revision")]
+    PrimitiveRevision,
 }
 
 impl EventType {
     /// Every event name, in a stable order. The contract test asserts this list.
-    pub const ALL: [EventType; 29] = [
+    pub const ALL: [EventType; 34] = [
         EventType::SessionStarted,
         EventType::SessionEnded,
         EventType::TurnStarted,
@@ -169,6 +184,11 @@ impl EventType {
         EventType::RunCompleted,
         EventType::RunFailed,
         EventType::RunCancelled,
+        EventType::PrimitiveGraphSnapshot,
+        EventType::PrimitiveNodeStarted,
+        EventType::PrimitiveNodeFinished,
+        EventType::PrimitiveEdgeTraffic,
+        EventType::PrimitiveRevision,
     ];
 
     /// The wire name.
@@ -203,6 +223,11 @@ impl EventType {
             EventType::RunCompleted => "run.completed",
             EventType::RunFailed => "run.failed",
             EventType::RunCancelled => "run.cancelled",
+            EventType::PrimitiveGraphSnapshot => "primitive.graph_snapshot",
+            EventType::PrimitiveNodeStarted => "primitive.node_started",
+            EventType::PrimitiveNodeFinished => "primitive.node_finished",
+            EventType::PrimitiveEdgeTraffic => "primitive.edge_traffic",
+            EventType::PrimitiveRevision => "primitive.revision",
         }
     }
 
@@ -1013,6 +1038,91 @@ pub fn session_ended(session_id: impl Into<String>, reason: impl Into<String>) -
         "server",
         None,
         json!({ "reason": reason.into() }),
+    )
+}
+
+/// A primitive task-graph snapshot.
+///
+/// Payload keys are camelCase to match the envelope conventions. `nodes`
+/// and `edges` carry compact activations (never full resource bytes); large
+/// payloads stay behind artifact/evidence id links.
+pub fn primitive_graph_snapshot(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::PrimitiveGraphSnapshot,
+        "primitive.runtime",
+        None,
+        data,
+    )
+}
+
+/// A primitive node start. `node` pairs with the later `node_finished` so
+/// Phase 3 can fold both onto the same row.
+pub fn primitive_node_started(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::PrimitiveNodeStarted,
+        "primitive.runtime",
+        None,
+        data,
+    )
+}
+
+/// A primitive node terminal status (`done`/`failed`/`timeout`/`abandoned`).
+pub fn primitive_node_finished(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::PrimitiveNodeFinished,
+        "primitive.runtime",
+        None,
+        data,
+    )
+}
+
+/// Directed-message traffic on one graph edge.
+pub fn primitive_edge_traffic(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::PrimitiveEdgeTraffic,
+        "primitive.messaging",
+        None,
+        data,
+    )
+}
+
+/// Selective-revision guidance applied (`revision_round`, `implicated`, `guidance`).
+pub fn primitive_revision(
+    session_id: impl Into<String>,
+    turn_id: Option<String>,
+    data: Value,
+) -> NewEvent {
+    NewEvent::new(
+        session_id,
+        turn_id,
+        EventType::PrimitiveRevision,
+        "primitive.runtime",
+        None,
+        data,
     )
 }
 

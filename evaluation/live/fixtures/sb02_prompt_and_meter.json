@@ -1,0 +1,26 @@
+{
+  "eval": "sb02_prompt_and_meter",
+  "footer": "[harness] turn live-sb02-prompt-1 | context 200 tokens | total in 648 (cached 0) out 28 | $0.000 | 0.2 min elapsed",
+  "kinds": [
+    "RunStarted",
+    "ModelRequestStarted",
+    "AssistantMessage",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "AssistantMessage",
+    "LoopContinued",
+    "Terminated",
+    "RunFinished"
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500,
+  "prompt_words": 204,
+  "reply": "Reply with the single word READY and nothing else. READY",
+  "termination": "ModelStop",
+  "wall_ms": 11278
+}

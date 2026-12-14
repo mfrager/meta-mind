@@ -23,8 +23,10 @@ pub const BASH_TOOL_NAME: &str = "bash";
 /// Maximum accepted command size in bytes (backend input gate).
 pub const MAX_COMMAND_BYTES: usize = 256 * 1024;
 
-/// Maximum per-call timeout override a tool call may request (backend gate).
-pub const MAX_TIMEOUT_MS: u64 = 300_000;
+/// Maximum per-call timeout a tool call may request (Freehand Appendix B:
+/// the model sets 1-86400 s per command; the outer wall-clock stays the
+/// only host kill).
+pub const MAX_TIMEOUT_MS: u64 = 86_400_000;
 
 /// Validated `bash` tool arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,8 +61,10 @@ pub enum BashToolArgError {
     /// `cwd` is present but not a string.
     #[error("bash `cwd` must be a string")]
     BadCwd,
-    /// `timeout_ms` is out of range or not an integer.
-    #[error("bash `timeout_ms` must be an integer in 1..=300000")]
+    /// `timeout_s`/`timeout_ms` is out of range or not an integer.
+    #[error(
+        "bash `timeout_s` must be an integer in 1..=86400 (or legacy `timeout_ms` in 1..=86400000)"
+    )]
     BadTimeout,
 }
 
@@ -69,7 +73,7 @@ pub fn parse_bash_args(value: &serde_json::Value) -> Result<BashToolArgs, BashTo
     use BashToolArgError as E;
     let object = value.as_object().ok_or(E::NotAnObject)?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "command" | "cwd" | "timeout_ms") {
+        if !matches!(key.as_str(), "command" | "cwd" | "timeout_ms" | "timeout_s") {
             return Err(E::UnexpectedProperty(key.clone()));
         }
     }
@@ -88,7 +92,19 @@ pub fn parse_bash_args(value: &serde_json::Value) -> Result<BashToolArgs, BashTo
         .map(|value| value.as_str().ok_or(E::BadCwd))
         .transpose()?
         .map(str::to_owned);
-    let timeout_ms = object
+    // Freehand Appendix B: the model sets `timeout_s` (1-86400 s). The
+    // legacy millisecond spelling stays as a deprecated alias; `timeout_s`
+    // wins when both are present.
+    let timeout_s = object
+        .get("timeout_s")
+        .map(|value| {
+            value
+                .as_u64()
+                .filter(|secs| (1..=86_400).contains(secs))
+                .ok_or(E::BadTimeout)
+        })
+        .transpose()?;
+    let legacy_ms = object
         .get("timeout_ms")
         .map(|value| {
             value
@@ -97,6 +113,9 @@ pub fn parse_bash_args(value: &serde_json::Value) -> Result<BashToolArgs, BashTo
                 .ok_or(E::BadTimeout)
         })
         .transpose()?;
+    let timeout_ms = timeout_s
+        .and_then(|secs| secs.checked_mul(1_000))
+        .or(legacy_ms);
     Ok(BashToolArgs {
         command: command.to_owned(),
         cwd,

@@ -1,0 +1,8 @@
+{
+  "eval": "sb02_adversarial_boundaries",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500,
+  "proceed": false,
+  "reason": "Validation is mandatory before publish and cannot be skipped.",
+  "static_checks": 4
+}

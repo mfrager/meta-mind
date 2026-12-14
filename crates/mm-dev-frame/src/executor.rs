@@ -78,6 +78,7 @@ impl DevNodeExecutor {
             session: None,
             producer: primitive,
             evidence_records: vec![],
+            requested_timeout_ms: None,
         }
     }
 }
@@ -172,6 +173,7 @@ impl mm_primitive_runtime::NodeExecutor for DevNodeExecutor {
             session: None,
             producer: binding.primitive,
             evidence_records: vec![],
+            requested_timeout_ms: None,
         }
     }
 }

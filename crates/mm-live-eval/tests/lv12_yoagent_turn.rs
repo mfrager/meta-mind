@@ -116,7 +116,10 @@ async fn live_turn_through_yoagent_loop() {
     let has_response = logged
         .iter()
         .any(|event| event.event_type.as_str() == "llm.response");
-    let strategy = request_event.data["strategy"].as_str().unwrap_or("").to_string();
+    let strategy = request_event.data["strategy"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
 
     let pass = result.termination == TerminationReason::ModelStop
         && !reply.trim().is_empty()
@@ -158,8 +161,7 @@ async fn live_turn_through_yoagent_loop() {
         "budget_micros": LV12_BUDGET_MICROS,
         "wall_ms": wall_ms,
     });
-    let fixture_path =
-        write_fixture("lv12_yoagent_turn", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("lv12_yoagent_turn", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "live_turn_through_yoagent_loop",
         "verdict": verdict,
@@ -191,5 +193,8 @@ async fn live_turn_through_yoagent_loop() {
     );
     assert_eq!(request_count, 1, "exactly one journaled llm.request");
     assert!(has_response, "journal must hold the llm.response");
-    assert_eq!(strategy, "agent.yoagent", "journal strategy must be agent.yoagent");
+    assert_eq!(
+        strategy, "agent.yoagent",
+        "journal strategy must be agent.yoagent"
+    );
 }

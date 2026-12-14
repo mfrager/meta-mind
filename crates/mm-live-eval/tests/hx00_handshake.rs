@@ -183,8 +183,7 @@ async fn hx00_keep_seed_under_plan() {
     let workspace = tempfile::tempdir().expect("HX-0 workspace");
     let artifact_path = workspace.path().join("greeting.txt");
     std::fs::write(&artifact_path, reply.trim()).expect("artifact write runs");
-    let artifact_bytes =
-        std::fs::read_to_string(&artifact_path).expect("artifact read runs");
+    let artifact_bytes = std::fs::read_to_string(&artifact_path).expect("artifact read runs");
     let artifact_match = artifact_bytes == EXPECTED_GREETING;
 
     // Journal: exactly one request under the agent.yoagent strategy.
@@ -200,7 +199,10 @@ async fn hx00_keep_seed_under_plan() {
     let has_response = logged
         .iter()
         .any(|event| event.event_type.as_str() == "llm.response");
-    let strategy = request_event.data["strategy"].as_str().unwrap_or("").to_string();
+    let strategy = request_event.data["strategy"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
 
     // Real spend: compose cost (gateway-priced) + loop tokens priced with
     // the committed config rates (loop usage carries no cost by
@@ -264,8 +266,7 @@ async fn hx00_keep_seed_under_plan() {
         "budget_micros": HX00_BUDGET_MICROS,
         "wall_ms": wall_ms,
     });
-    let fixture_path =
-        write_fixture("hx00_handshake", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("hx00_handshake", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "hx00_keep_seed_under_plan",
         "verdict": verdict,
@@ -277,21 +278,39 @@ async fn hx00_keep_seed_under_plan() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx00", eval).expect("report write failed");
-    eprintln!("HX-0 handshake {verdict} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-0 handshake {verdict} ({total_micros} micros) → {}",
+        path.display()
+    );
 
-    assert!(is_keep_seed, "live composer must keep_seed, got {decision} {ops:?}");
+    assert!(
+        is_keep_seed,
+        "live composer must keep_seed, got {decision} {ops:?}"
+    );
     assert!(plan.kept_seed, "compiled plan must keep the seed");
-    assert!(deterministic_agrees, "deterministic compose_scopes must agree (keep_seed)");
-    assert!(seed_flow.is_empty(), "seed graph must be flow-clean: {seed_flow:?}");
+    assert!(
+        deterministic_agrees,
+        "deterministic compose_scopes must agree (keep_seed)"
+    );
+    assert!(
+        seed_flow.is_empty(),
+        "seed graph must be flow-clean: {seed_flow:?}"
+    );
     assert_eq!(
         result.termination,
         TerminationReason::ModelStop,
         "greeting turn must end as ModelStop"
     );
-    assert!(artifact_match, "artifact bytes must equal {EXPECTED_GREETING:?}, got {artifact_bytes:?}");
+    assert!(
+        artifact_match,
+        "artifact bytes must equal {EXPECTED_GREETING:?}, got {artifact_bytes:?}"
+    );
     assert_eq!(request_count, 1, "exactly one journaled llm.request");
     assert!(has_response, "journal must hold the llm.response");
-    assert_eq!(strategy, "agent.yoagent", "journal strategy must be agent.yoagent");
+    assert_eq!(
+        strategy, "agent.yoagent",
+        "journal strategy must be agent.yoagent"
+    );
     assert!(
         kinds.contains(&AgentEventKind::RunStarted),
         "event stream must contain RunStarted"

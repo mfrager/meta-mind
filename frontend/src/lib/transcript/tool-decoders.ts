@@ -404,6 +404,10 @@ const systemDecoder: ToolDecoder = {
 
 const decoders = new Map<string, ToolDecoder>([
   [bashDecoder.tool, bashDecoder],
+  // Phase 1 substrate decoders stay as read-only history for old logs:
+  // the Phase 2 model spec is `bash`-only, so new turns never emit
+  // direct `context`/`invoke`/… tool calls (only `bash` with the shell
+  // CLIs below).
   [contextDecoder.tool, contextDecoder],
   [invokeDecoder.tool, invokeDecoder],
   [graphDecoder.tool, graphDecoder],
@@ -411,6 +415,99 @@ const decoders = new Map<string, ToolDecoder>([
   [agentDecoder.tool, agentDecoder],
   [systemDecoder.tool, systemDecoder],
 ]);
+
+/**
+ * Phase 2 shell-CLI output decoders (same `DecodedSection[]` shape).
+ *
+ * The model spec is `bash`-only: `being …` / `playbook …` / `harness …`
+ * run through `bash`, and the router JSON comes back as the tool output.
+ * These decoders reshape that JSON; anything unparseable returns `[]` so
+ * the row keeps the raw fallback boxes.
+ */
+function cliHead(command: string): string {
+  return command.trim().split(/\s+/)[0] ?? "";
+}
+
+export function isShellCliCommand(command: string): boolean {
+  const head = cliHead(command);
+  return head === "being" || head === "playbook" || head === "harness";
+}
+
+function bashCommandOf(detail: JsonObject): string | undefined {
+  const args = detail.args;
+  if (typeof args === "string") return args;
+  const command = str(object(args).command);
+  return command ?? undefined;
+}
+
+function decodeCliOutput(command: string, output: string | undefined): DecodedSection[] {
+  const parsed = parseOutput(output);
+  if (!parsed) {
+    if (output && output.trim()) {
+      const text = output.trim();
+      if (/denied|requires approval|unavailable|retired|requires --confirm/i.test(text))
+        return [errorSection(text)];
+    }
+    return [];
+  }
+  const error = str(parsed.error);
+  if (error) return [errorSection(error)];
+  const words = command.trim().split(/\s+/);
+  const head = words[0] ?? "";
+  const sub = words[1] ?? "";
+  if (head === "harness") {
+    const clis = Array.isArray(parsed.clis) ? (parsed.clis as unknown[]).join(", ") : undefined;
+    const surface = str(parsed.surface);
+    const lines: string[] = [];
+    if (surface) lines.push(`surface: ${surface}`);
+    if (clis) lines.push(`clis: ${clis}`);
+    if (lines.length > 0) return [{ id: "harness", label: "harness", text: lines.join("\n") }];
+    return [{ id: "result", label: "result", text: pretty(parsed) }];
+  }
+  if (head === "playbook") {
+    if (sub === "consult" && Array.isArray(parsed.entries)) {
+      const names = (parsed.entries as unknown[])
+        .map((entry) => str(object(entry).name))
+        .filter((name): name is string => !!name);
+      const count = num(parsed.count) ?? names.length;
+      const shown = names.slice(0, 20).join("\n");
+      const extra = names.length > 20 ? `\n+${names.length - 20} more` : "";
+      return [
+        {
+          id: "entries",
+          label: "entries",
+          text: `${count} entries${names.length > 0 ? `\n${shown}${extra}` : ""}`,
+        },
+      ];
+    }
+    if (sub === "inspect") {
+      const name = str(parsed.name);
+      const capability = str(parsed.capability);
+      if (name || capability) {
+        const lines = [
+          name ? `name: ${name}` : undefined,
+          capability ? `capability: ${capability}` : undefined,
+        ].filter((line): line is string => !!line);
+        return [{ id: "entry", label: "entry", text: lines.join("\n") }];
+      }
+      return [{ id: "result", label: "result", text: pretty(parsed) }];
+    }
+    if (sub === "propose") {
+      const verdict = str(parsed.verdict);
+      const published = parsed.published;
+      if (verdict !== undefined || typeof published === "boolean") {
+        const lines = [
+          verdict ? `verdict: ${verdict}` : undefined,
+          typeof published === "boolean" ? `published: ${published}` : undefined,
+        ].filter((line): line is string => !!line);
+        return [{ id: "propose", label: "propose", text: lines.join("\n") }];
+      }
+    }
+    return [{ id: "result", label: "result", text: pretty(parsed) }];
+  }
+  // `being <op> …`: the payload is the substrate result JSON.
+  return [{ id: "result", label: `being ${sub}`, text: pretty(parsed) }];
+}
 
 /** Look up the decoder for a tool name, if one exists. */
 export function decoderFor(tool: string): Pick<ToolDecoder, "tool"> | undefined {
@@ -430,7 +527,20 @@ export function decodeToolCall(call: Event, result?: Event): ToolDecode | undefi
   const decoder = decoders.get(tool);
   if (!decoder) return undefined;
   const input = decoder.decodeInput(callDetail);
-  const output = decoder.decodeOutput(result ? toolResultOutputOf(result) : undefined);
+  const rawOutput = result ? toolResultOutputOf(result) : undefined;
+  // Phase 2: `bash` carrying a shell CLI decodes the router JSON with the
+  // CLI-output decoders; plain shell output keeps the stdout decoder.
+  if (tool === "bash") {
+    const command = bashCommandOf(callDetail);
+    if (command && isShellCliCommand(command)) {
+      input.push({ id: "shell-cli", label: "shell cli", text: cliHead(command) });
+      const cliOutput = decodeCliOutput(command, rawOutput);
+      if (cliOutput.length > 0) return { tool, input, output: cliOutput };
+      // Unparseable CLI output keeps the raw fallback boxes, not a
+      // second-guess: fall through to the stdout decoder below.
+    }
+  }
+  const output = decoder.decodeOutput(rawOutput);
   if (input.length === 0 && output.length === 0) return undefined;
   return { tool, input, output };
 }

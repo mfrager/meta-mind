@@ -69,7 +69,7 @@ events: Array<Event>, };
 /**
  * Every event the retained core writes.
  */
-export type EventType = "session.started" | "session.ended" | "turn.started" | "turn.completed" | "turn.failed" | "pass.started" | "pass.completed" | "pass.failed" | "pass.retry" | "prompt.rendered" | "llm.request" | "llm.delta" | "llm.response" | "llm.error" | "tool.call" | "tool.result" | "state.updated" | "verification.registered" | "verification.result" | "internal.action" | "internal.error" | "agent.message" | "user.message" | "run.started" | "run.tool_call" | "run.tool_result" | "run.completed" | "run.failed" | "run.cancelled";
+export type EventType = "session.started" | "session.ended" | "turn.started" | "turn.completed" | "turn.failed" | "pass.started" | "pass.completed" | "pass.failed" | "pass.retry" | "prompt.rendered" | "llm.request" | "llm.delta" | "llm.response" | "llm.error" | "tool.call" | "tool.result" | "state.updated" | "verification.registered" | "verification.result" | "internal.action" | "internal.error" | "agent.message" | "user.message" | "run.started" | "run.tool_call" | "run.tool_result" | "run.completed" | "run.failed" | "run.cancelled" | "primitive.graph_snapshot" | "primitive.node_started" | "primitive.node_finished" | "primitive.edge_traffic" | "primitive.revision";
 
 /**
  * Health.
@@ -114,7 +114,15 @@ runsCompleted: number,
 /**
  * Coordinated runs failed since boot.
  */
-runsFailed: number, };
+runsFailed: number, 
+/**
+ * Survived telemetry append failures since boot (Phase 3 rollout feed).
+ */
+telemetryDropped: number, 
+/**
+ * Policy-denied primitive steps since boot (denial-rate numerator).
+ */
+primitiveDeniedSteps: number, };
 
 /**
  * One record in the cross-session index.
@@ -169,7 +177,13 @@ text: string,
 /**
  * Optional user id for a new session.
  */
-userId: string | null, };
+userId: string | null, 
+/**
+ * Former routing override, accepted and ignored (Phase 2 bash-only
+ * cutover: every turn runs the regular loop with a `bash`-only spec).
+ * Kept so old clients keep their 202 instead of a 422.
+ */
+mode: string | null, };
 
 /**
  * The 202 response to `POST /api/turns`.

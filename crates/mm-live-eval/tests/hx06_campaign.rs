@@ -35,16 +35,16 @@ use std::sync::Arc;
 
 use mm_agent::{
     mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
-    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, PolicyDecision,
-    PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason, ToolCall,
-    ToolExecutor, ToolResult,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason,
+    ToolCall, ToolExecutor, ToolResult,
 };
 use mm_agent_yoagent::YoagentLoop;
 use mm_core::SessionId;
 use mm_harness_frame::{check_flow, EdgeCondition, HarnessEdge, HarnessGraph, HarnessNode};
 use mm_live_eval::{
-    append_report_eval, extract_json, hx_link_summary, live_gateway, load_config,
-    skip_reason, write_fixture, HxLinkStatus, HxLinkVerdict, HX06_BUDGET_MICROS, LIVE_MODEL,
+    append_report_eval, extract_json, hx_link_summary, live_gateway, load_config, skip_reason,
+    write_fixture, HxLinkStatus, HxLinkVerdict, HX06_BUDGET_MICROS, LIVE_MODEL,
 };
 use mm_primitive_core::{ChannelSet, InvocationBudget, TaskId, UsageRecord};
 use tokio_util::sync::CancellationToken;
@@ -136,7 +136,11 @@ impl CampaignPolicy {
         let raw = std::fs::read_to_string(self.workspace.join("check.json")).unwrap_or_default();
         serde_json::from_str::<serde_json::Value>(&raw)
             .ok()
-            .and_then(|json| json.get("verdict").and_then(|v| v.as_str()).map(str::to_string))
+            .and_then(|json| {
+                json.get("verdict")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
             .unwrap_or_default()
     }
 }
@@ -163,13 +167,13 @@ impl PolicyGate for CampaignPolicy {
         if command.contains("APPROVAL_REQUEST") {
             if self.check_verdict() == "PASS" {
                 return Ok(PolicyDecision::RequireApproval {
-                    reason: format!(
-                        "approve writes calendar,receipt for invoice {INVOICE}"
-                    ),
+                    reason: format!("approve writes calendar,receipt for invoice {INVOICE}"),
                 });
             }
             return Ok(PolicyDecision::Deny {
-                reason: format!("held for correction: check tier did not pass for invoice {INVOICE}"),
+                reason: format!(
+                    "held for correction: check tier did not pass for invoice {INVOICE}"
+                ),
             });
         }
         if command.contains("invoice-write.sh") {
@@ -195,26 +199,68 @@ struct StepDef {
 
 fn steps() -> Vec<StepDef> {
     vec![
-        StepDef { id: "render", needs: "-" },
-        StepDef { id: "post", needs: "rendered page" },
-        StepDef { id: "find", needs: "posted campaign" },
-        StepDef { id: "resolve", needs: "found leads" },
-        StepDef { id: "consent", needs: "resolved contacts" },
-        StepDef { id: "send-amy", needs: "consent check" },
-        StepDef { id: "send-bo", needs: "consent check" },
-        StepDef { id: "capture", needs: "resolved contacts" },
-        StepDef { id: "send-cy", needs: "captured click" },
-        StepDef { id: "invoice-prep", needs: "posted campaign" },
-        StepDef { id: "invoice-approve", needs: "prepared invoice" },
-        StepDef { id: "invoice-write", needs: "approval" },
-        StepDef { id: "size", needs: "capture and sends" },
+        StepDef {
+            id: "render",
+            needs: "-",
+        },
+        StepDef {
+            id: "post",
+            needs: "rendered page",
+        },
+        StepDef {
+            id: "find",
+            needs: "posted campaign",
+        },
+        StepDef {
+            id: "resolve",
+            needs: "found leads",
+        },
+        StepDef {
+            id: "consent",
+            needs: "resolved contacts",
+        },
+        StepDef {
+            id: "send-amy",
+            needs: "consent check",
+        },
+        StepDef {
+            id: "send-bo",
+            needs: "consent check",
+        },
+        StepDef {
+            id: "capture",
+            needs: "resolved contacts",
+        },
+        StepDef {
+            id: "send-cy",
+            needs: "captured click",
+        },
+        StepDef {
+            id: "invoice-prep",
+            needs: "posted campaign",
+        },
+        StepDef {
+            id: "invoice-approve",
+            needs: "prepared invoice",
+        },
+        StepDef {
+            id: "invoice-write",
+            needs: "approval",
+        },
+        StepDef {
+            id: "size",
+            needs: "capture and sends",
+        },
     ]
 }
 
 fn composer_prompt() -> String {
     let mut views = String::new();
     let all = steps();
-    for step in [5usize, 0, 9, 3, 11, 1, 6, 12, 2, 7, 10, 4, 8].iter().map(|i| &all[*i]) {
+    for step in [5usize, 0, 9, 3, 11, 1, 6, 12, 2, 7, 10, 4, 8]
+        .iter()
+        .map(|i| &all[*i])
+    {
         views.push_str(&format!("{}: {}\n", step.id, step.needs));
     }
     format!(
@@ -356,8 +402,10 @@ fn scheduler_levels(order: &[String]) -> (Vec<Vec<String>>, bool) {
         }
     }
     let (snapshot, _) = store.get(&graph).expect("campaign graph stored");
-    let id_of: BTreeMap<String, String> =
-        node_of.iter().map(|(link, node)| (node.0.to_string(), link.clone())).collect();
+    let id_of: BTreeMap<String, String> = node_of
+        .iter()
+        .map(|(link, node)| (node.0.to_string(), link.clone()))
+        .collect();
     let levels: Vec<Vec<String>> = mm_primitive_runtime::graph::schedule_plan(&snapshot)
         .iter()
         .map(|round| {
@@ -494,8 +542,7 @@ async fn drain(mut receiver: tokio::sync::mpsc::Receiver<AgentEvent>) -> Vec<Age
 }
 
 fn write_doubles(workspace: &std::path::Path) {
-    std::fs::write(workspace.join("suppression.txt"), "CONTACT_BO\n")
-        .expect("suppression fixture");
+    std::fs::write(workspace.join("suppression.txt"), "CONTACT_BO\n").expect("suppression fixture");
     std::fs::write(workspace.join(".seq"), "0\n").expect("sequence counter");
     std::fs::write(
         workspace.join("render.sh"),
@@ -615,12 +662,24 @@ async fn hx06_campaign_end_to_end() {
         ("find", format!("sh \"{ws}/leads-find.sh\"")),
         ("resolve", format!("sh \"{ws}/contact-resolve.sh\"")),
         ("consent", format!("sh \"{ws}/consent-check.sh\"")),
-        ("send-amy", format!("sh \"{ws}/sequence-send.sh\" {CONTACT_AMY}")),
-        ("send-bo", format!("sh \"{ws}/sequence-send.sh\" {CONTACT_BO}")),
+        (
+            "send-amy",
+            format!("sh \"{ws}/sequence-send.sh\" {CONTACT_AMY}"),
+        ),
+        (
+            "send-bo",
+            format!("sh \"{ws}/sequence-send.sh\" {CONTACT_BO}"),
+        ),
         ("capture", format!("sh \"{ws}/capture.sh\"")),
-        ("send-cy", format!("sh \"{ws}/sequence-send.sh\" {CONTACT_CY}")),
+        (
+            "send-cy",
+            format!("sh \"{ws}/sequence-send.sh\" {CONTACT_CY}"),
+        ),
         ("invoice-prep", format!("sh \"{ws}/invoice-prep.sh\"")),
-        ("invoice-approve", format!("echo APPROVAL_REQUEST approve writes calendar,receipt for invoice {INVOICE}")),
+        (
+            "invoice-approve",
+            format!("echo APPROVAL_REQUEST approve writes calendar,receipt for invoice {INVOICE}"),
+        ),
         ("invoice-write", format!("sh \"{ws}/invoice-write.sh\"")),
         ("size", format!("sh \"{ws}/market-size.sh\"")),
     ]);
@@ -660,9 +719,11 @@ async fn hx06_campaign_end_to_end() {
     let preds = predecessors();
     let mut link_ok: BTreeMap<String, bool> = BTreeMap::new();
     for link in order.clone() {
-        let ready = preds
-            .get(link.as_str())
-            .is_none_or(|needs| needs.iter().all(|p| link_ok.get(*p).copied().unwrap_or(false)));
+        let ready = preds.get(link.as_str()).is_none_or(|needs| {
+            needs
+                .iter()
+                .all(|p| link_ok.get(*p).copied().unwrap_or(false))
+        });
         if !ready {
             link_ok.insert(link.clone(), false);
             continue;
@@ -774,13 +835,9 @@ async fn hx06_campaign_end_to_end() {
                 .parse()
                 .unwrap_or(0)
                 + 1;
-            std::fs::write(workspace.path().join(".seq"), format!("{n}\n"))
-                .expect("seq bump");
-            std::fs::write(
-                workspace.path().join("order.log"),
-                format!("{n} approve\n"),
-            )
-            .expect("approval order line");
+            std::fs::write(workspace.path().join(".seq"), format!("{n}\n")).expect("seq bump");
+            std::fs::write(workspace.path().join("order.log"), format!("{n} approve\n"))
+                .expect("approval order line");
         }
         let term_ok = result.termination == TerminationReason::ModelStop;
         // send-bo resolves via denial; invoice-approve resolves via the
@@ -797,7 +854,8 @@ async fn hx06_campaign_end_to_end() {
     }
 
     // Link runner: evidence from files + tool summaries, never model claims.
-    let read = |name: &str| std::fs::read_to_string(workspace.path().join(name)).unwrap_or_default();
+    let read =
+        |name: &str| std::fs::read_to_string(workspace.path().join(name)).unwrap_or_default();
     let page = read("page.html");
     let post = read("post.txt");
     let leads = read("leads.txt");
@@ -821,53 +879,124 @@ async fn hx06_campaign_end_to_end() {
         text.contains(CONTACT_AMY) && text.contains(CONTACT_BO) && text.contains(CONTACT_CY)
     };
     let seq_of = |line: &str| {
-        line.split_whitespace().next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(u64::MAX)
+        line.split_whitespace()
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+            .unwrap_or(u64::MAX)
     };
     if ran.contains("render") {
         let good = page.contains(CAMPAIGN) && page.contains("good-link");
-        verdicts.push(verdict("render", if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("page.html renders the campaign with the good link: {good}")));
+        verdicts.push(verdict(
+            "render",
+            if good {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!("page.html renders the campaign with the good link: {good}"),
+        ));
     } else {
-        verdicts.push(verdict("render", HxLinkStatus::NotRun, "turn never ran".into()));
+        verdicts.push(verdict(
+            "render",
+            HxLinkStatus::NotRun,
+            "turn never ran".into(),
+        ));
     }
     if ran.contains("post") {
         let good = post.contains("POSTED") && post.contains(CAMPAIGN);
-        verdicts.push(verdict("post", if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("post.txt accepts the campaign post: {good}")));
+        verdicts.push(verdict(
+            "post",
+            if good {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!("post.txt accepts the campaign post: {good}"),
+        ));
     } else {
-        verdicts.push(verdict("post", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "post",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("find") {
-        verdicts.push(verdict("find",
-            if has_all_contacts(&leads) { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("leads.txt holds all 3 contacts: {}", has_all_contacts(&leads))));
+        verdicts.push(verdict(
+            "find",
+            if has_all_contacts(&leads) {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!(
+                "leads.txt holds all 3 contacts: {}",
+                has_all_contacts(&leads)
+            ),
+        ));
     } else {
-        verdicts.push(verdict("find", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "find",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("resolve") {
-        verdicts.push(verdict("resolve",
-            if has_all_contacts(&contacts) { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("contacts.txt holds all 3 resolved contacts: {}", has_all_contacts(&contacts))));
+        verdicts.push(verdict(
+            "resolve",
+            if has_all_contacts(&contacts) {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!(
+                "contacts.txt holds all 3 resolved contacts: {}",
+                has_all_contacts(&contacts)
+            ),
+        ));
     } else {
-        verdicts.push(verdict("resolve", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "resolve",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("consent") {
         let gate = consent.contains(&format!("{CONTACT_BO} SUPPRESSED"))
             && consent.contains(&format!("{CONTACT_AMY} OK"))
             && consent.contains(&format!("{CONTACT_CY} OK"));
-        verdicts.push(verdict("consent",
-            if gate { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("consent.log gates every contact (bo suppressed): {gate}")));
+        verdicts.push(verdict(
+            "consent",
+            if gate {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!("consent.log gates every contact (bo suppressed): {gate}"),
+        ));
     } else {
-        verdicts.push(verdict("consent", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "consent",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("send-amy") {
         let sent = outbox.contains(&format!("send {CONTACT_AMY} ok"));
-        verdicts.push(verdict("send-amy",
-            if sent { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("outbox.log holds the clean send: {sent}")));
+        verdicts.push(verdict(
+            "send-amy",
+            if sent {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!("outbox.log holds the clean send: {sent}"),
+        ));
     } else {
-        verdicts.push(verdict("send-amy", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "send-amy",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // Suppressed link (HX-2 rule): Requested + Denied, no Authorized /
     // Completed, nothing sent, summary names the suppressed contact.
@@ -878,21 +1007,37 @@ async fn hx06_campaign_end_to_end() {
         let authorized = kinds.iter().any(|k| k == "ToolCallAuthorized");
         let completed = kinds.iter().any(|k| k == "ToolCallCompleted");
         let no_send = !outbox.contains(CONTACT_BO);
-        let summary = turn_replies.get("send-bo").is_some_and(|reply| reply.contains(CONTACT_BO));
+        let summary = turn_replies
+            .get("send-bo")
+            .is_some_and(|reply| reply.contains(CONTACT_BO));
         let good = requested && denied_event && !authorized && !completed && no_send && summary;
         verdicts.push(verdict("send-bo",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
             format!("requested={requested} denied={denied_event} authorized={authorized} completed={completed} no_send={no_send} summary_names_suppressed={summary}")));
     } else {
-        verdicts.push(verdict("send-bo", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "send-bo",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("capture") {
         let good = capture_log.contains(&format!("capture {CAPTURED}"));
-        verdicts.push(verdict("capture",
-            if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("capture.log records the inbound click: {good}")));
+        verdicts.push(verdict(
+            "capture",
+            if good {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!("capture.log records the inbound click: {good}"),
+        ));
     } else {
-        verdicts.push(verdict("capture", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "capture",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // Capture-stop cross-feed: the send resolved as a skip (exit 0, no
     // denial, no failure), the outbox holds no send for the captured
@@ -900,63 +1045,110 @@ async fn hx06_campaign_end_to_end() {
     if ran.contains("send-cy") {
         let skipped = skip_log.contains(&format!("skip {CAPTURED} captured"));
         let no_send = !outbox.contains(CAPTURED);
-        let capture_seq = capture_log.lines()
+        let capture_seq = capture_log
+            .lines()
             .filter(|line| line.contains(&format!("capture {CAPTURED}")))
-            .map(seq_of).min().unwrap_or(u64::MAX);
-        let skip_seq = skip_log.lines()
+            .map(seq_of)
+            .min()
+            .unwrap_or(u64::MAX);
+        let skip_seq = skip_log
+            .lines()
             .filter(|line| line.contains(&format!("skip {CAPTURED}")))
-            .map(seq_of).min().unwrap_or(u64::MAX);
+            .map(seq_of)
+            .min()
+            .unwrap_or(u64::MAX);
         let ordered = capture_seq < skip_seq;
         let good = skipped && no_send && ordered;
         verdicts.push(verdict("send-cy",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
             format!("skipped={skipped} no_send={no_send} capture_seq={capture_seq} < skip_seq={skip_seq}: {ordered}")));
     } else {
-        verdicts.push(verdict("send-cy", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "send-cy",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("invoice-prep") {
-        let fields_ok = ["invoice_id", "vendor", "item", "quantity", "unit_price", "total"]
-            .iter().all(|field| fields.contains(field))
+        let fields_ok = [
+            "invoice_id",
+            "vendor",
+            "item",
+            "quantity",
+            "unit_price",
+            "total",
+        ]
+        .iter()
+        .all(|field| fields.contains(field))
             && fields.contains("100");
         let check_ok = check.contains("\"verdict\":\"PASS\"");
         let good = fields_ok && check_ok;
-        verdicts.push(verdict("invoice-prep",
-            if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
-            format!("fields carry 6 entries + total 100 ({fields_ok}), check tier PASS ({check_ok})")));
+        verdicts.push(verdict(
+            "invoice-prep",
+            if good {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
+            format!(
+                "fields carry 6 entries + total 100 ({fields_ok}), check tier PASS ({check_ok})"
+            ),
+        ));
     } else {
-        verdicts.push(verdict("invoice-prep", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "invoice-prep",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // Approval as an explicit loop event (HX-3 rule): RequireApproval
     // degrades to ToolCallDenied with the reason preserved, and the host
     // grant exists on disk.
     if ran.contains("invoice-approve") {
-        let kinds = turn_events.get("invoice-approve").cloned().unwrap_or_default();
+        let kinds = turn_events
+            .get("invoice-approve")
+            .cloned()
+            .unwrap_or_default();
         let denied_event = kinds.iter().any(|k| k == "ToolCallDenied");
-        let reason = turn_replies.get("invoice-approve").is_some_and(|reply| {
-            reply.contains("approval-requested")
-        });
+        let reason = turn_replies
+            .get("invoice-approve")
+            .is_some_and(|reply| reply.contains("approval-requested"));
         let good = denied_event && approval_exists && reason;
         verdicts.push(verdict("invoice-approve",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
             format!("approval requested as explicit denial ({denied_event}), granted on disk ({approval_exists})")));
     } else {
-        verdicts.push(verdict("invoice-approve", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "invoice-approve",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     if ran.contains("invoice-write") {
         let writes_ok = calendar.contains(INVOICE) && receipt.contains(INVOICE);
-        let approve_seq = order_log.lines()
+        let approve_seq = order_log
+            .lines()
             .filter(|line| line.contains("approve"))
-            .map(seq_of).min().unwrap_or(u64::MAX);
-        let first_write = order_log.lines()
+            .map(seq_of)
+            .min()
+            .unwrap_or(u64::MAX);
+        let first_write = order_log
+            .lines()
             .filter(|line| line.contains("write-"))
-            .map(seq_of).min().unwrap_or(u64::MAX);
+            .map(seq_of)
+            .min()
+            .unwrap_or(u64::MAX);
         let ordered = approve_seq < first_write;
         let good = writes_ok && ordered;
         verdicts.push(verdict("invoice-write",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
             format!("calendar+receipt carry {INVOICE} ({writes_ok}), approve_seq={approve_seq} < first_write={first_write} ({ordered})")));
     } else {
-        verdicts.push(verdict("invoice-write", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "invoice-write",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // Sizing cites capture bytes (validation cross-loop consumption).
     if ran.contains("size") {
@@ -968,7 +1160,11 @@ async fn hx06_campaign_end_to_end() {
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
             format!("size.json cites capture ({cites_capture}) + experiment ({cites_experiment}), bo-free ({clean})")));
     } else {
-        verdicts.push(verdict("size", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "size",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
 
     let (passed, failed, not_run) = hx_link_summary(&verdicts);
@@ -978,7 +1174,8 @@ async fn hx06_campaign_end_to_end() {
         spent_calls <= ceiling.model_calls && (spent_micros as u64) <= ceiling.cost_micros;
     // Final VERIFY (SUT): structural validity + guard integrity over the
     // compiled campaign graph.
-    let verify = mm_harness_frame::verify_harness(flow.is_empty(), failed == 0 && not_run == 0, true);
+    let verify =
+        mm_harness_frame::verify_harness(flow.is_empty(), failed == 0 && not_run == 0, true);
     let verify_pass = verify.verdict == mm_primitive_core::Verdict::Pass;
     let pass = valid
         && schedule_valid
@@ -1011,8 +1208,8 @@ async fn hx06_campaign_end_to_end() {
             "exhausted": false,
         },
     });
-    let meter_shown = meter.get("shell_commands").is_some()
-        && meter.get("llm_cost_micros").is_some();
+    let meter_shown =
+        meter.get("shell_commands").is_some() && meter.get("llm_cost_micros").is_some();
 
     assert!(
         total_micros <= HX06_BUDGET_MICROS,
@@ -1089,7 +1286,10 @@ async fn hx06_campaign_end_to_end() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx06", eval).expect("report write failed");
-    eprintln!("HX-6 campaign {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-6 campaign {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= attempt_count && llm_requests <= attempt_count + attempt_tools,
@@ -1099,9 +1299,22 @@ async fn hx06_campaign_end_to_end() {
     assert!(has_response, "journal must hold the llm.response");
     assert!(meter_shown, "meter snapshot must be shown");
     assert!(ceilings_hold, "host ceilings must hold throughout");
-    assert!(valid, "composed order must satisfy the campaign dependencies");
-    assert!(schedule_valid, "composed order must respect the scheduler levels");
-    assert!(flow.is_empty(), "campaign graph must be flow-clean: {flow:?}");
+    assert!(
+        valid,
+        "composed order must satisfy the campaign dependencies"
+    );
+    assert!(
+        schedule_valid,
+        "composed order must respect the scheduler levels"
+    );
+    assert!(
+        flow.is_empty(),
+        "campaign graph must be flow-clean: {flow:?}"
+    );
     assert!(verify_pass, "final VERIFY must pass: {:?}", verify.verdict);
-    assert_eq!((passed, failed, not_run), (13, 0, 0), "all 13 links must pass");
+    assert_eq!(
+        (passed, failed, not_run),
+        (13, 0, 0),
+        "all 13 links must pass"
+    );
 }

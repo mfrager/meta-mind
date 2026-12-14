@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use mm_primitive_core::{ActivationState, NodeId, RevisionGuidance, TaskId};
 
+use crate::events::{self, EventSink, NullSink};
 use crate::graph::{GraphStore, GraphValidationError};
 
 /// Per-node revision disposition.
@@ -21,7 +22,8 @@ pub enum NodeDisposition {
     Preserved,
     /// Request or context changed.
     Revised,
-    /// Reset to `Scheduled` with a bumped attempt.
+    /// Reset to `Scheduled`. The attempt bumps once on re-execution in the
+    /// scheduler, never here (Phase 2: dense attempts, no plan/edit bump).
     ReRun,
 }
 
@@ -40,7 +42,19 @@ pub struct RevisionLedger {
     pub escalated: Vec<String>,
 }
 
-/// Revision failures.
+/// Split a localized request into its base plus appended revision notes.
+///
+/// Phase 2 (finding 10): `Replan` appends one delimited entry per round —
+/// `"{base} [revise: {rationale}]"` — so the original localized request
+/// stays recoverable without replaying history. `set_request` never
+/// touches attempt counters or evidence; those live in the store and the
+/// round outcomes, not the request string.
+#[must_use]
+pub fn split_revision_notes(request: &str) -> (&str, Vec<&str>) {
+    let mut parts = request.split(" [revise: ");
+    let base = parts.next().unwrap_or(request);
+    (base, parts.collect())
+}
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RevisionError {
     /// Unknown graph.
@@ -92,6 +106,34 @@ impl RevisionManager {
         task: TaskId,
         guidance: &[RevisionGuidance],
     ) -> Result<RevisionLedger, RevisionError> {
+        self.apply_with_sink(store, graph, task, guidance, &NullSink)
+    }
+
+    /// Revision with `primitive.revision` visualizer emission.
+    pub fn apply_with_sink(
+        &self,
+        store: &GraphStore,
+        graph: &str,
+        task: TaskId,
+        guidance: &[RevisionGuidance],
+        sink: &dyn EventSink,
+    ) -> Result<RevisionLedger, RevisionError> {
+        self.apply_with_evidence_sink(store, graph, task, guidance, &[], sink)
+    }
+
+    /// Revision with evidence-linked `primitive.revision` emission (Phase 2
+    /// `φ_t` shape): the payload carries evidence ids plus the LLM
+    /// rationales behind each guidance item. The manager stays an applier —
+    /// targets and rationales arrive from the LLM revise-assist call.
+    pub fn apply_with_evidence_sink(
+        &self,
+        store: &GraphStore,
+        graph: &str,
+        task: TaskId,
+        guidance: &[RevisionGuidance],
+        evidence_ids: &[String],
+        sink: &dyn EventSink,
+    ) -> Result<RevisionLedger, RevisionError> {
         let (snapshot, _) = store
             .get(graph)
             .ok_or_else(|| RevisionError::Unknown(graph.into()))?;
@@ -123,13 +165,20 @@ impl RevisionManager {
             .collect();
         let mut clarification = Vec::new();
         let mut escalated = Vec::new();
+        // Phase 2 §2.6: tracks whether this apply mutates anything. A
+        // guidance set that changes nothing (e.g. a Replan whose rationale
+        // is already recorded) allocates no new revision round and emits no
+        // event — revision ids are dense, like attempts.
+        let mut changed = false;
         for item in guidance {
             match item.action.as_str() {
                 "RequestClarification" => {
                     clarification.extend(item.targets.iter().cloned());
+                    changed = true;
                 }
                 "Escalate" => {
                     escalated.extend(item.targets.iter().cloned());
+                    changed = true;
                 }
                 "Replan" | "Rebind" => {
                     // Rewrite the localized request of each implicated node
@@ -138,19 +187,24 @@ impl RevisionManager {
                     let mut routed = false;
                     for target in &item.targets {
                         if let Some(node) = by_primitive.get(target) {
+                            routed = true;
                             let current = snapshot
                                 .nodes
                                 .get(node)
                                 .expect("indexed node")
                                 .request
                                 .clone();
-                            store.set_request(
-                                graph,
-                                *node,
-                                format!("{current} [revise: {}]", item.rationale),
-                            )?;
+                            let entry = format!("[revise: {}]", item.rationale);
+                            // Idempotent re-emit: the same localized
+                            // guidance twice records one entry and leaves the
+                            // node Preserved — no new attempt row, no new
+                            // revision id for a no-op.
+                            if current.contains(&entry) {
+                                continue;
+                            }
+                            store.set_request(graph, *node, format!("{current} {entry}"))?;
                             dispositions.insert(*node, NodeDisposition::Revised);
-                            routed = true;
+                            changed = true;
                         }
                     }
                     if !routed {
@@ -162,9 +216,12 @@ impl RevisionManager {
                     for target in &item.targets {
                         if let Some(node) = by_primitive.get(target) {
                             store.set_state(graph, *node, ActivationState::Scheduled)?;
-                            store.bump_attempt(graph, *node)?;
+                            // No attempt bump here: the scheduler bumps
+                            // exactly once when the node re-executes, so
+                            // attempt numbers stay dense (1 → 2, never 1 → 3).
                             dispositions.insert(*node, NodeDisposition::ReRun);
                             routed = true;
+                            changed = true;
                         }
                     }
                     if !routed {
@@ -184,12 +241,30 @@ impl RevisionManager {
                             0,
                             item.rationale.chars().take(280).collect(),
                         )?;
+                        changed = true;
                     }
                 }
                 _ => {
                     return Err(RevisionError::CriteriaImmutable(item.action.clone()));
                 }
             }
+        }
+        // Phase 2 §2.6: a no-op apply allocates no revision id. The ledger
+        // reports the current round with every node Preserved; no bump, no
+        // record, no event.
+        if !changed {
+            let mut nodes: Vec<(String, NodeDisposition)> = dispositions
+                .into_iter()
+                .map(|(node, disposition)| (node.0.to_string(), disposition))
+                .collect();
+            nodes.sort_by(|a, b| a.0.cmp(&b.0));
+            return Ok(RevisionLedger {
+                graph: graph.into(),
+                revision_round: snapshot.revision_round,
+                nodes,
+                clarification,
+                escalated,
+            });
         }
         let revision_round = store.bump_revision_round(graph)?;
         let mut nodes: Vec<(String, NodeDisposition)> = dispositions
@@ -213,6 +288,29 @@ impl RevisionManager {
             .count();
         let preserved = nodes.len().saturating_sub(revised);
         store.record_revision(graph, revision_round, revised, preserved);
+        let implicated: Vec<String> = nodes
+            .iter()
+            .filter(|(_, disposition)| !matches!(disposition, NodeDisposition::Preserved))
+            .map(|(id, _)| id.to_ascii_lowercase())
+            .collect();
+        let guidance_actions: Vec<String> =
+            guidance.iter().map(|item| item.action.clone()).collect();
+        let rationales: Vec<String> = guidance
+            .iter()
+            .map(|item| item.rationale.chars().take(280).collect())
+            .collect();
+        sink.record(
+            mm_agentstream::EventType::PrimitiveRevision,
+            "primitive.runtime",
+            events::revision_data_with_evidence(
+                graph,
+                revision_round,
+                &implicated,
+                &guidance_actions,
+                evidence_ids,
+                &rationales,
+            ),
+        );
         Ok(RevisionLedger {
             graph: graph.into(),
             revision_round,

@@ -51,7 +51,7 @@ export function InspectorTop({
       >
         <Panel id="being-status" defaultSize={`${topSplit}%`} minSize="22%">
           <div data-inspector-section="status" className="h-full min-h-0 overflow-auto">
-            <h2 className="text-muted-foreground px-2 pt-1 font-mono text-xs">Being status</h2>
+            <h2 className="text-muted-foreground px-2 pt-1 font-mono text-xs">Being Status</h2>
             <BeingStatusTable status={resolvedStatus} sessionId={sessionId} />
           </div>
         </Panel>

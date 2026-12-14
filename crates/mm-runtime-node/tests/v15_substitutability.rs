@@ -107,7 +107,10 @@ async fn v15_substitutability_is_real() {
     let node = Arc::new(node_backend(dir.path()));
     let python = Arc::new(python_backend(dir.path()));
     assert!(
-        node.health_check().await.map(|health| health.healthy).unwrap_or(false),
+        node.health_check()
+            .await
+            .map(|health| health.healthy)
+            .unwrap_or(false),
         "node binary must be present"
     );
 
@@ -134,7 +137,10 @@ async fn v15_substitutability_is_real() {
     }
     let backend = manager.resolve("python", None).expect("python resolves");
     assert_eq!(backend.id().0, "cpython-pyo3");
-    assert!(manager.resolve("bash", None).is_err(), "tool registry untouched");
+    assert!(
+        manager.resolve("bash", None).is_err(),
+        "tool registry untouched"
+    );
     assert_eq!(node.languages(), vec!["javascript", "js", "node"]);
 
     // ---- Ten transformations: byte-identical artifacts, exit parity. ----
@@ -143,7 +149,10 @@ async fn v15_substitutability_is_real() {
     let mut parity_ok = 0usize;
     for (name, python_src, node_src, input) in &cases {
         let node_out = node
-            .execute(request("node", node_src, input), test_context(Arc::new(TestFs)))
+            .execute(
+                request("node", node_src, input),
+                test_context(Arc::new(TestFs)),
+            )
             .await
             .expect("node runs");
         let python_out = python
@@ -155,8 +164,14 @@ async fn v15_substitutability_is_real() {
             .expect("python runs");
         assert!(node_out.success(), "{name}: node failed");
         assert!(python_out.success(), "{name}: python failed");
-        assert_eq!(node_out.exit_code, python_out.exit_code, "{name}: exit parity");
-        assert_eq!(node_out.stdout, python_out.stdout, "{name}: artifact bytes differ");
+        assert_eq!(
+            node_out.exit_code, python_out.exit_code,
+            "{name}: exit parity"
+        );
+        assert_eq!(
+            node_out.stdout, python_out.stdout,
+            "{name}: artifact bytes differ"
+        );
         parity_ok += 1;
     }
 
@@ -204,7 +219,11 @@ async fn v15_substitutability_is_real() {
         startup_ms.push(t.elapsed().as_secs_f64() * 1000.0);
         assert!(output.success(), "session {session} ({language}) failed");
         assert_eq!(output.stdout, expected, "session {session} bytes");
-        let want = if language == "python" { "cpython-pyo3" } else { "node" };
+        let want = if language == "python" {
+            "cpython-pyo3"
+        } else {
+            "node"
+        };
         assert_eq!(backend.id().0, want);
         sessions_ok += 1;
     }

@@ -20,6 +20,11 @@ pub struct StartTurnRequest {
     /// Optional user id for a new session.
     #[serde(default)]
     pub user_id: Option<String>,
+    /// Former routing override, accepted and ignored (Phase 2 bash-only
+    /// cutover: every turn runs the regular loop with a `bash`-only spec).
+    /// Kept so old clients keep their 202 instead of a 422.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 /// The 202 response to `POST /api/turns`.
@@ -84,4 +89,8 @@ pub struct HealthEnvelope {
     pub runs_completed: u64,
     /// Coordinated runs failed since boot.
     pub runs_failed: u64,
+    /// Survived telemetry append failures since boot (Phase 3 rollout feed).
+    pub telemetry_dropped: u64,
+    /// Policy-denied primitive steps since boot (denial-rate numerator).
+    pub primitive_denied_steps: u64,
 }

@@ -1,0 +1,17 @@
+{
+  "evals": [
+    {
+      "cost_micros": 12500,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/lv13_grounding.json",
+      "id": "lv13_grounding_live",
+      "planted_token_quoted": true,
+      "tokens_in": 57,
+      "tokens_out": 865,
+      "verdict": "pass",
+      "wall_ms": 38209
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "lv13",
+  "provider": "configured"
+}

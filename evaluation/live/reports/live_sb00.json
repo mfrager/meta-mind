@@ -1,0 +1,28 @@
+{
+  "evals": [
+    {
+      "cost_micros": 12500,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb00_single_tool.json",
+      "id": "sb00_single_tool",
+      "tokens_in": 55,
+      "tokens_out": 46,
+      "tool_registry": [
+        "bash"
+      ],
+      "verdict": "pass",
+      "wall_ms": 14161
+    },
+    {
+      "attempts": 1,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb00_cli_parity.json",
+      "id": "sb00_cli_parity",
+      "lines_matched": 3,
+      "lines_total": 3,
+      "total_cost_micros": 12500,
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "sb00",
+  "provider": "configured"
+}

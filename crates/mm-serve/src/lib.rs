@@ -11,11 +11,18 @@ pub mod dto;
 pub mod error;
 pub mod metrics;
 pub mod middleware;
+pub mod playbook;
+pub mod primitive_catalog;
+pub mod primitive_cli;
+pub mod primitive_policy;
+pub mod primitive_run;
+pub mod primitive_validate;
 pub mod routes;
 pub mod run_bridge;
 pub mod services;
 pub mod sse;
 pub mod state;
+pub mod transcript;
 
 pub use error::AppError;
 pub use routes::router;

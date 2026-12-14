@@ -1,0 +1,8 @@
+{
+  "calls": 1,
+  "eval": "sb02_model_timeout",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500,
+  "proxy_wall_s": 2,
+  "timeout_s": 30
+}

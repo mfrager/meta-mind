@@ -12,7 +12,8 @@ pub mod time;
 pub mod tool_log;
 
 pub use config::{
-    load_project_env, AgentConfig, AgentstreamConfig, Config, RuntimeEnvironmentConfig,
+    load_project_env, AgentConfig, AgentstreamConfig, Config, PrimitiveConfig,
+    RuntimeEnvironmentConfig,
 };
 pub use error::{MmError, Result};
 pub use hash::{content_hash, hash_fields};

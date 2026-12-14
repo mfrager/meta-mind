@@ -1,0 +1,28 @@
+{
+  "eval": "sb01_no_substrate_surface",
+  "event_kinds": [
+    "RunStarted",
+    "ModelRequestStarted",
+    "AssistantMessage",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "ModelResponseChunk",
+    "AssistantMessage",
+    "LoopContinued",
+    "Terminated",
+    "RunFinished"
+  ],
+  "llm_requests": 1,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500,
+  "reply": "Reply with the single word READY and nothing else. READY",
+  "strategy": "agent.yoagent",
+  "termination": "ModelStop",
+  "tool_registry": [
+    "bash"
+  ],
+  "wall_ms": 11376
+}

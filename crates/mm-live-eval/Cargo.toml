@@ -25,6 +25,7 @@ mm-knowledge-frame = { workspace = true }
 mm-dev-frame = { workspace = true }
 mm-navigation-frame = { workspace = true }
 mm-harness-frame = { workspace = true }
+mm-substrate = { workspace = true }
 mm-agent-frame = { workspace = true }
 mm-primitive-runtime = { workspace = true }
 serde = { workspace = true }
@@ -40,4 +41,7 @@ tokio = { workspace = true }
 mm-agent = { workspace = true }
 mm-agent-yoagent = { workspace = true }
 mm-core = { workspace = true }
+mm-prompt = { workspace = true }
+mm-runtime-bashkit = { workspace = true }
+mm-serve = { workspace = true }
 tokio-util = { workspace = true }

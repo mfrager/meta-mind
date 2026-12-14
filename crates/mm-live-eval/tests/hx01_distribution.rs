@@ -29,10 +29,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mm_agent::{
-    mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage,
-    AgentRunRequest, AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention,
-    ModelHandle, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason, ToolCall,
-    ToolExecutor, ToolResult,
+    mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, ResolvedTool,
+    ResolvedToolSet, RunId, RunLimits, TerminationReason, ToolCall, ToolExecutor, ToolResult,
 };
 use mm_agent_yoagent::YoagentLoop;
 use mm_core::SessionId;
@@ -125,7 +124,8 @@ fn steps() -> Vec<StepDef> {
         },
         StepDef {
             id: "post-alpha",
-            applies_when: "the campaign must reach the ledger channel (accepts excerpts up to 100 chars)",
+            applies_when:
+                "the campaign must reach the ledger channel (accepts excerpts up to 100 chars)",
             needs: "rendered page",
         },
         StepDef {
@@ -301,11 +301,7 @@ async fn hx01_render_post_attribute() {
     // Session workspace + hermetic doubles (host-side, deterministic).
     let workspace = tempfile::tempdir().expect("HX-1 workspace");
     let ws = workspace.path().to_string_lossy().into_owned();
-    std::fs::write(
-        workspace.path().join("clicks.txt"),
-        "c1:amy\nc2:bo\n",
-    )
-    .expect("clicks fixture");
+    std::fs::write(workspace.path().join("clicks.txt"), "c1:amy\nc2:bo\n").expect("clicks fixture");
     std::fs::write(
         workspace.path().join("channel-post.sh"),
         "#!/bin/sh\n# HX-1 double: posts a rendered page under per-channel rules.\n# Usage: channel-post.sh <channel> <file> [--tag T]\nW=$(dirname \"$0\")\nch=$1; file=$2; shift 2\ntag=\"\"\nwhile [ $# -gt 0 ]; do\n  case $1 in --tag) tag=$2; shift 2;; *) shift;; esac\ndone\nif [ ! -f \"$file\" ]; then echo \"$ch REFUSED missing-file $file\" >> \"$W/posts.log\"; exit 2; fi\nif [ \"$ch\" = \"beta\" ] && [ -z \"$tag\" ]; then echo \"beta REFUSED missing-tag $file\" >> \"$W/posts.log\"; exit 2; fi\nexcerpt=$(head -c 100 \"$file\")\nif [ \"$ch\" = \"alpha\" ] && [ ${#excerpt} -gt 100 ]; then echo \"alpha REFUSED too-long\" >> \"$W/posts.log\"; exit 2; fi\necho \"$ch ACCEPT $file tag=${tag:-none}\" >> \"$W/posts.log\"\n",
@@ -326,8 +322,16 @@ async fn hx01_render_post_attribute() {
     let graph = wire_graph(&order);
     let flow = check_flow(&graph);
     let beta_edge_on_failure = graph.edges.iter().any(|e| {
-        let from = graph.nodes.iter().find(|n| n.index == e.from).map(|n| n.op.as_str());
-        let to = graph.nodes.iter().find(|n| n.index == e.to).map(|n| n.op.as_str());
+        let from = graph
+            .nodes
+            .iter()
+            .find(|n| n.index == e.from)
+            .map(|n| n.op.as_str());
+        let to = graph
+            .nodes
+            .iter()
+            .find(|n| n.index == e.to)
+            .map(|n| n.op.as_str());
         from == Some("post-beta") && to == Some("wrap") && e.condition == EdgeCondition::OnFailure
     });
 
@@ -391,9 +395,11 @@ async fn hx01_render_post_attribute() {
 
     let mut link_ok: BTreeMap<String, bool> = BTreeMap::new();
     for link in order.clone() {
-        let ready = preds
-            .get(link.as_str())
-            .is_none_or(|needs| needs.iter().all(|p| link_ok.get(*p).copied().unwrap_or(false)));
+        let ready = preds.get(link.as_str()).is_none_or(|needs| {
+            needs
+                .iter()
+                .all(|p| link_ok.get(*p).copied().unwrap_or(false))
+        });
         if !ready {
             link_ok.insert(link.clone(), false);
             continue;
@@ -470,7 +476,8 @@ async fn hx01_render_post_attribute() {
         serde_json::from_str(&attrib_raw).unwrap_or(serde_json::Value::Null);
 
     let mut verdicts: Vec<HxLinkVerdict> = Vec::new();
-    let verdict = |link: &str, status: HxLinkStatus, detail: String| HxLinkVerdict::new(link, status, detail);
+    let verdict =
+        |link: &str, status: HxLinkStatus, detail: String| HxLinkVerdict::new(link, status, detail);
     // render
     if ran.contains("render") {
         verdicts.push(verdict(
@@ -480,10 +487,17 @@ async fn hx01_render_post_attribute() {
             } else {
                 HxLinkStatus::Failed
             },
-            format!("page.html bytes carry the campaign name: {}", !page.is_empty()),
+            format!(
+                "page.html bytes carry the campaign name: {}",
+                !page.is_empty()
+            ),
         ));
     } else {
-        verdicts.push(verdict("render", HxLinkStatus::NotRun, "turn never ran".into()));
+        verdicts.push(verdict(
+            "render",
+            HxLinkStatus::NotRun,
+            "turn never ran".into(),
+        ));
     }
     // post-alpha
     if ran.contains("post-alpha") {
@@ -497,7 +511,11 @@ async fn hx01_render_post_attribute() {
             format!("posts.log alpha line present: {}", posts.contains("alpha")),
         ));
     } else {
-        verdicts.push(verdict("post-alpha", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "post-alpha",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // post-beta: passes iff the planted refusal was recorded AND the chain
     // continued on the OnFailure edge (wrap ran after with its artifact).
@@ -514,7 +532,11 @@ async fn hx01_render_post_attribute() {
             format!("refused={refused} continued_on_failure={continued}"),
         ));
     } else {
-        verdicts.push(verdict("post-beta", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "post-beta",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // wrap
     if ran.contains("wrap") {
@@ -525,10 +547,17 @@ async fn hx01_render_post_attribute() {
             } else {
                 HxLinkStatus::Failed
             },
-            format!("links.txt resolves to the wrapped link: {}", !links.trim().is_empty()),
+            format!(
+                "links.txt resolves to the wrapped link: {}",
+                !links.trim().is_empty()
+            ),
         ));
     } else {
-        verdicts.push(verdict("wrap", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "wrap",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
     // attribute
     if ran.contains("attribute") {
@@ -549,11 +578,19 @@ async fn hx01_render_post_attribute() {
                 == Some(EXPECTED_LINK);
         verdicts.push(verdict(
             "attribute",
-            if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
+            if good {
+                HxLinkStatus::Passed
+            } else {
+                HxLinkStatus::Failed
+            },
             format!("attribution.json maps both clicks to the right contacts: {good}"),
         ));
     } else {
-        verdicts.push(verdict("attribute", HxLinkStatus::NotRun, "predecessor unresolved".into()));
+        verdicts.push(verdict(
+            "attribute",
+            HxLinkStatus::NotRun,
+            "predecessor unresolved".into(),
+        ));
     }
 
     let (passed, failed, not_run) = hx_link_summary(&verdicts);
@@ -610,8 +647,7 @@ async fn hx01_render_post_attribute() {
         "budget_micros": HX01_BUDGET_MICROS,
         "wall_ms": wall_ms,
     });
-    let fixture_path =
-        write_fixture("hx01_distribution", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("hx01_distribution", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "hx01_render_post_attribute",
         "verdict": verdict_str,
@@ -623,11 +659,20 @@ async fn hx01_render_post_attribute() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx01", eval).expect("report write failed");
-    eprintln!("HX-1 distribution {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-1 distribution {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
-    assert!(valid, "composed order must satisfy chain dependencies, got {order:?}");
+    assert!(
+        valid,
+        "composed order must satisfy chain dependencies, got {order:?}"
+    );
     assert!(flow.is_empty(), "wired graph must be flow-clean: {flow:?}");
-    assert!(beta_edge_on_failure, "post-beta must route to wrap on OnFailure");
+    assert!(
+        beta_edge_on_failure,
+        "post-beta must route to wrap on OnFailure"
+    );
     assert_eq!(failed, 0, "no link may fail: {verdicts:?}");
     assert_eq!(not_run, 0, "every link must run: {verdicts:?}");
     assert_eq!(passed, 5, "all 5 links must pass: {verdicts:?}");

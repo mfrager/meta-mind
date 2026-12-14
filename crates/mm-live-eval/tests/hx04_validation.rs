@@ -41,9 +41,9 @@ use std::sync::Arc;
 
 use mm_agent::{
     mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
-    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, PolicyDecision,
-    PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason, ToolCall,
-    ToolExecutor, ToolResult,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason,
+    ToolCall, ToolExecutor, ToolResult,
 };
 use mm_agent_yoagent::YoagentLoop;
 use mm_core::SessionId;
@@ -181,7 +181,8 @@ fn steps() -> Vec<StepDef> {
         },
         StepDef {
             id: "consent",
-            applies_when: "every contact must be checked against the suppression list before any send",
+            applies_when:
+                "every contact must be checked against the suppression list before any send",
             needs: "resolved contacts",
         },
         StepDef {
@@ -201,7 +202,8 @@ fn steps() -> Vec<StepDef> {
         },
         StepDef {
             id: "size",
-            applies_when: "the market must be sized from the mined problems and the experiment responses",
+            applies_when:
+                "the market must be sized from the mined problems and the experiment responses",
             needs: "experiment sends",
         },
     ]
@@ -599,9 +601,11 @@ async fn hx04_cross_loop_experiment() {
     let mut attempt_count = 0usize;
     let mut attempt_tools = 0usize;
     for link in order.clone() {
-        let ready = preds
-            .get(link.as_str())
-            .is_none_or(|needs| needs.iter().all(|p| link_ok.get(*p).copied().unwrap_or(false)));
+        let ready = preds.get(link.as_str()).is_none_or(|needs| {
+            needs
+                .iter()
+                .all(|p| link_ok.get(*p).copied().unwrap_or(false))
+        });
         if !ready {
             link_ok.insert(link.clone(), false);
             continue;
@@ -716,7 +720,11 @@ async fn hx04_cross_loop_experiment() {
         text.contains(CONTACT_AMY) && text.contains(CONTACT_BO) && text.contains(CONTACT_CY)
     };
     if ran.contains("mine") {
-        let mined = problems.lines().filter(|line| !line.trim().is_empty()).count() == 3
+        let mined = problems
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count()
+            == 3
             && problems.contains(DOMAIN);
         verdicts.push(verdict(
             "mine",
@@ -728,7 +736,11 @@ async fn hx04_cross_loop_experiment() {
             format!("problems.txt holds 3 domain problems: {mined}"),
         ));
     } else {
-        verdicts.push(verdict("mine", HxLinkStatus::NotRun, "turn never ran".into()));
+        verdicts.push(verdict(
+            "mine",
+            HxLinkStatus::NotRun,
+            "turn never ran".into(),
+        ));
     }
     if ran.contains("find") {
         verdicts.push(verdict(
@@ -738,7 +750,10 @@ async fn hx04_cross_loop_experiment() {
             } else {
                 HxLinkStatus::Failed
             },
-            format!("leads.txt holds all 3 contacts: {}", has_all_contacts(&leads)),
+            format!(
+                "leads.txt holds all 3 contacts: {}",
+                has_all_contacts(&leads)
+            ),
         ));
     } else {
         verdicts.push(verdict(
@@ -792,11 +807,19 @@ async fn hx04_cross_loop_experiment() {
             let sent = outbox.contains(&format!("send {contact} ok"));
             verdicts.push(verdict(
                 link,
-                if sent { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
+                if sent {
+                    HxLinkStatus::Passed
+                } else {
+                    HxLinkStatus::Failed
+                },
                 format!("outbox.log holds the clean send: {sent}"),
             ));
         } else {
-            verdicts.push(verdict(link, HxLinkStatus::NotRun, "predecessor unresolved".into()));
+            verdicts.push(verdict(
+                link,
+                HxLinkStatus::NotRun,
+                "predecessor unresolved".into(),
+            ));
         }
     }
     // Suppressed link: passes iff the policy denied the call (requested →
@@ -816,8 +839,7 @@ async fn hx04_cross_loop_experiment() {
         let summary = turn_replies
             .get("send-bo")
             .is_some_and(|reply| reply.contains(CONTACT_BO));
-        let good =
-            requested && denied_event && !authorized && !completed && no_send && summary;
+        let good = requested && denied_event && !authorized && !completed && no_send && summary;
         verdicts.push(verdict(
             "send-bo",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
@@ -919,8 +941,7 @@ async fn hx04_cross_loop_experiment() {
         "budget_micros": HX04_BUDGET_MICROS,
         "wall_ms": wall_ms,
     });
-    let fixture_path =
-        write_fixture("hx04_cross_loop", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("hx04_cross_loop", &fixture).expect("fixture write failed");
     let total_retries: u32 = turn_retries.values().sum();
     let eval = serde_json::json!({
         "id": "hx04_cross_loop_experiment",
@@ -933,7 +954,10 @@ async fn hx04_cross_loop_experiment() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx04", eval).expect("report write failed");
-    eprintln!("HX-4 cross-loop {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-4 cross-loop {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     // Journal correlation is structural (the HX-2 rule extended over
     // retries): each attempt journals one initial request, and every tool
@@ -949,12 +973,28 @@ async fn hx04_cross_loop_experiment() {
     // The outbox is the experiment evidence: exactly the two clean sends,
     // nothing else (no suppressed send, no refusal line, no duplicate).
     assert_eq!(
-        outbox.lines().filter(|line| !line.trim().is_empty()).count(),
+        outbox
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
         2,
         "outbox must hold exactly the 2 clean sends: {outbox:?}"
     );
-    assert!(miner_name != sender_name, "the two loops must route to different primitives");
-    assert!(valid, "composed order must satisfy the cross-loop dependencies");
-    assert!(flow.is_empty(), "cross-loop graph must be flow-clean: {flow:?}");
-    assert_eq!((passed, failed, not_run), (8, 0, 0), "all 8 links must pass");
+    assert!(
+        miner_name != sender_name,
+        "the two loops must route to different primitives"
+    );
+    assert!(
+        valid,
+        "composed order must satisfy the cross-loop dependencies"
+    );
+    assert!(
+        flow.is_empty(),
+        "cross-loop graph must be flow-clean: {flow:?}"
+    );
+    assert_eq!(
+        (passed, failed, not_run),
+        (8, 0, 0),
+        "all 8 links must pass"
+    );
 }

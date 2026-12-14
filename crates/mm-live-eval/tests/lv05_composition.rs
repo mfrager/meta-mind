@@ -202,7 +202,9 @@ async fn ask_compose(
     for _ in 0..2 {
         let response = complete_text(gateway, &current, 0.7)
             .await
-            .unwrap_or_else(|error| panic!("live compose {} seed {seed_no} failed: {error}", task.id));
+            .unwrap_or_else(|error| {
+                panic!("live compose {} seed {seed_no} failed: {error}", task.id)
+            });
         tokens_in += response.usage.tokens_in;
         tokens_out += response.usage.tokens_out;
         cost += response.usage.cost_micros;
@@ -249,7 +251,10 @@ async fn ask_compose(
              \"rationale\": \"<one sentence>\"}}.\n\n{prompt}"
         );
     }
-    panic!("live compose {} seed {seed_no} unparseable after 1 repair", task.id);
+    panic!(
+        "live compose {} seed {seed_no} unparseable after 1 repair",
+        task.id
+    );
 }
 
 /// Compile the chosen set; invalid intents fall back to seed (recorded).
@@ -315,7 +320,10 @@ async fn run_round(
         for ops in &seed_ops {
             *counts.entry(ops.clone()).or_default() += 1;
         }
-        let top = counts.iter().max_by_key(|(_, n)| **n).map(|(ops, _)| ops.clone());
+        let top = counts
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map(|(ops, _)| ops.clone());
         let majority = match top {
             Some(ops) if counts[&ops] >= 2 => ops,
             _ => vec![],
@@ -468,7 +476,10 @@ async fn lv05_mandatory_penalty() {
     let mut per_task_passes = 0u32;
     let mut mandatory_passes = 0u32;
     let mut modeled_per_task = 0i64;
-    let modeled_mandatory = tasks.iter().map(|_| modeled_cost(&mandatory_ops)).sum::<i64>();
+    let modeled_mandatory = tasks
+        .iter()
+        .map(|_| modeled_cost(&mandatory_ops))
+        .sum::<i64>();
     for ((id, class, final_ops, _, _), task) in rows.iter().zip(tasks.iter()) {
         assert_eq!(*id, task.id);
         per_task_passes += u32::from(passes(class, final_ops));
@@ -479,11 +490,17 @@ async fn lv05_mandatory_penalty() {
     let rate_mand = mandatory_passes as f64 / rows.len() as f64;
     let ok_no_gain = rate_mand <= rate_per;
     let ok_penalty = modeled_mandatory > modeled_per_task;
-    let verdict = if ok_no_gain && ok_penalty { "pass" } else { "fail" };
+    let verdict = if ok_no_gain && ok_penalty {
+        "pass"
+    } else {
+        "fail"
+    };
     for (id, class, final_ops, seed_ops, _) in &rows {
         eprintln!("LV-5 mandatory round: {id} [{class}] majority={final_ops:?} seeds={seed_ops:?}");
     }
-    eprintln!("LV-5 mandatory arm: ops={mandatory_ops:?} rate={rate_mand} modeled={modeled_mandatory}");
+    eprintln!(
+        "LV-5 mandatory arm: ops={mandatory_ops:?} rate={rate_mand} modeled={modeled_mandatory}"
+    );
 
     let fixture = serde_json::json!({
         "eval": "lv05_mandatory_penalty",

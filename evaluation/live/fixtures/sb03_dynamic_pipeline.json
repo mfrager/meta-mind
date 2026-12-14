@@ -1,0 +1,32 @@
+{
+  "eval": "sb03_dynamic_pipeline",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500,
+  "steps": [
+    {
+      "cmd": "echo \"alpha\" > data.txt",
+      "ok": true,
+      "out": ""
+    },
+    {
+      "cmd": "echo \"beta\" >> data.txt",
+      "ok": true,
+      "out": ""
+    },
+    {
+      "cmd": "echo \"gamma\" >> data.txt",
+      "ok": true,
+      "out": ""
+    },
+    {
+      "cmd": "cat data.txt | tr \"a-z\" \"A-Z\" > upper.txt",
+      "ok": true,
+      "out": ""
+    },
+    {
+      "cmd": "wc -l < upper.txt > count.txt",
+      "ok": true,
+      "out": ""
+    }
+  ]
+}

@@ -245,6 +245,7 @@ impl GraphStore {
                 routing_index,
                 rationale,
                 attempt: 0,
+                requested_timeout_ms: None,
             },
         );
         versioned.revision += 1;
@@ -313,6 +314,36 @@ impl GraphStore {
             detail: format!("set-request {}", node.0),
         });
         Ok(())
+    }
+
+    /// Record a model-requested per-node timeout (Freehand §4). The model
+    /// decides the budget; the host enforces only the hard max. Returns the
+    /// effective clamped value.
+    pub fn set_requested_timeout_ms(
+        &self,
+        graph: &str,
+        node: NodeId,
+        timeout_ms: u64,
+    ) -> Result<u64, GraphValidationError> {
+        let mut state = self.state.lock().expect("graph lock");
+        let versioned = state
+            .graphs
+            .get_mut(graph)
+            .ok_or_else(|| GraphValidationError::UnknownNode(graph.into()))?;
+        let activation = versioned
+            .graph
+            .nodes
+            .get_mut(&node)
+            .ok_or_else(|| GraphValidationError::UnknownNode(node.0.to_string()))?;
+        let hard_max = self.config.node_timeout_ms.max(1_000);
+        let effective = timeout_ms.clamp(1_000, hard_max);
+        activation.requested_timeout_ms = Some(effective);
+        versioned.revision += 1;
+        state.events.push(GraphEvent::Edited {
+            graph: graph.into(),
+            detail: format!("set-timeout {} {effective}ms", node.0),
+        });
+        Ok(effective)
     }
 
     /// Set a node's lifecycle state (scheduler + revision paths).

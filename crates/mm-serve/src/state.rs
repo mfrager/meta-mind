@@ -80,11 +80,17 @@ pub struct AppState {
     pub store: Arc<EventStore>,
     /// The one run coordinator.
     pub coordinator: Arc<RunCoordinator>,
+    /// The model gateway (every primitive LLM call journals through it).
+    pub gateway: Arc<LlmGateway>,
+    /// Resolved turn model (also the primitive model).
+    pub model: String,
     /// The Being RDF graph engine (cubecast backend, Phase 1 substrate).
     pub graph: Arc<mm_graph::GraphEngine>,
     /// Live run cancellations by turn id.
     pub runs:
         tokio::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
+    /// Phase 1 primitive execution deps (`None` when `[primitive]` disabled).
+    pub primitive: Option<std::sync::Arc<crate::primitive_run::PrimitiveRunDeps>>,
     /// Minimal counters.
     pub metrics: Metrics,
     /// Live plugin lifecycle (shares the registry the loop dispatches through).
@@ -174,7 +180,7 @@ impl AppState {
         // The concrete gateway feeds the yoagent loop. One journal, one consumer.
         let gateway = Arc::new(LlmGateway::new(client, store.clone()));
         // Phase 5 substrate: best-effort module load (empty registry when
-        // nothing is built yet) + six-tool router on the same graph/store.
+        // nothing is built yet) + substrate router on the same graph/store.
         let registry = std::sync::Arc::new(std::sync::Mutex::new(mm_sharedlib::Registry::new()));
         // Phase 6: boot also picks up operator installs from
         // `<data_dir>/plugins/`; build artifacts resolve through
@@ -197,7 +203,23 @@ impl AppState {
         let modules: std::sync::Arc<dyn mm_substrate::ModuleBackend> = std::sync::Arc::new(
             mm_substrate::RegistryBackend::new(std::sync::Arc::clone(&registry)),
         );
-        let router = std::sync::Arc::new(mm_substrate::ToolRouter::new(
+        // Primitive deps first: the playbook tool backend reads the serving
+        // registry, and the router needs it attached at build. Built only
+        // when `[primitive]` enabled.
+        // The gateway (journaled) client serves COMPOSE/resident calls.
+        let primitive_model = model.clone();
+        let primitive = if cfg.primitive.enabled {
+            Some(Arc::new(
+                crate::primitive_run::PrimitiveRunDeps::from_config(
+                    &cfg.primitive,
+                    gateway.clone() as Arc<dyn LlmClient>,
+                    model.clone(),
+                ),
+            ))
+        } else {
+            None
+        };
+        let mut router = mm_substrate::ToolRouter::new(
             Arc::clone(&graph),
             Arc::clone(&store),
             gateway.clone(),
@@ -206,8 +228,15 @@ impl AppState {
             &cfg.being.user_name,
             cfg.graph.max_fragment_bytes,
             cfg.graph.tail_messages,
-        ));
-        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir).with_substrate(router));
+        );
+        if let Some(deps) = primitive.clone() {
+            router = router.with_playbook(Arc::new(crate::playbook::Playbook::new(
+                Arc::clone(&deps.registry),
+                gateway.clone() as Arc<dyn LlmClient>,
+                primitive_model.clone(),
+            )));
+        }
+        let router = std::sync::Arc::new(router);
         // The manager shares the registry handle the loop dispatches
         // through: enable/disable is visible to the next `invoke`.
         let plugins = Arc::new(tokio::sync::RwLock::new(mm_substrate::PluginManager::new(
@@ -218,13 +247,16 @@ impl AppState {
             install_dir,
             cfg.plugins.allow_rebuild_via_api,
         )));
-        let _ = model;
+        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir).with_substrate(router));
         Ok(Self {
             cfg,
             store,
             coordinator,
+            gateway,
+            model: primitive_model,
             graph,
             runs: tokio::sync::Mutex::new(std::collections::HashMap::new()),
+            primitive,
             metrics: Metrics::default(),
             plugins,
             limiter: RateLimiter::new(rate_limit),

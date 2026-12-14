@@ -21,9 +21,9 @@ max_repair_attempts = 1
 timeout_ms = 0
 idle_timeout_ms = 300000
 # The retained core pins one model for every turn.
-default_model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+default_model = "nvidia/nemotron-3-ultra-550b-a55b"
 # Fallback completion budget. A purpose with an entry below wins.
-max_tokens = 2048
+max_tokens = 8192
 
 # NIM-backed endpoints return an empty completion for `json_schema`. Ask only
 # for valid JSON and let the substrate validate/repair against the real schema.
@@ -33,16 +33,16 @@ structured_output = "json_object"
 # cannot share one number. Must stay the last table under `[defaults]`, because
 # every bare key that follows it belongs to it.
 [defaults.max_tokens_by_purpose]
-interpret = 4096
-plan = 4096
-extract = 2048
-critique = 2048
-summarize = 2048
-code_review = 4096
+interpret = 8192
+plan = 16384
+extract = 8192
+critique = 8192
+summarize = 4096
+code_review = 8192
 classify = 512
-diagnose = 2048
-converse = 4096
-agent = 8192
+diagnose = 8192
+converse = 16384
+agent = 16384
 
 [[model]]
 name = "nvidia/nemotron-3.5-lightning-30b-a3b"

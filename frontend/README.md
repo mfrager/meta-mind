@@ -30,16 +30,13 @@ filters (all/turns/passes/calls/tools/verification/internals/errors), pauses,
 clears, collapses, resizes by drag or keyboard, and copies the visible rows as
 text.
 
-`components/agentstream/CallViewer.tsx` expands one `llm.request` with four
-tabs:
-
-- **Prompt** — every message with role and complete content, assistant tool
-  calls, and tool results.
-- **Tools** — every offered tool's name, description, and complete
-  `parameters` JSON, plus which tools the response called.
-- **Response** — full text, finish reason, usage, latency, attempt.
-- **Internals** — `prompt.rendered` variables/hash, `state.updated` before and
-  after, `verification.result`, and `internal.action`.
+`components/agentstream/CallViewer.tsx` expands one `llm.request` with a basic
+header (model, purpose, message count) plus the prompt messages as a series
+of white boxes in one scrollable container — prompt only, no tabs. Expanding
+an `llm.response` row shows the matching response in headed white boxes
+(Content, Thinking when present, Tool calls) in the same flush style. Both
+viewers sit edge to edge with the row (no indent, square corners, hairline
+top/bottom separators only) so no side borders double up.
 
 It reads `record.data` directly; nothing is reconstructed or re-truncated.
 
@@ -59,7 +56,8 @@ keeps the legacy two-pane stack); split ratios persist in
   frames (oversized graphs) refetch `export`. `rev` equality skips re-parse.
 - `lib/store/being.ts` — status/graph slices with `rev` guards.
 - `lib/transcript/tool-decoders.ts` — decoded `bash` plus the six substrate
-  tools (`context`, `invoke`, `graph`, `topic.refresh`, `agent`, `system`);
+  tools (`context`, `invoke`, `graph`, `topic.refresh`, `agent`, `system`,
+  `playbook`);
   unknown tools keep the raw boxes.
 
 ### XML Tree View provenance
@@ -79,6 +77,63 @@ reconcile (never reset) on `xml` change, first-mount-only `expandDepth`,
 new nodes collapsed by default, search isolated to an ephemeral overlay,
 `maxDepth` clipping noted, and `Home`/`End` keyboard support alongside the
 inherited arrows/Enter.
+
+## Primitive action visualizer (HEELO `primitive.*`)
+
+A turn with primitive activity renders one full-width `primitive-process`
+card between the user bubble and the assistant reply (`TranscriptView` +
+`deriveTranscript` + `foldPrimitiveProcesses`). The card holds the ① action
+graph (`@xyflow/react`, deterministic layered layout, clickable nodes/edges)
+over the ② action log (one row per node, same DOM row flips
+`running → terminal` on `node_finished`, in-place detail with the full
+`request` text). Graph and table share one selection; Esc clears.
+
+- Fold: `src/lib/primitive/process.ts` (dedupe by `seq`, row identity =
+  node id, late snapshots never revert terminal rows).
+- UI: `src/components/primitive/{process-visualizer,action-graph-visualizer,action-log-table,selection-detail}.tsx`.
+- Perf: node/edge components memoized, log rows memoize across the 1 Hz
+  elapsed ticker (terminal rows skip), 200-row pagination, bundle checked by
+  `npm run build` (`scripts/bundle-budget.mjs`, 250 KiB gzip limit).
+- Tests: `process.test.ts`, `process-visualizer.test.tsx`,
+  `action-graph-visualizer.test.tsx`, `action-log-table.test.tsx`,
+  `selection-sync.test.tsx`, `hardening.test.tsx`; e2e
+  `e2e/primitive-process.spec.ts` replays the mock SSE stream,
+  `e2e/primitive-real.spec.ts` runs the same card flow against a real
+  `mm-serve` with `[primitive]` enabled.
+
+### When the card appears (flag + trigger)
+
+The card only renders for turns that ran the primitive path:
+
+- `[primitive] enabled = true` in `config/server.toml` (default `true`:
+  primitive-eligible turns take the graph path; `false` restores the regular loop).
+- The turn took the graph path: `POST /api/turns {mode: "primitive"}` or
+  a `/primitive …` prefix. `mode: "off"` (config) or `mode: "direct"`
+  (per turn) forces the regular loop, where the model reaches the same
+  library through the playbook tool instead.
+- Policy-held steps never execute: suppressed terms are denied, approval
+  terms are held (v1 has no approver), and the card lists them in a
+  `data-denied` note; the same reasons join the terminal reply.
+
+The playbook tool (`consult`/`inspect`/`propose`) is how the model reaches
+the library: a descriptive prompt fragment (no catalog dump) ships with the
+tool whenever `[primitive]` is enabled without `mode = "off"`, and the
+model itself decides when to call it. `propose` runs the same independent
+validation as `POST /api/primitive/candidates` and requires `confirm:true`.
+
+### Phase 3: validation, library states, top-down layout
+
+- Publishing is a separate backend step, not a UI action:
+  `POST /api/primitive/candidates` proposes via ultra and publishes only
+  on a passing independent-validation report. The graph stays a read
+  projection (no editing).
+- Compose telemetry carries `library: {provisional, validated}`: the nine
+  seed entries are provisional bootstrap data (executable, not citable as
+  validated reusables); entries admitted through validation report
+  `validated`.
+- The execution-plan graph lays out top-down (root at top, dependents
+  below); node selection syncs with the action log, edge selection shows
+  channel detail (`action-graph-visualizer.test.tsx`).
 
 ## Run and test
 

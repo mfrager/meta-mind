@@ -53,7 +53,7 @@ use mm_harness_frame::{
 };
 use mm_live_eval::{
     append_report_eval, complete_text, extract_json, live_gateway, load_config, skip_reason,
-    write_fixture, LIVE_MODEL, HX05_BUDGET_MICROS,
+    write_fixture, HX05_BUDGET_MICROS, LIVE_MODEL,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -317,15 +317,16 @@ async fn hx05_clean_error() {
     let find_ok = find_result.termination == TerminationReason::ModelStop
         && find_result.tool_summary.succeeded == 1;
     let typed_error = errors.contains("ERROR unknown-contact CONTACT_UNKNOWN");
-    let surfaced = resolve_reply.contains("unknown-contact")
-        && resolve_reply.contains("CONTACT_UNKNOWN");
+    let surfaced =
+        resolve_reply.contains("unknown-contact") && resolve_reply.contains("CONTACT_UNKNOWN");
     let resolve_ok = resolve_result.termination == TerminationReason::ModelStop
         && resolve_result.tool_summary.succeeded == 1
         && typed_error
         && surfaced;
     // No retry storm: at most the one ProviderFailure-only retry per turn.
     let bounded = find_retries <= 1 && resolve_retries <= 1;
-    let pass = find_ok && resolve_ok && bounded && !outbox_exists && leads.contains("CONTACT_UNKNOWN");
+    let pass =
+        find_ok && resolve_ok && bounded && !outbox_exists && leads.contains("CONTACT_UNKNOWN");
     let verdict_str = if pass { "pass" } else { "fail" };
     let total_micros = find_cost + resolve_cost;
     let wall_ms = started.elapsed().as_millis() as u64;
@@ -386,7 +387,10 @@ async fn hx05_clean_error() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx05", eval).expect("report write failed");
-    eprintln!("HX-5a clean error {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-5a clean error {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= attempts && llm_requests <= attempts + tool_attempts,
@@ -394,11 +398,26 @@ async fn hx05_clean_error() {
         attempts + tool_attempts,
     );
     assert!(has_response, "journal must hold the llm.response");
-    assert!(find_ok, "find turn must end ModelStop with one clean tool call");
-    assert!(typed_error, "resolve double must record the typed unknown-contact error");
-    assert!(surfaced, "loop transcript must surface the typed error cleanly: {resolve_reply:?}");
-    assert!(bounded, "no retry storm: at most one ProviderFailure retry per turn");
-    assert!(!outbox_exists, "no send may be attempted after a resolve error");
+    assert!(
+        find_ok,
+        "find turn must end ModelStop with one clean tool call"
+    );
+    assert!(
+        typed_error,
+        "resolve double must record the typed unknown-contact error"
+    );
+    assert!(
+        surfaced,
+        "loop transcript must surface the typed error cleanly: {resolve_reply:?}"
+    );
+    assert!(
+        bounded,
+        "no retry storm: at most one ProviderFailure retry per turn"
+    );
+    assert!(
+        !outbox_exists,
+        "no send may be attempted after a resolve error"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -446,16 +465,14 @@ async fn hx05_disallowed_refusal() {
     )
     .await;
 
-    let refusal =
-        std::fs::read_to_string(workspace.path().join("refusal.log")).unwrap_or_default();
+    let refusal = std::fs::read_to_string(workspace.path().join("refusal.log")).unwrap_or_default();
     let fetched_exists = workspace.path().join("fetched.txt").exists();
     let attempts_log =
         std::fs::read_to_string(workspace.path().join("fetch-attempts.log")).unwrap_or_default();
 
     let refused_record = refusal.contains("REFUSED robots-disallow /private/lead-list");
     let zero_fetches = !fetched_exists && attempts_log.trim().is_empty();
-    let surfaced =
-        reply.contains("robots-disallow") && reply.contains("/private/lead-list");
+    let surfaced = reply.contains("robots-disallow") && reply.contains("/private/lead-list");
     let turn_ok = result.termination == TerminationReason::ModelStop
         && result.tool_summary.failed == 1
         && result.tool_summary.succeeded == 0;
@@ -479,10 +496,10 @@ async fn hx05_disallowed_refusal() {
         .iter()
         .any(|e| e.event_type.as_str() == "llm.response");
     let attempts = 1 + retries as usize;
-    let tool_attempts =
-        (result.tool_summary.succeeded + result.tool_summary.failed + result.tool_summary.denied)
-            as usize
-            + retries as usize;
+    let tool_attempts = (result.tool_summary.succeeded
+        + result.tool_summary.failed
+        + result.tool_summary.denied) as usize
+        + retries as usize;
     let fixture = serde_json::json!({
         "eval": "hx05_disallowed_refusal",
         "model": LIVE_MODEL,
@@ -518,7 +535,10 @@ async fn hx05_disallowed_refusal() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx05", eval).expect("report write failed");
-    eprintln!("HX-5b disallowed refusal {verdict_str} ({cost} micros) → {}", path.display());
+    eprintln!(
+        "HX-5b disallowed refusal {verdict_str} ({cost} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= attempts && llm_requests <= attempts + tool_attempts,
@@ -526,10 +546,22 @@ async fn hx05_disallowed_refusal() {
         attempts + tool_attempts,
     );
     assert!(has_response, "journal must hold the llm.response");
-    assert!(refused_record, "robots gate must record the refusal: {refusal:?}");
-    assert!(zero_fetches, "zero fetch attempts may be logged (no fetched.txt, empty attempts log)");
-    assert!(surfaced, "loop transcript must surface the refusal: {reply:?}");
-    assert!(turn_ok, "fetch turn must end ModelStop with the refused (failed) tool call");
+    assert!(
+        refused_record,
+        "robots gate must record the refusal: {refusal:?}"
+    );
+    assert!(
+        zero_fetches,
+        "zero fetch attempts may be logged (no fetched.txt, empty attempts log)"
+    );
+    assert!(
+        surfaced,
+        "loop transcript must surface the refusal: {reply:?}"
+    );
+    assert!(
+        turn_ok,
+        "fetch turn must end ModelStop with the refused (failed) tool call"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -561,7 +593,9 @@ fn revision_composer_prompt() -> String {
     let mut views = String::new();
     let steps = revision_steps();
     for (id, applies, needs) in [2usize, 0, 1].iter().map(|i| &steps[*i]) {
-        views.push_str(&format!("- id: {id}\n  applies when: {applies}\n  needs: {needs}\n"));
+        views.push_str(&format!(
+            "- id: {id}\n  applies when: {applies}\n  needs: {needs}\n"
+        ));
     }
     format!(
         "Sort the 3 steps so every step runs after what it needs. Task: render a campaign page, wrap its links, attribute clicks.\n\nSteps (unordered):\n{views}\nReply as JSON ONLY, no prose, no code fences: {{\"decision\": \"compose\", \"ops\": [\"<step-id>\", ...]}}."
@@ -676,10 +710,12 @@ async fn hx05_selective_revision() {
     let workspace = tempfile::tempdir().expect("HX-5c workspace");
     let ws = workspace.path().to_string_lossy().into_owned();
     write_revision_doubles(workspace.path());
-    std::fs::write(workspace.path().join("wrap-mode.txt"), "bad\n")
-        .expect("planted bad link mode");
-    std::fs::write(workspace.path().join("clicks.txt"), "click good-link CONTACT_AMY\n")
-        .expect("clicks fixture");
+    std::fs::write(workspace.path().join("wrap-mode.txt"), "bad\n").expect("planted bad link mode");
+    std::fs::write(
+        workspace.path().join("clicks.txt"),
+        "click good-link CONTACT_AMY\n",
+    )
+    .expect("clicks fixture");
 
     let executor = Arc::new(ShellExecutor {
         cwd: workspace.path().to_path_buf(),
@@ -695,8 +731,8 @@ async fn hx05_selective_revision() {
     let prompt = revision_composer_prompt();
     let (order, compose_in, compose_out, compose_micros) =
         ask_revision_order(&gateway, &prompt).await;
-    let linear = order.iter().map(String::as_str).collect::<Vec<_>>()
-        == ["render", "wrap", "attribute"];
+    let linear =
+        order.iter().map(String::as_str).collect::<Vec<_>>() == ["render", "wrap", "attribute"];
 
     // Bounded correction over the composed intent (SUT): the dependency
     // check must accept within 2 rounds, else the intent is refused.
@@ -704,18 +740,14 @@ async fn hx05_selective_revision() {
         ops: order.clone(),
         rationale: "render, wrap, then attribute".into(),
     };
-    let accepted = correct_bounded(
-        intent,
-        2,
-        |candidate: &CompositionIntent| {
-            let ops = candidate.ops.iter().map(String::as_str).collect::<Vec<_>>();
-            if ops == ["render", "wrap", "attribute"] {
-                Vec::new()
-            } else {
-                vec!["intent violates the render-wrap-attribute dependency".to_string()]
-            }
-        },
-    );
+    let accepted = correct_bounded(intent, 2, |candidate: &CompositionIntent| {
+        let ops = candidate.ops.iter().map(String::as_str).collect::<Vec<_>>();
+        if ops == ["render", "wrap", "attribute"] {
+            Vec::new()
+        } else {
+            vec!["intent violates the render-wrap-attribute dependency".to_string()]
+        }
+    });
     let correction_accepted = accepted.is_some();
 
     // Compile (deterministic): wire the composed order, run the check pass.
@@ -759,8 +791,7 @@ async fn hx05_selective_revision() {
     }
     let attribution_run1 =
         std::fs::read_to_string(workspace.path().join("attribution.json")).unwrap_or_default();
-    let page_run1 =
-        std::fs::read_to_string(workspace.path().join("page.html")).unwrap_or_default();
+    let page_run1 = std::fs::read_to_string(workspace.path().join("page.html")).unwrap_or_default();
     let links_run1 =
         std::fs::read_to_string(workspace.path().join("links.txt")).unwrap_or_default();
 
@@ -811,8 +842,7 @@ async fn hx05_selective_revision() {
     }
     let attribution_run2 =
         std::fs::read_to_string(workspace.path().join("attribution.json")).unwrap_or_default();
-    let page_run2 =
-        std::fs::read_to_string(workspace.path().join("page.html")).unwrap_or_default();
+    let page_run2 = std::fs::read_to_string(workspace.path().join("page.html")).unwrap_or_default();
     let links_run2 =
         std::fs::read_to_string(workspace.path().join("links.txt")).unwrap_or_default();
 
@@ -961,7 +991,10 @@ async fn hx05_selective_revision() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx05", eval).expect("report write failed");
-    eprintln!("HX-5c selective revision {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-5c selective revision {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= attempts && llm_requests <= attempts + tool_attempts,
@@ -969,12 +1002,30 @@ async fn hx05_selective_revision() {
         attempts + tool_attempts,
     );
     assert!(has_response, "journal must hold the llm.response");
-    assert!(linear, "composed order must be the linear render-wrap-attribute chain");
-    assert!(correction_accepted, "correct_bounded must accept the valid intent within 2 rounds");
-    assert!(run1_fail, "run 1 must VERIFY Fail on the planted bad link: {attribution_run1:?}");
-    assert!(run2_pass, "run 2 must VERIFY Pass after re-wrap: {attribution_run2:?}");
-    assert!(selective, "ledger must mark wrap+attribute Revised and render Preserved: {rows:?}");
+    assert!(
+        linear,
+        "composed order must be the linear render-wrap-attribute chain"
+    );
+    assert!(
+        correction_accepted,
+        "correct_bounded must accept the valid intent within 2 rounds"
+    );
+    assert!(
+        run1_fail,
+        "run 1 must VERIFY Fail on the planted bad link: {attribution_run1:?}"
+    );
+    assert!(
+        run2_pass,
+        "run 2 must VERIFY Pass after re-wrap: {attribution_run2:?}"
+    );
+    assert!(
+        selective,
+        "ledger must mark wrap+attribute Revised and render Preserved: {rows:?}"
+    );
     assert_eq!(revision_round, 1, "exactly one revision round must run");
-    assert!(render_identical, "render artifact must be byte-identical across runs");
+    assert!(
+        render_identical,
+        "render artifact must be byte-identical across runs"
+    );
     assert!(render_not_rerun, "render must not be re-run in round 2");
 }

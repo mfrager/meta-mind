@@ -86,7 +86,7 @@ impl RunCoordinator {
         }
     }
 
-    /// Attach the substrate router (Phase 5 six-tool dispatch). When absent,
+    /// Attach the substrate router (Phase 5 substrate dispatch). When absent,
     /// substrate tools report unavailable instead of executing.
     pub fn with_substrate(mut self, router: Arc<mm_substrate::ToolRouter>) -> Self {
         self.substrate = Some(router);

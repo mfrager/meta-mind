@@ -104,6 +104,7 @@ async fn requirement_applied_same_round_through_executor() {
         routing_index: 0,
         rationale: "api consumes types".into(),
         attempt: 0,
+        requested_timeout_ms: None,
     };
     // Capturing model: proves the executor hands inbound messages to the
     // component verbatim (O5 recipient-owns-application).

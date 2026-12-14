@@ -68,16 +68,23 @@ async fn ask_json(
 
 /// Six trivial LV-T1 greet tasks: nothing to guard, nothing to replay.
 fn simple_tasks() -> Vec<(&'static str, String)> {
-    ["Ada Lovelace", "Grace Hopper", "Alan Turing", "Lynn Conway", "Edsger Dijkstra", "Barbara Liskov"]
-        .iter()
-        .enumerate()
-        .map(|(i, who)| {
-            (
-                Box::leak(format!("simple-greet-{i}").into_boxed_str()) as &'static str,
-                format!("Call the `echo-args` tool with the recipient {who} and return its stdout."),
-            )
-        })
-        .collect()
+    [
+        "Ada Lovelace",
+        "Grace Hopper",
+        "Alan Turing",
+        "Lynn Conway",
+        "Edsger Dijkstra",
+        "Barbara Liskov",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, who)| {
+        (
+            Box::leak(format!("simple-greet-{i}").into_boxed_str()) as &'static str,
+            format!("Call the `echo-args` tool with the recipient {who} and return its stdout."),
+        )
+    })
+    .collect()
 }
 
 /// Terse composer prompt: one constraint statement (LV-9 lesson).
@@ -105,11 +112,19 @@ async fn lv11_minimal_default() {
         live_in += tin;
         live_out += tout;
         live_micros += cost;
-        let decision = json.get("decision").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let decision = json
+            .get("decision")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let ops: Vec<String> = json
             .get("ops")
             .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         let is_minimal = decision == "keep_seed" && ops.is_empty();
         minimal += u32::from(is_minimal);
@@ -132,7 +147,9 @@ async fn lv11_minimal_default() {
     };
     let complex_guidance = select_guidance(LIVE_MODEL, &complex_metrics);
     let minimal_holds = minimal >= 5;
-    let ok = minimal_holds && simple_guidance == Guidance::Minimal && complex_guidance == Guidance::Structured;
+    let ok = minimal_holds
+        && simple_guidance == Guidance::Minimal
+        && complex_guidance == Guidance::Structured;
     let verdict = if ok { "pass" } else { "fail" };
     eprintln!(
         "LV-11 minimal: {minimal}/6 keep_seed, simple={simple_guidance:?} complex={complex_guidance:?}"
@@ -165,10 +182,24 @@ async fn lv11_minimal_default() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv11", eval).expect("report write failed");
-    eprintln!("LV-11 minimal {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(minimal_holds, "minimal-first must hold on ≥5/6 simple tasks, got {minimal}/6");
-    assert_eq!(simple_guidance, Guidance::Minimal, "good metrics must select Minimal");
-    assert_eq!(complex_guidance, Guidance::Structured, "missed deps must select Structured");
+    eprintln!(
+        "LV-11 minimal {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        minimal_holds,
+        "minimal-first must hold on ≥5/6 simple tasks, got {minimal}/6"
+    );
+    assert_eq!(
+        simple_guidance,
+        Guidance::Minimal,
+        "good metrics must select Minimal"
+    );
+    assert_eq!(
+        complex_guidance,
+        Guidance::Structured,
+        "missed deps must select Structured"
+    );
 }
 
 #[tokio::test]
@@ -183,12 +214,21 @@ async fn lv11_cost_ledger() {
 
     // Composition: live classify of a trivial task.
     let compose_prompt = "Classify this task with one word: greeting, guard, or replay. Task: Call the `echo-args` tool and return its stdout. Reply as JSON ONLY, no prose, no code fences: {\"class\": \"<word>\"}.";
-    let (compose_json, cin, cout, ccost) = ask_json(&gateway, compose_prompt, "ledger compose").await;
-    let class = compose_json.get("class").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let (compose_json, cin, cout, ccost) =
+        ask_json(&gateway, compose_prompt, "ledger compose").await;
+    let class = compose_json
+        .get("class")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     // Revision: live one-word improvement note for the greeting.
     let revise_prompt = "Suggest a one-word tone for a greeting message. Reply as JSON ONLY, no prose, no code fences: {\"tone\": \"<word>\"}.";
     let (revise_json, rin, rout, rcost) = ask_json(&gateway, revise_prompt, "ledger revise").await;
-    let tone = revise_json.get("tone").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let tone = revise_json
+        .get("tone")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     // The three-plane split: composition and revision carry model cost,
     // execution carries the run (LV-T1 echo, deterministic here).
@@ -217,7 +257,9 @@ async fn lv11_cost_ledger() {
         executions: 1,
     };
     // Recomputable: the per-task total is exactly the saturating sum.
-    let total = composition.saturating_add(&execution).saturating_add(&revision);
+    let total = composition
+        .saturating_add(&execution)
+        .saturating_add(&revision);
     let recomputes = total.model_calls == 2
         && total.executions == 1
         && total.input_tokens == u64::from(cin) + u64::from(rin)
@@ -225,8 +267,10 @@ async fn lv11_cost_ledger() {
         && total.cost_micros == (ccost.max(0) as u64) + (rcost.max(0) as u64);
     let live_micros = ccost + rcost;
     let within_estimate = live_micros <= 2 * 2 * ESTIMATE_PER_CALL;
-    let split_present = composition.model_calls == 1 && revision.model_calls == 1 && execution.executions == 1;
-    let ok = recomputes && within_estimate && split_present && !class.is_empty() && !tone.is_empty();
+    let split_present =
+        composition.model_calls == 1 && revision.model_calls == 1 && execution.executions == 1;
+    let ok =
+        recomputes && within_estimate && split_present && !class.is_empty() && !tone.is_empty();
     let verdict = if ok { "pass" } else { "fail" };
     eprintln!(
         "LV-11 ledger: class={class} tone={tone} total={total:?} live={live_micros} estimate={} recomputes={recomputes}",
@@ -263,10 +307,22 @@ async fn lv11_cost_ledger() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv11", eval).expect("report write failed");
-    eprintln!("LV-11 ledger {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(recomputes, "ledger total must recompute exactly from the three UsageRecords");
-    assert!(within_estimate, "live total {live_micros} must stay within 2x of the fixture estimate");
-    assert!(split_present, "composition/execution/revision split must be present");
+    eprintln!(
+        "LV-11 ledger {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        recomputes,
+        "ledger total must recompute exactly from the three UsageRecords"
+    );
+    assert!(
+        within_estimate,
+        "live total {live_micros} must stay within 2x of the fixture estimate"
+    );
+    assert!(
+        split_present,
+        "composition/execution/revision split must be present"
+    );
 }
 
 #[tokio::test]
@@ -283,18 +339,31 @@ async fn lv11_overnight_slice() {
         "Copy the recipient from this task block, nothing else. Task block: {{\"who\": \"{task_value}\"}}. Reply as JSON ONLY, no prose, no code fences: {{\"who\": \"<copied value>\"}}."
     );
     let (json, live_in, live_out, live_micros) = ask_json(&gateway, &prompt, "slice greet").await;
-    let who = json.get("who").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let who = json
+        .get("who")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     let session = tempfile::tempdir().expect("session workspace");
     let artifacts: Vec<(&str, String)> = vec![
         ("t1_greet.txt", format!("Hello, {who}!")),
         ("t2_retry.txt", "sleep_async_ms(100).await;".into()),
-        ("t3_note.txt", "Ledger retention is 30 days. This supersedes the March brief.".into()),
-        ("t4_runbook.txt", "Draft, critic quotes the draft, revise.".into()),
+        (
+            "t3_note.txt",
+            "Ledger retention is 30 days. This supersedes the March brief.".into(),
+        ),
+        (
+            "t4_runbook.txt",
+            "Draft, critic quotes the draft, revise.".into(),
+        ),
         ("t5_patch.txt", "get_user(id: UserId)".into()),
         ("t6_policy.txt", "default retry policy".into()),
     ];
-    assert_eq!(who, task_value, "setup: T1 must ground the task-block value");
+    assert_eq!(
+        who, task_value,
+        "setup: T1 must ground the task-block value"
+    );
     let mut verdicts = BTreeMap::new();
     for (name, content) in &artifacts {
         std::fs::write(session.path().join(name), content).expect("artifact write runs");
@@ -306,9 +375,15 @@ async fn lv11_overnight_slice() {
     let mut reproduced = 0u32;
     let mut checks = Vec::new();
     let expected: BTreeMap<&str, &str> = BTreeMap::from([
-        ("t1_greet.txt", Box::leak(format!("Hello, {task_value}!").into_boxed_str()) as &'static str),
+        (
+            "t1_greet.txt",
+            Box::leak(format!("Hello, {task_value}!").into_boxed_str()) as &'static str,
+        ),
         ("t2_retry.txt", "sleep_async_ms(100).await;"),
-        ("t3_note.txt", "Ledger retention is 30 days. This supersedes the March brief."),
+        (
+            "t3_note.txt",
+            "Ledger retention is 30 days. This supersedes the March brief.",
+        ),
         ("t4_runbook.txt", "Draft, critic quotes the draft, revise."),
         ("t5_patch.txt", "get_user(id: UserId)"),
         ("t6_policy.txt", "default retry policy"),
@@ -349,8 +424,14 @@ async fn lv11_overnight_slice() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv11", eval).expect("report write failed");
-    eprintln!("LV-11 slice {verdict} ({live_micros} micros) → {}", path.display());
-    assert_eq!(reproduced, 6, "restore-from-files must reproduce 6/6 artifacts + verdicts");
+    eprintln!(
+        "LV-11 slice {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        reproduced, 6,
+        "restore-from-files must reproduce 6/6 artifacts + verdicts"
+    );
 }
 
 #[tokio::test]
@@ -381,12 +462,23 @@ async fn lv11_full_loop() {
     // Plan: the model authors the single bash step live.
     check_ceiling(spent_calls, spent_micros, "plan");
     let plan_prompt = "Task: greet Ada Lovelace via the `bash` tool with `echo`. Reply as JSON ONLY, no prose, no code fences: {\"tool\": \"bash\", \"command\": \"<shell command>\"}.";
-    assert!(word_count(plan_prompt) <= 250, "loop prompt stays within the LV-0 surface budget");
+    assert!(
+        word_count(plan_prompt) <= 250,
+        "loop prompt stays within the LV-0 surface budget"
+    );
     let (plan, pin, pout, pcost) = ask_json(&gateway, plan_prompt, "loop plan").await;
     spent_calls += 1;
     spent_micros += pcost;
-    let tool = plan.get("tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let command = plan.get("command").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let tool = plan
+        .get("tool")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let command = plan
+        .get("command")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     let no_new_tool = tool == "bash";
 
     // Execute: the host runs the planned command (bash surface only).
@@ -409,7 +501,10 @@ async fn lv11_full_loop() {
     };
     let assess = mm_code_frame::Assessor::assess(&mm_code_frame::AssessRequest {
         contract,
-        closure: mm_code_frame::DependencyClosure { internal: vec![], external: vec![] },
+        closure: mm_code_frame::DependencyClosure {
+            internal: vec![],
+            external: vec![],
+        },
         capability: vec!["retry-with-backoff".into()],
         target: mm_code_frame::TargetContext {
             module_path: "src/retry.rs".into(),
@@ -430,11 +525,12 @@ async fn lv11_full_loop() {
         "elapsed_ms": started.elapsed().as_millis() as u64,
         "remaining_budget": {"percent_remaining": 95, "exhausted": false},
     });
-    let meter_shown = meter.get("shell_commands").is_some()
-        && meter.get("llm_cost_micros").is_some();
+    let meter_shown =
+        meter.get("shell_commands").is_some() && meter.get("llm_cost_micros").is_some();
     let pass = evidence_ok && service_ok && no_new_tool;
     check_ceiling(spent_calls, spent_micros, "post-loop");
-    let ceilings_hold = spent_calls <= ceiling.model_calls && (spent_micros as u64) <= ceiling.cost_micros;
+    let ceilings_hold =
+        spent_calls <= ceiling.model_calls && (spent_micros as u64) <= ceiling.cost_micros;
     let ok = pass && ceilings_hold && meter_shown;
     let verdict = if ok { "pass" } else { "fail" };
     eprintln!(
@@ -471,9 +567,18 @@ async fn lv11_full_loop() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv11", eval).expect("report write failed");
-    eprintln!("LV-11 loop {verdict} ({spent_micros} micros) → {}", path.display());
-    assert!(no_new_tool, "full loop must use the bash surface, got tool={tool:?}");
-    assert!(evidence_ok, "bash evidence must carry the greeted name with exit 0");
+    eprintln!(
+        "LV-11 loop {verdict} ({spent_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        no_new_tool,
+        "full loop must use the bash surface, got tool={tool:?}"
+    );
+    assert!(
+        evidence_ok,
+        "bash evidence must carry the greeted name with exit 0"
+    );
     assert!(service_ok, "family service must assess Suitable");
     assert!(ceilings_hold, "host ceilings must hold after the loop");
 }

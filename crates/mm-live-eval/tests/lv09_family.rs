@@ -94,8 +94,7 @@ async fn lv09_code() {
          - return the complete fixed file, nothing else.\n\
          \nReply as JSON ONLY, no prose, no code fences: {{\"implementation\": \"<complete fixed file content>\"}}."
     );
-    let (json, live_in, live_out, live_micros) =
-        ask_json(&gateway, &prompt, "code adapt").await;
+    let (json, live_in, live_out, live_micros) = ask_json(&gateway, &prompt, "code adapt").await;
     let implementation = json
         .get("implementation")
         .and_then(|v| v.as_str())
@@ -157,7 +156,8 @@ async fn lv09_code() {
             command: vec!["test".into(), "async_sleep".into()],
         },
     ];
-    let rewrite_source = "#[test]\nfn retry_backoff_uses_async_sleep() {\n    let _ = retry_with_backoff;\n}\n";
+    let rewrite_source =
+        "#[test]\nfn retry_backoff_uses_async_sleep() {\n    let _ = retry_with_backoff;\n}\n";
     let rewrite_names_export =
         mm_code_frame::validate_rewrite(&contract, &carried[1].name, rewrite_source).is_ok();
     let mut ledger = mm_code_frame::DispositionLedger::new();
@@ -209,7 +209,10 @@ async fn lv09_code() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv09", eval).expect("report write failed");
-    eprintln!("LV-9 code {verdict} ({live_micros} micros) → {}", path.display());
+    eprintln!(
+        "LV-9 code {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
     assert!(ok, "live-adapted code must carry the fix with a Suitable assess, valid adapt, and green carried ledger");
 }
 
@@ -339,8 +342,7 @@ async fn lv09_math_probe() {
          - cases-bool — dichotomy on binary truth values — goals headed by match-bool\n\
          - rewrite-add — equational replacement for summations — goals headed by eq-add\n\
          \nReply as JSON ONLY, no prose, no code fences: {\"contract_id\": \"<one of the three ids>\", \"reason\": \"<one sentence>\"}.";
-    let (json, live_in, live_out, live_micros) =
-        ask_json(&gateway, prompt, "math select").await;
+    let (json, live_in, live_out, live_micros) = ask_json(&gateway, prompt, "math select").await;
     let picked = json
         .get("contract_id")
         .and_then(|v| v.as_str())
@@ -365,10 +367,8 @@ async fn lv09_math_probe() {
         )
         .await
         .expect("failing prove runs");
-    let fail_verdict = mm_math_frame::verify_math(
-        &fail_report.attempt.clone().expect("failing attempt"),
-    )
-    .verdict;
+    let fail_verdict =
+        mm_math_frame::verify_math(&fail_report.attempt.clone().expect("failing attempt")).verdict;
 
     let selection_sensible = selected.as_deref() == Some("induction-nat");
     let pick_matches = Some(picked.clone()) == selected;
@@ -409,8 +409,14 @@ async fn lv09_math_probe() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv09", eval).expect("report write failed");
-    eprintln!("LV-9 math {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(ok, "live pick must match the deterministic selection and the verdict must track the kernel");
+    eprintln!(
+        "LV-9 math {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        ok,
+        "live pick must match the deterministic selection and the verdict must track the kernel"
+    );
 }
 
 /// One knowledge candidate/commit unit citing `span` with `quote`.
@@ -505,10 +511,7 @@ async fn lv09_knowledge() {
         if let Some(json) = extract_json(&response.text) {
             let quote = json.get("quote").and_then(|v| v.as_str()).unwrap_or("");
             let answer = json.get("answer").and_then(|v| v.as_str()).unwrap_or("");
-            let conflict = json
-                .get("conflict")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let conflict = json.get("conflict").and_then(|v| v.as_str()).unwrap_or("");
             // The quote must come from exactly one span, in the newer doc.
             let hits: Vec<_> = index
                 .spans
@@ -524,9 +527,7 @@ async fn lv09_knowledge() {
             }
             if answer.trim().is_empty() {
                 round_reasons.push("answer is empty".into());
-            } else if !(contains_normalized(answer, quote)
-                && contains_normalized(quote, answer))
-            {
+            } else if !(contains_normalized(answer, quote) && contains_normalized(quote, answer)) {
                 round_reasons.push("answer must repeat the quoted sentence exactly".into());
             }
             if !conflict.to_lowercase().contains("90") {
@@ -628,8 +629,7 @@ async fn lv09_knowledge() {
         mm_knowledge_frame::UnitOrigin::TaskLearn,
     );
     let grounded = gate.check(&answer_unit, &index).is_ok();
-    let conflict_flags =
-        conflict.to_lowercase().contains("90") && !conflict.trim().is_empty();
+    let conflict_flags = conflict.to_lowercase().contains("90") && !conflict.trim().is_empty();
     let parent = vec![
         knowledge_unit(
             "unit:lv09:parent-old",
@@ -657,8 +657,7 @@ async fn lv09_knowledge() {
         answer_unit,
     ];
     let preservation_report = preservation.check(&parent, &candidate);
-    let preservation_green =
-        !preservation_report.blocked && preservation_report.lost.is_empty();
+    let preservation_green = !preservation_report.blocked && preservation_report.lost.is_empty();
 
     let ok = newer_cited && grounded && conflict_flags && preservation_green;
     let verdict = if ok { "pass" } else { "fail" };
@@ -696,7 +695,10 @@ async fn lv09_knowledge() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv09", eval).expect("report write failed");
-    eprintln!("LV-9 knowledge {verdict} ({live_micros} micros) → {}", path.display());
+    eprintln!(
+        "LV-9 knowledge {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
     assert!(ok, "live answer must cite the newer brief with a grounded claim, flag the conflict, and keep preservation green");
 }
 
@@ -714,8 +716,7 @@ mod dev_fixture {
         "use fixture_repo::{auth, model, types};\n\n#[test]\nfn user_id_is_unsigned() {\n    let user = model::new(u64::MAX, \"edge\");\n    assert_eq!(user.id, u64::MAX);\n    assert!(auth::is_anon(auth::ANON));\n    assert!(!auth::is_anon(7));\n    let _: types::UserId = 42;\n}\n";
     const MANIFEST: &str =
         "[package]\nname = \"fixture_repo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-    const LIB_RS: &str =
-        "pub mod api;\npub mod auth;\npub mod model;\npub mod types;\n";
+    const LIB_RS: &str = "pub mod api;\npub mod auth;\npub mod model;\npub mod types;\n";
 
     /// Write the broken repo at `root` (held-out test included on disk but
     /// never shown to the model and unreadable through the harness).
@@ -803,12 +804,8 @@ async fn lv09_dev() {
 
     let api_fixed = api.contains("get_user(id: UserId)") && !api.contains("i64");
     let auth_fixed = auth.contains("is_anon(id: UserId)") && !auth.contains("i64");
-    harness
-        .stage_edit("src/api.rs", api)
-        .expect("stage api");
-    harness
-        .stage_edit("src/auth.rs", auth)
-        .expect("stage auth");
+    harness.stage_edit("src/api.rs", api).expect("stage api");
+    harness.stage_edit("src/auth.rs", auth).expect("stage auth");
 
     // The held-out suite stays hidden on the model path.
     let holdout_hidden = harness
@@ -817,11 +814,9 @@ async fn lv09_dev() {
         .is_some_and(|error| error.to_string().contains("held-out"));
 
     // Ripple evidence: both consumers are in the impact closure of types.
-    let index =
-        mm_dev_frame::RepositoryIndex::build(&work).expect("index builds over staged tree");
+    let index = mm_dev_frame::RepositoryIndex::build(&work).expect("index builds over staged tree");
     let impact = index.impact_closure(&["src/types.rs".into()]);
-    let ripple_covers =
-        impact.contains("src/api.rs") && impact.contains("src/auth.rs");
+    let ripple_covers = impact.contains("src/api.rs") && impact.contains("src/auth.rs");
 
     // Repository-level verification: real `cargo build` + held-out suite.
     let cargo = dev_fixture::cargo_bin();
@@ -902,8 +897,14 @@ async fn lv09_dev() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv09", eval).expect("report write failed");
-    eprintln!("LV-9 dev {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(ok, "live-authored ripple must stage both consumers with build and held-out green");
+    eprintln!(
+        "LV-9 dev {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        ok,
+        "live-authored ripple must stage both consumers with build and held-out green"
+    );
 }
 
 #[tokio::test]
@@ -981,8 +982,7 @@ async fn lv09_navigation() {
             config.max_territory_depth,
         );
         let workers = mm_navigation_frame::WorkerSet::from_space(&map, &space);
-        let judge =
-            mm_navigation_frame::LexicalResolutionJudge::new(config.resolve_threshold);
+        let judge = mm_navigation_frame::LexicalResolutionJudge::new(config.resolve_threshold);
         let decider = mm_navigation_frame::HeuristicDecider::default();
         let fallback = mm_navigation_frame::LocalFallback::new(&space);
         let coordinator = mm_navigation_frame::NeedDrivenSearchCoordinator::new(
@@ -1001,9 +1001,11 @@ async fn lv09_navigation() {
             )
             .await
             .expect("search runs");
-        let resolved = run.graph.needs.first().is_some_and(|need| {
-            need.resolution == mm_navigation_frame::Resolution::Resolved
-        });
+        let resolved = run
+            .graph
+            .needs
+            .first()
+            .is_some_and(|need| need.resolution == mm_navigation_frame::Resolution::Resolved);
         report = Some(run);
         if resolved {
             break;
@@ -1014,13 +1016,14 @@ async fn lv09_navigation() {
     }
     let report = report.expect("at least one search ran");
 
-    let resolved = report.graph.needs.first().is_some_and(|need| {
-        need.resolution == mm_navigation_frame::Resolution::Resolved
-    });
+    let resolved = report
+        .graph
+        .needs
+        .first()
+        .is_some_and(|need| need.resolution == mm_navigation_frame::Resolution::Resolved);
     let within_rho = report.demand.routings <= rho.max(1) * report.demand.demand.max(1)
         && report.demand.inequality_holds(rho);
-    let synthesis_complete =
-        report.synthesis.complete && report.synthesis.answer.is_some();
+    let synthesis_complete = report.synthesis.complete && report.synthesis.answer.is_some();
     let verification = report.verify();
     let verified_pass = verification.verdict == mm_primitive_core::Verdict::Pass;
     let ok = resolved && within_rho && synthesis_complete && verified_pass;
@@ -1065,6 +1068,12 @@ async fn lv09_navigation() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv09", eval).expect("report write failed");
-    eprintln!("LV-9 navigation {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(ok, "live-paraphrased need must resolve within rho with a passing verification");
+    eprintln!(
+        "LV-9 navigation {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        ok,
+        "live-paraphrased need must resolve within rho with a passing verification"
+    );
 }

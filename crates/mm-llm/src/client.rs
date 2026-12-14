@@ -406,6 +406,16 @@ impl LlmRequest {
         self
     }
 
+    /// Set the completion token ceiling.
+    ///
+    /// The builder default (`DEFAULT_MAX_TOKENS`) is a sentinel for callers
+    /// that never thought about budget; the gateway path sends `max_tokens`
+    /// as-is, so generation-heavy callers must set this explicitly.
+    pub fn with_max_tokens(mut self, max_tokens: u32) -> Self {
+        self.max_tokens = max_tokens;
+        self
+    }
+
     /// A bounded excerpt of the last user message, for redacted logs.
     pub fn user_excerpt(&self, max_chars: usize) -> String {
         let last = self
@@ -592,10 +602,12 @@ mod tests {
         let req = LlmRequest::new(Purpose::Agent, vec![Message::user("hello")])
             .with_provider("hermes")
             .with_timeout(120_000)
-            .with_call_id(call_id);
+            .with_call_id(call_id)
+            .with_max_tokens(16_384);
         assert_eq!(req.provider.as_deref(), Some("hermes"));
         assert_eq!(req.timeout_ms, Some(120_000));
         assert_eq!(req.call_id, Some(call_id));
+        assert_eq!(req.max_tokens, 16_384);
         let encoded = serde_json::to_value(&req).unwrap();
         let decoded: LlmRequest = serde_json::from_value(encoded).unwrap();
         assert_eq!(decoded, req);

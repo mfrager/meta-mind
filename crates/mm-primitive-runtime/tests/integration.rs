@@ -180,6 +180,7 @@ async fn task_solves_with_no_graph_o12() {
         routing_index: 0,
         rationale: String::new(),
         attempt: 0,
+        requested_timeout_ms: None,
     };
     let output = executor
         .execute(

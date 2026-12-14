@@ -1,3 +1,5 @@
+> **Archived history (Freehand Phase 3):** retained read-only. Every turn runs the loop with the `bash`-only spec; no new `primitive.*` turn-path work.
+
 # Metamind AI Primitive System — Detailed Implementation Plan (Phase 0 + 12 Phases)
 
 **Version:** 5.1 (process-hardened)
@@ -47,6 +49,19 @@ This plan specifies a reusable **AI primitive system** that ships as a *service 
 5. Tightened cross-references: every V-experiment and negative control now points at its owning phase and test file; obligations O1–O17 retain their primary-test mapping in §8 and gain CI-gate references where a gate exists.
 6. Added per-phase **Estimated effort** and **Risk** lines (rough, for planning only).
 7. No semantic change to the RDF TBox, the runtime traits, or the obligation set; v4.0 and v5.0 are interoperable at the design level.
+
+### 0.4 Implementation note (LLM-first 3-phase plan, Phase 3)
+
+Unversioned note, not a plan change: Phase 3 of
+`design/primitive/primitive_llm_first_3phase_plan.md` is implemented in
+`crates/mm-serve` (`primitive_validate.rs`, `routes/primitive.rs`) with
+`POST /api/primitive/candidates` (LLM propose → deterministic checks + LLM
+judge → publish only on pass), provisional/validated library states,
+`[primitive].autonomy` prompt scaffolding, model-chosen per-node timeouts
+(host-clamped), and the Freehand resource-meter footer. Small-N eval:
+`evaluation/reports/phase3_eval.md`. No TBox, trait, or obligation change.
+
+---
 
 ### 0.3 What changed since v5.0 (v5.1, process-hardened)
 

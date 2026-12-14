@@ -204,6 +204,71 @@ impl BeingConfig {
     }
 }
 
+/// Host boundaries (`[primitive]`).
+///
+/// Freehand Phase 3: every turn runs the loop with the `bash`-only spec and
+/// the Appendix B core prompt. The host keeps only boundaries —
+/// permissions/sandbox, total budgets, policy gates, VALIDATE-before-publish.
+/// The remaining fields are retired: they still parse (old configs keep
+/// loading) but have no effect on the prompt, routing, or timeouts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PrimitiveConfig {
+    /// Master kill-switch. When false, the playbook backend is not built.
+    pub enabled: bool,
+    /// Retired (Phase 3): routing preset, ignored. Every turn is the loop.
+    pub mode: String,
+    /// Retired (Phase 3): graph cap, ignored. No host composition.
+    pub max_nodes: usize,
+    /// Retired (Phase 3): scheduler cap, ignored.
+    pub max_parallel: usize,
+    /// Retired (Phase 3): host round cap, ignored. Only the outer
+    /// wall-clock budget bounds a run; the model sets per-command timeouts.
+    pub max_rounds: u32,
+    /// Retired (Phase 3): per-node host timeout, ignored. The model sets
+    /// `timeout_s` per `bash` call (1-86400 s, default 120 s).
+    pub node_timeout_ms: u64,
+    /// Retired (Phase 3): revision budget, ignored. No host re-plan loop.
+    pub revision_rounds: u32,
+    /// Substrings that suppress a step (consent/suppression gate, HX-2).
+    /// A step whose request contains one is denied before execution.
+    /// Empty (default) disables the gate.
+    pub suppressed_terms: Vec<String>,
+    /// Substrings that require approval (HX-3). A matching step is denied
+    /// in v1 with the reason preserved (no out-of-band approver).
+    /// Empty (default) disables the gate.
+    pub approval_terms: Vec<String>,
+    /// Retired (Phase 3): discovery shortlist, ignored. `consult`
+    /// returns dumb catalog-order matches; the model judges fit.
+    pub catalog_top_m: usize,
+    /// Retired (Phase 3): prompt scaffolding level, ignored. The prompt is
+    /// the Freehand core verbatim.
+    pub autonomy: String,
+    /// Retired (Phase 3): always-on cutover flag, ignored. The model spec
+    /// is `bash`-only; the substrate router/registry stay as executors
+    /// behind the `being` / `playbook` shell CLIs, never as model tools.
+    pub single_bash: bool,
+}
+
+impl Default for PrimitiveConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: "host_heuristic".into(),
+            max_nodes: 32,
+            max_parallel: 4,
+            max_rounds: 4,
+            node_timeout_ms: 30_000,
+            revision_rounds: 1,
+            suppressed_terms: Vec::new(),
+            approval_terms: Vec::new(),
+            catalog_top_m: 3,
+            autonomy: "minimal".into(),
+            single_bash: true,
+        }
+    }
+}
+
 /// Native plugin modules (`[plugins]`).
 ///
 /// Phase 1 only records the directories and autoload flag; loading arrives
@@ -266,6 +331,8 @@ pub struct Config {
     pub being: BeingConfig,
     /// Native plugin modules.
     pub plugins: PluginsConfig,
+    /// HEELO primitive turn wiring.
+    pub primitive: PrimitiveConfig,
 }
 
 impl Default for Config {
@@ -283,6 +350,7 @@ impl Default for Config {
             graph: GraphConfig::default(),
             being: BeingConfig::default(),
             plugins: PluginsConfig::default(),
+            primitive: PrimitiveConfig::default(),
         }
     }
 }
@@ -470,6 +538,45 @@ mod tests {
         assert!(Config::from_toml("[graph]\nbogus = 1\n").is_err());
         assert!(Config::from_toml("[being]\nbogus = 1\n").is_err());
         assert!(Config::from_toml("[plugins]\nbogus = 1\n").is_err());
+    }
+
+    #[test]
+    fn primitive_sections_parse_with_phase1_defaults() {
+        // Absent section keeps Phase 1 on by default.
+        let defaults = Config::default();
+        assert!(defaults.primitive.enabled);
+        assert_eq!(defaults.primitive.mode, "host_heuristic");
+        let config = Config::from_toml(
+            "[primitive]\nenabled = true\nmax_nodes = 8\nnode_timeout_ms = 5000\n",
+        )
+        .unwrap();
+        assert!(config.primitive.enabled);
+        assert_eq!(config.primitive.mode, "host_heuristic");
+        assert_eq!(config.primitive.max_nodes, 8);
+        assert_eq!(config.primitive.node_timeout_ms, 5000);
+        assert_eq!(config.primitive.max_parallel, 4);
+        assert!(config.primitive.suppressed_terms.is_empty());
+        assert!(config.primitive.approval_terms.is_empty());
+        assert_eq!(config.primitive.catalog_top_m, 3);
+        let gated = Config::from_toml(
+            "[primitive]\nenabled = true\nsuppressed_terms = [\"blocked-contact\"]\napproval_terms = [\"publish\"]\ncatalog_top_m = 5\n",
+        )
+        .unwrap();
+        assert_eq!(gated.primitive.suppressed_terms, vec!["blocked-contact"]);
+        assert_eq!(gated.primitive.approval_terms, vec!["publish"]);
+        assert_eq!(gated.primitive.catalog_top_m, 5);
+    }
+
+    #[test]
+    fn single_bash_defaults_on_and_parses() {
+        assert!(Config::default().primitive.single_bash);
+        let config = Config::from_toml("[primitive]\nsingle_bash = false\n").unwrap();
+        assert!(!config.primitive.single_bash);
+    }
+
+    #[test]
+    fn primitive_sections_reject_unknown_keys() {
+        assert!(Config::from_toml("[primitive]\nbogus = 1\n").is_err());
     }
 
     #[test]

@@ -81,6 +81,7 @@ async fn twelve_component_round_fast() {
                 session: None,
                 producer: activation.primitive,
                 evidence_records: vec![],
+                requested_timeout_ms: None,
             }
         }
     }

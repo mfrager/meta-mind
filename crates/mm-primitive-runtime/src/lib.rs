@@ -14,6 +14,7 @@ pub mod cli;
 pub mod compose;
 pub mod config;
 pub mod demand;
+pub mod events;
 pub mod graph;
 pub mod rdf;
 pub mod revision;
@@ -23,8 +24,13 @@ pub use cli::{graph_cli, CliOutput};
 pub use compose::{ComposeHelper, ComposeProposal};
 pub use config::GraphConfig;
 pub use demand::{check_demand, DemandAudit, DemandViolation};
+pub use events::{
+    edge_traffic_data, emit_abandoned_finishes, emit_snapshot, graph_snapshot_data,
+    node_finished_data, node_started_data, revision_data, revision_data_with_evidence, EventSink,
+    EventStoreSink, NodeFinishedStatus, NullSink, VecSink,
+};
 pub use graph::{GraphEvent, GraphStore, GraphValidationError, ValidationReport};
-pub use revision::{RevisionError, RevisionLedger, RevisionManager};
+pub use revision::{split_revision_notes, RevisionError, RevisionLedger, RevisionManager};
 pub use schedule::{
     ArtifactLockSet, NodeContext, NodeExecutor, RoundArgs, RoundOutcome, RunOutcome, ScheduleError,
     Scheduler,

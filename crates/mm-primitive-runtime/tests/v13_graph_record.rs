@@ -73,40 +73,87 @@ fn build_case(store: &GraphStore, carrier: PrimitiveId, task: TaskId, index: usi
     let graph = store.create(task);
     let node = |store: &GraphStore, request: String, need: String| {
         store
-            .add_node(&graph, carrier, request, need.clone(), 0, format!("carrier covers {need}"))
+            .add_node(
+                &graph,
+                carrier,
+                request,
+                need.clone(),
+                0,
+                format!("carrier covers {need}"),
+            )
             .expect("add node")
     };
     match index % 3 {
         0 => {
             // Chain of three.
-            let a = node(store, format!("task-{index} step-a"), format!("need:{index}:a"));
-            let b = node(store, format!("task-{index} step-b"), format!("need:{index}:b"));
-            let c = node(store, format!("task-{index} step-c"), format!("need:{index}:c"));
+            let a = node(
+                store,
+                format!("task-{index} step-a"),
+                format!("need:{index}:a"),
+            );
+            let b = node(
+                store,
+                format!("task-{index} step-b"),
+                format!("need:{index}:b"),
+            );
+            let c = node(
+                store,
+                format!("task-{index} step-c"),
+                format!("need:{index}:c"),
+            );
             store.add_edge(&graph, a, b, data_channels()).expect("edge");
             store.add_edge(&graph, b, c, data_channels()).expect("edge");
         }
         1 => {
             // Diamond: root -> left/right -> join.
-            let root = node(store, format!("task-{index} root"), format!("need:{index}:root"));
-            let left = node(store, format!("task-{index} left"), format!("need:{index}:left"));
+            let root = node(
+                store,
+                format!("task-{index} root"),
+                format!("need:{index}:root"),
+            );
+            let left = node(
+                store,
+                format!("task-{index} left"),
+                format!("need:{index}:left"),
+            );
             let right = node(
                 store,
                 format!("task-{index} right"),
                 format!("need:{index}:right"),
             );
-            let join = node(store, format!("task-{index} join"), format!("need:{index}:join"));
-            store.add_edge(&graph, root, left, data_channels()).expect("edge");
-            store.add_edge(&graph, root, right, data_channels()).expect("edge");
-            store.add_edge(&graph, left, join, data_channels()).expect("edge");
-            store.add_edge(&graph, right, join, data_channels()).expect("edge");
+            let join = node(
+                store,
+                format!("task-{index} join"),
+                format!("need:{index}:join"),
+            );
+            store
+                .add_edge(&graph, root, left, data_channels())
+                .expect("edge");
+            store
+                .add_edge(&graph, root, right, data_channels())
+                .expect("edge");
+            store
+                .add_edge(&graph, left, join, data_channels())
+                .expect("edge");
+            store
+                .add_edge(&graph, right, join, data_channels())
+                .expect("edge");
         }
         _ => {
             // Fork: root -> x, root -> y.
-            let root = node(store, format!("task-{index} root"), format!("need:{index}:root"));
+            let root = node(
+                store,
+                format!("task-{index} root"),
+                format!("need:{index}:root"),
+            );
             let x = node(store, format!("task-{index} x"), format!("need:{index}:x"));
             let y = node(store, format!("task-{index} y"), format!("need:{index}:y"));
-            store.add_edge(&graph, root, x, data_channels()).expect("edge");
-            store.add_edge(&graph, root, y, data_channels()).expect("edge");
+            store
+                .add_edge(&graph, root, x, data_channels())
+                .expect("edge");
+            store
+                .add_edge(&graph, root, y, data_channels())
+                .expect("edge");
         }
     }
     graph
@@ -234,18 +281,15 @@ fn v13_graph_is_the_record() {
             let expected = decide(&task_str, &snapshot);
 
             // Arm (b): RDF catalog + workspace projection.
-            let path = dir.path().join(format!("task-{index}-{}.json", pause.name()));
+            let path = dir
+                .path()
+                .join(format!("task-{index}-{}.json", pause.name()));
             let t = Instant::now();
             store.save_json(&graph, &path, revision).expect("save");
             let loaded = GraphStore::load_json(&path).expect("load");
             let fresh_store = GraphStore::new();
             fresh_store.restore(loaded);
-            let restored_id = fresh_store
-                .get(&graph)
-                .expect("restored")
-                .0
-                .id
-                .clone();
+            let restored_id = fresh_store.get(&graph).expect("restored").0.id.clone();
             assert_eq!(restored_id, graph);
             let (restored_snapshot, _) = fresh_store.get(&graph).expect("restored graph");
             assert_eq!(
@@ -271,7 +315,9 @@ fn v13_graph_is_the_record() {
             let regen = GraphStore::new();
             regen.restore(persisted);
             let (_, regen_rev) = regen.get(&graph).expect("regen record");
-            regen.save_json(&graph, &path, regen_rev).expect("regenerate");
+            regen
+                .save_json(&graph, &path, regen_rev)
+                .expect("regenerate");
             let reloaded = GraphStore::load_json(&path).expect("reload regenerated");
             assert_eq!(
                 sha256_hex(&serde_json::to_vec_pretty(&reloaded).expect("json")),
@@ -324,7 +370,11 @@ fn v13_graph_is_the_record() {
             );
             let back_demand = q10_demand(&back, &task_str, 3);
             assert_eq!(
-                (back_demand.needs, back_demand.routings, back_demand.activations),
+                (
+                    back_demand.needs,
+                    back_demand.routings,
+                    back_demand.activations
+                ),
                 expected.demand,
                 "arm (d) Q10 identical after export/reload"
             );
@@ -343,7 +393,9 @@ fn v13_graph_is_the_record() {
         ))
         .expect("cross-task query");
     let distinct: HashSet<String> = match &result {
-        cubecast::core::model::QueryResult::Solutions { rows, .. } => rows.iter().map(|row| format!("{row:?}")).collect(),
+        cubecast::core::model::QueryResult::Solutions { rows, .. } => {
+            rows.iter().map(|row| format!("{row:?}")).collect()
+        }
         other => panic!("expected solutions, got {other:?}"),
     };
     assert!(

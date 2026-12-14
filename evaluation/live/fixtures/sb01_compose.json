@@ -1,0 +1,28 @@
+{
+  "eval": "sb01_compose_via_bash",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "seeds": [
+    {
+      "lines": [
+        "playbook consult 'summarize the timeline'",
+        "echo TIMELINE-DONE"
+      ],
+      "seed": 0
+    },
+    {
+      "lines": [
+        "playbook consult 'summarize the timeline'",
+        "echo TIMELINE-DONE"
+      ],
+      "seed": 1
+    },
+    {
+      "lines": [
+        "playbook consult 'summarize the timeline'",
+        "echo TIMELINE-DONE"
+      ],
+      "seed": 2
+    }
+  ],
+  "total_cost_micros": 37500
+}

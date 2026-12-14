@@ -1,0 +1,20 @@
+{
+  "cost_micros": 12500,
+  "eval": "lv13_grounding",
+  "expectation": "turn-2 history contains the tool bullets with [turn ...] attribution, and the terminal reply stays the last assistant text",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "planted_token": "Ada Lovelace",
+  "tokens_in": 57,
+  "tokens_out": 865,
+  "turn1": {
+    "question": "Produce a 3-bullet timeline of the project.",
+    "reply": "Timeline delivered (see tool output).",
+    "tool": "bash",
+    "tool_call_args": {
+      "command": "produce timeline"
+    },
+    "tool_call_id": "tc1",
+    "tool_output": "- Ada Lovelace conceives the initial algorithmic framework for the project in 1843.\n- 1950: Engineering team translates her notes into a working prototype.\n- 2025: Project achieves full production release and widespread adoption."
+  },
+  "wall_ms": 38209
+}

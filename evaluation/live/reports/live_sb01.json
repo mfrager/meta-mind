@@ -1,0 +1,32 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb01_no_substrate.json",
+      "id": "sb01_no_substrate_surface",
+      "termination": "ModelStop",
+      "tool_registry": [
+        "bash"
+      ],
+      "verdict": "pass",
+      "wall_ms": 11376
+    },
+    {
+      "deny_before_execute": true,
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb01_propose.json",
+      "id": "sb01_propose_gated",
+      "verdict": "pass",
+      "wall_ms": 13501
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb01_compose.json",
+      "id": "sb01_compose_via_bash",
+      "seeds_composed": 3,
+      "seeds_total": 3,
+      "total_cost_micros": 37500,
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "sb01",
+  "provider": "configured"
+}

@@ -60,10 +60,13 @@ pub fn hardened_profile() -> ExecutionProfile {
     ExecutionProfile::named(ExecutionProfileName::Hardened)
 }
 
-/// Effective per-execution timeout: the request override may only tighten.
+/// Effective per-execution timeout (Freehand Appendix B): the model sets
+/// its own timeout per command. A present request is honored up to the
+/// 86400 s Freehand ceiling; absent means the configured default (120 s).
+/// The outer wall-clock budget stays the only host kill.
 pub fn effective_timeout_ms(configured_ms: u64, request_ms: Option<u64>) -> u64 {
     match request_ms {
-        Some(requested) => requested.min(configured_ms),
+        Some(requested) => requested.min(86_400_000),
         None => configured_ms,
     }
 }
@@ -74,10 +77,11 @@ mod tests {
 
     #[test]
     fn request_timeout_only_tightens() {
-        assert_eq!(effective_timeout_ms(30_000, None), 30_000);
-        assert_eq!(effective_timeout_ms(30_000, Some(5_000)), 5_000);
-        // Raising the timeout via the request is capped back.
-        assert_eq!(effective_timeout_ms(30_000, Some(300_000)), 30_000);
+        assert_eq!(effective_timeout_ms(120_000, None), 120_000);
+        assert_eq!(effective_timeout_ms(120_000, Some(5_000)), 5_000);
+        // The model may raise above the default up to the Freehand ceiling.
+        assert_eq!(effective_timeout_ms(120_000, Some(300_000)), 300_000);
+        assert_eq!(effective_timeout_ms(120_000, Some(100_000_000)), 86_400_000);
     }
 
     #[test]
@@ -99,7 +103,7 @@ mod tests {
         let limits = ResourceLimits::default();
         let exec = execution_limits(&limits);
         assert_eq!(exec.max_commands, 1_000);
-        assert_eq!(exec.timeout, Duration::from_secs(30));
+        assert_eq!(exec.timeout, Duration::from_secs(120));
         let session = session_limits(&limits);
         assert_eq!(session.max_total_commands, 100_000);
     }

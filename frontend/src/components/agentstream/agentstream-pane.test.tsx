@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { AgentstreamPane } from "./agentstream-pane.tsx";
@@ -62,8 +62,21 @@ describe("AgentstreamPane dividers and striping", () => {
     const { container } = render(<AgentstreamPane />);
     const rows = [...container.querySelectorAll('[data-dock-turn="turn-1"] [data-dock-row]')];
     expect(rows.length).toBe(3);
-    expect(rows[0].classList.contains("bg-muted/70")).toBe(false);
-    expect(rows[1].classList.contains("bg-muted/70")).toBe(true);
-    expect(rows[2].classList.contains("bg-muted/70")).toBe(false);
+    expect(rows[0].classList.contains("bg-muted")).toBe(false);
+    expect(rows[1].classList.contains("bg-muted")).toBe(true);
+    expect(rows[2].classList.contains("bg-muted")).toBe(false);
+  });
+
+  it("expands the request viewer flush with the row, without indentation", () => {
+    const request: Event = {
+      ...makeEvent(1, "turn-1"),
+      type: "llm.request",
+      data: { callId: "c1", messages: [{ role: "user", content: "hi" }] },
+    };
+    useAgentstreamStore.setState({ records: [request] });
+    const { container } = render(<AgentstreamPane />);
+    fireEvent.click(container.querySelector("[data-dock-row] button")!);
+    const viewer = container.querySelector("[data-call-viewer]")!;
+    expect(viewer.parentElement!.className.includes("ml-8")).toBe(false);
   });
 });

@@ -401,7 +401,7 @@ complexity_ceiling = "very_high"
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/llm.toml");
         let cfg = LlmConfig::load(&path).expect("config/llm.toml must parse");
         assert!(!cfg.models.is_empty(), "the catalog must not be empty");
-        assert_eq!(cfg.max_tokens_for(Purpose::Converse), 4096);
+        assert_eq!(cfg.max_tokens_for(Purpose::Converse), 16384);
         assert_eq!(cfg.defaults.timeout_ms, 0);
         assert_eq!(cfg.defaults.idle_timeout_ms, 300_000);
     }

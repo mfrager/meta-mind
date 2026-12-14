@@ -33,14 +33,15 @@ use tokio_util::sync::CancellationToken;
 /// Maximum accepted command size in bytes (mirrors the backend gate).
 const MAX_COMMAND_BYTES: usize = 256 * 1024;
 
-/// Maximum per-call timeout override in milliseconds (mirrors the backend).
-const MAX_TIMEOUT_MS: u64 = 300_000;
+/// Maximum per-call timeout in milliseconds (Freehand Appendix B: the model
+/// sets 1-86400 s per command; the outer wall-clock stays the only host kill).
+const MAX_TIMEOUT_MS: u64 = 86_400_000;
 
 /// The run-scoped tool executor.
 ///
-/// `bash` dispatches to the environment manager; the six substrate tools
-/// dispatch to the [`ToolRouter`][mm_substrate::ToolRouter] when one is
-/// attached (Phase 5 loop integration). Substrate calls carry the run's
+/// `bash` dispatches to the environment manager; the `being` / `playbook`
+/// shell CLIs inside `bash` dispatch to the substrate router when one is
+/// attached (Phase 2 bash-only cutover). Substrate calls carry the run's
 /// session/turn/run ids so the router can journal `internal.action`.
 pub struct CoordinatorToolExecutor {
     manager: Arc<dyn EnvironmentManager>,
@@ -127,7 +128,7 @@ fn parse_bash_args(value: &serde_json::Value) -> Result<BashArgs, String> {
         .as_object()
         .ok_or_else(|| "bash arguments must be an object".to_owned())?;
     for key in object.keys() {
-        if !matches!(key.as_str(), "command" | "cwd" | "timeout_ms") {
+        if !matches!(key.as_str(), "command" | "cwd" | "timeout_ms" | "timeout_s") {
             return Err(format!("unexpected bash argument: `{key}`"));
         }
     }
@@ -151,7 +152,16 @@ fn parse_bash_args(value: &serde_json::Value) -> Result<BashArgs, String> {
         })
         .transpose()?
         .filter(|cwd| !cwd.is_empty());
-    let timeout_ms = object
+    let timeout_s = object
+        .get("timeout_s")
+        .map(|value| {
+            value
+                .as_u64()
+                .filter(|secs| (1..=86_400).contains(secs))
+                .ok_or_else(|| "bash `timeout_s` must be an integer in 1..=86400".to_owned())
+        })
+        .transpose()?;
+    let legacy_ms = object
         .get("timeout_ms")
         .map(|value| {
             value
@@ -162,6 +172,9 @@ fn parse_bash_args(value: &serde_json::Value) -> Result<BashArgs, String> {
                 })
         })
         .transpose()?;
+    let timeout_ms = timeout_s
+        .and_then(|secs| secs.checked_mul(1_000))
+        .or(legacy_ms);
     Ok(BashArgs {
         command: command.to_owned(),
         cwd,
@@ -206,48 +219,22 @@ impl ToolExecutor for CoordinatorToolExecutor {
         {
             return Ok(cached);
         }
-        // Phase 5: the six substrate tools dispatch to the router (when
-        // attached) with the run's session/turn/run ids for journaling.
-        // Policy is enforced here as well as in loop middleware so direct
-        // executor callers get the same default-deny axes.
+        // Phase 2 cutover: the model spec is `bash`-only. Direct substrate
+        // tool calls are no longer a model surface: the router/registry
+        // stay as executors behind the `being` / `playbook` shell CLIs
+        // below, never as tools. A direct substrate call is a typed
+        // refusal so the model learns the shell spelling.
         if mm_substrate::is_substrate_tool(&call.name) {
-            let Some(router) = self.substrate.clone() else {
-                return Ok(ToolResult {
-                    tool_call_id: call.id.clone(),
-                    ok: false,
-                    payload: serde_json::json!({"tool": call.name}),
-                    error: Some(format!(
-                        "substrate tool `{}` unavailable: no router attached",
-                        call.name
-                    )),
-                    log: None,
-                });
-            };
-            match self.policy.decide(&call.name, &call.arguments).await? {
-                PolicyDecision::Allow => {}
-                PolicyDecision::Deny { reason } => {
-                    return Ok(denied(&call.id, reason));
-                }
-                PolicyDecision::RequireApproval { reason } => {
-                    return Ok(denied(
-                        &call.id,
-                        format!("requires approval (no approver in v1): {reason}"),
-                    ));
-                }
-            }
-            let ctx = mm_substrate::CallCtx {
-                session_id: self.sub_session.clone(),
-                turn_id: self.sub_turn.clone(),
-                run_id: self.sub_run.clone(),
+            return Ok(ToolResult {
                 tool_call_id: call.id.clone(),
-                role: mm_substrate::Role::Llm,
-            };
-            let result = router.execute(&call.name, &call.arguments, &ctx).await;
-            self.completed
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .insert(call.idempotency_key.clone(), result.clone());
-            return Ok(result);
+                ok: false,
+                payload: serde_json::json!({"tool": call.name}),
+                error: Some(format!(
+                    "substrate tool `{}` retired: use the `bash` shell CLIs (being …, playbook …)",
+                    call.name
+                )),
+                log: None,
+            });
         }
         if call.name != "bash" {
             return Ok(ToolResult {
@@ -270,6 +257,69 @@ impl ToolExecutor for CoordinatorToolExecutor {
                 });
             }
         };
+        // Single-`bash` collapse (Phase 2 cutover): `being …` / `playbook …` /
+        // `harness …` spellings route to the same substrate backends through
+        // the attached router — one tool reaching everything. Anything
+        // else falls through to the shell.
+        match mm_substrate::shell_cli::parse_command(&args.command) {
+            Some(Ok(mm_substrate::shell_cli::ShellCommand::HarnessStatus)) => {
+                return Ok(ToolResult {
+                    tool_call_id: call.id.clone(),
+                    ok: true,
+                    payload: mm_substrate::shell_cli::harness_status(),
+                    error: None,
+                    log: None,
+                });
+            }
+            Some(Ok(mm_substrate::shell_cli::ShellCommand::Substrate { tool, args })) => {
+                match self.policy.decide(&tool, &args).await? {
+                    PolicyDecision::Allow => {}
+                    PolicyDecision::Deny { reason } => {
+                        return Ok(denied(&call.id, reason));
+                    }
+                    PolicyDecision::RequireApproval { reason } => {
+                        return Ok(denied(
+                            &call.id,
+                            format!("requires approval (no approver in v1): {reason}"),
+                        ));
+                    }
+                }
+                let Some(router) = self.substrate.clone() else {
+                    return Ok(ToolResult {
+                        tool_call_id: call.id.clone(),
+                        ok: false,
+                        payload: serde_json::json!({"tool": tool}),
+                        error: Some(format!(
+                            "shell CLI `{tool}` unavailable: no router attached"
+                        )),
+                        log: None,
+                    });
+                };
+                let ctx = mm_substrate::CallCtx {
+                    session_id: self.sub_session.clone(),
+                    turn_id: self.sub_turn.clone(),
+                    run_id: self.sub_run.clone(),
+                    tool_call_id: call.id.clone(),
+                    role: mm_substrate::Role::Llm,
+                };
+                let result = router.execute(&tool, &args, &ctx).await;
+                self.completed
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .insert(call.idempotency_key.clone(), result.clone());
+                return Ok(result);
+            }
+            Some(Err(error)) => {
+                return Ok(ToolResult {
+                    tool_call_id: call.id.clone(),
+                    ok: false,
+                    payload: serde_json::json!({"tool": "bash"}),
+                    error: Some(error),
+                    log: None,
+                });
+            }
+            None => {}
+        }
         match self.policy.decide(&call.name, &call.arguments).await? {
             PolicyDecision::Allow => {}
             PolicyDecision::Deny { reason } => return Ok(denied(&call.id, reason)),

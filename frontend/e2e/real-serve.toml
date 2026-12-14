@@ -1,0 +1,22 @@
+# Fixture config for the real-serve Playwright project (`primitive-real`).
+# Never used by production: the webServer boots `mm-serve --config` with
+# this file plus `--data-dir` and `--port` overrides. The dummy `model` is
+# never called — primitive turns run the deterministic echo executor and
+# the heuristic trigger fires on `then` joins, so no provider is needed
+# (the binary still requires `OPENAI_BASE_URL` + `OPENAI_API_KEY` to be
+# set at boot; point them at dummies, e.g. `http://127.0.0.1:1`).
+
+model = "e2e-dummy"
+
+[being]
+being_name = "E2E Being"
+user_name = "E2E User"
+
+[primitive]
+enabled = true
+mode = "host_heuristic"
+node_timeout_ms = 30000
+revision_rounds = 1
+suppressed_terms = ["blocked-contact"]
+approval_terms = []
+catalog_top_m = 3

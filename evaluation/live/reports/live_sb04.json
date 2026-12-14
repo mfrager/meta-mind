@@ -1,0 +1,12 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb04_gauntlet.json",
+      "id": "sb04_gauntlet",
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "sb04",
+  "provider": "configured"
+}

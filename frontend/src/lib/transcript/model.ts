@@ -4,6 +4,13 @@ import type { Event, EventType } from "@/lib/wire/agentstream.ts";
 const KNOWN_EVENT_TYPES = [
   "session.started",
   "session.ended",
+  "turn.started",
+  "turn.completed",
+  "turn.failed",
+  "pass.started",
+  "pass.completed",
+  "pass.failed",
+  "pass.retry",
   "prompt.rendered",
   "llm.request",
   "llm.delta",
@@ -24,6 +31,11 @@ const KNOWN_EVENT_TYPES = [
   "run.completed",
   "run.failed",
   "run.cancelled",
+  "primitive.graph_snapshot",
+  "primitive.node_started",
+  "primitive.node_finished",
+  "primitive.edge_traffic",
+  "primitive.revision",
 ] as const satisfies readonly EventType[];
 
 /**
@@ -106,6 +118,20 @@ export function recordSummary(event: Event): string {
     return `${str(data.strategy) ?? str(data.pass) ?? "prompt"}${str(data.instanceId) ? ` · ${str(data.instanceId)}` : ""}${str(data.hash) ? ` · ${str(data.hash)?.slice(0, 12)}` : ""}`;
   }
   switch (event.type) {
+    case "turn.started":
+      return str(data.text) ?? str(data.userInput) ?? "turn started";
+    case "turn.completed":
+      return str(data.reply) ?? `turn · ${str(data.termination) ?? "done"}`;
+    case "turn.failed":
+      return str(data.error) ?? str(data.kind) ?? "turn failed";
+    case "pass.started":
+      return `${str(data.pass) ?? "pass"} · attempt ${num(data.attempt) ?? 1} started`;
+    case "pass.completed":
+      return `${str(data.pass) ?? "pass"} · attempt ${num(data.attempt) ?? 1} · ${str(data.finished) ?? "done"}`;
+    case "pass.failed":
+      return `${str(data.pass) ?? "pass"} · attempt ${num(data.attempt) ?? 1} · ${str(data.error) ?? "failed"}`;
+    case "pass.retry":
+      return `${str(data.pass) ?? "pass"} · retry ${num(data.attempt) ?? 0}→${num(data.nextAttempt) ?? 0} · ${str(data.reason) ?? ""}`.trim();
     case "session.started":
       return str(data.title) ?? `session ${event.sessionId.slice(0, 8)}`;
     case "session.ended":
@@ -123,8 +149,14 @@ export function recordSummary(event: Event): string {
     }
     case "llm.delta":
       return str(data.text) ?? "";
-    case "llm.response":
-      return `${str(data.model) ?? ""} · ${num(data.latencyMs) ?? 0} ms · ${str(data.text)?.slice(0, 80) ?? "(tool call)"}`;
+    case "llm.response": {
+      const text = str(data.text)?.trim() ?? "";
+      const calls = list((data as { toolCalls?: unknown }).toolCalls);
+      const snippet = text.slice(0, 80);
+      if (snippet) return `${str(data.model) ?? ""} · ${num(data.latencyMs) ?? 0} ms · ${snippet}`;
+      if (calls.length > 0) return `${str(data.model) ?? ""} · ${num(data.latencyMs) ?? 0} ms · (${calls.length} tool call${calls.length === 1 ? "" : "s"})`;
+      return `${str(data.model) ?? ""} · ${num(data.latencyMs) ?? 0} ms · (empty)`;
+    }
     case "llm.error":
       return `${str(data.kind) ?? "error"} · ${str(data.message) ?? ""}`;
     case "tool.call":

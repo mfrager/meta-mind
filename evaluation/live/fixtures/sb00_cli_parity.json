@@ -1,0 +1,15 @@
+{
+  "eval": "sb00_cli_parity",
+  "goldens": [
+    "being invoke '{\"capability\": \"memory.store\", \"input\": {\"text\": \"hi\"}}'",
+    "playbook consult 'summarize the timeline'",
+    "harness status"
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "model_lines": [
+    "being invoke '{\"capability\": \"memory.store\", \"input\": {\"text\": \"hi\"}}'",
+    "playbook consult 'summarize the timeline'",
+    "harness status"
+  ],
+  "total_cost_micros": 12500
+}

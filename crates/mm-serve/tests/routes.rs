@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 fn script() -> Vec<ScriptedResponse> {
+    // Unflagged turns run the regular loop directly: the first call serves
+    // the loop, and the model itself decides whether the playbook fits.
     vec![ScriptedResponse::text("The deploy finished at 14:02.")]
 }
 
@@ -154,7 +156,9 @@ async fn a_turn_is_accepted_and_its_jsonl_is_served() {
     assert_eq!(started["data"]["text"], "answer the question");
     let request = events
         .iter()
-        .find(|event| event["type"] == "llm.request")
+        .find(|event| {
+            event["type"] == "llm.request" && !event["data"]["tools"].as_array().unwrap().is_empty()
+        })
         .expect("gateway journals the model request");
     assert!(request["data"]["messages"].as_array().unwrap().len() > 1);
     assert!(!request["data"]["tools"].as_array().unwrap().is_empty());

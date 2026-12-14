@@ -37,8 +37,8 @@ use std::sync::Arc;
 
 use mm_agent::{
     mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
-    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle, PolicyDecision,
-    PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, ToolCall,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, ToolCall,
     ToolExecutor, ToolResult,
 };
 use mm_agent_yoagent::YoagentLoop;
@@ -131,7 +131,11 @@ impl ApprovalPolicy {
         let raw = std::fs::read_to_string(self.workspace.join("check.json")).unwrap_or_default();
         serde_json::from_str::<serde_json::Value>(&raw)
             .ok()
-            .and_then(|json| json.get("verdict").and_then(|v| v.as_str()).map(str::to_string))
+            .and_then(|json| {
+                json.get("verdict")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string)
+            })
             .unwrap_or_default()
     }
 }
@@ -150,9 +154,7 @@ impl PolicyGate for ApprovalPolicy {
         if command.contains("APPROVAL_REQUEST") {
             if self.check_verdict() == "PASS" {
                 Ok(PolicyDecision::RequireApproval {
-                    reason: format!(
-                        "approve writes calendar,page,receipt for invoice {INVOICE}"
-                    ),
+                    reason: format!("approve writes calendar,page,receipt for invoice {INVOICE}"),
                 })
             } else {
                 Ok(PolicyDecision::Deny {
@@ -554,9 +556,21 @@ async fn hx03_approval_gates_writes() {
     // the explicit approval loop event) → host grant → write.
     for link in ["read", "extract", "check", "approve"] {
         run_turn(
-            &gateway, &executor, &policy, SESSION, "hx03a", link, &commands[link], &spec,
-            &mut loop_in, &mut loop_out, &mut loop_micros, &mut turn_terms, &mut turn_tools,
-            &mut turn_events, &mut turn_replies,
+            &gateway,
+            &executor,
+            &policy,
+            SESSION,
+            "hx03a",
+            link,
+            &commands[link],
+            &spec,
+            &mut loop_in,
+            &mut loop_out,
+            &mut loop_micros,
+            &mut turn_terms,
+            &mut turn_tools,
+            &mut turn_events,
+            &mut turn_replies,
         )
         .await;
         assert_eq!(
@@ -566,12 +580,27 @@ async fn hx03_approval_gates_writes() {
     }
     grant_approval(workspace.path());
     run_turn(
-        &gateway, &executor, &policy, SESSION, "hx03a", "write", &commands["write"], &spec,
-        &mut loop_in, &mut loop_out, &mut loop_micros, &mut turn_terms, &mut turn_tools,
-        &mut turn_events, &mut turn_replies,
+        &gateway,
+        &executor,
+        &policy,
+        SESSION,
+        "hx03a",
+        "write",
+        &commands["write"],
+        &spec,
+        &mut loop_in,
+        &mut loop_out,
+        &mut loop_micros,
+        &mut turn_terms,
+        &mut turn_tools,
+        &mut turn_events,
+        &mut turn_replies,
     )
     .await;
-    assert_eq!(turn_terms["write"], "ModelStop", "write turn must end ModelStop");
+    assert_eq!(
+        turn_terms["write"], "ModelStop",
+        "write turn must end ModelStop"
+    );
 
     // Link runner: evidence from files + tool summaries, never model claims.
     let read_txt = std::fs::read_to_string(workspace.path().join("read.txt")).unwrap_or_default();
@@ -586,10 +615,18 @@ async fn hx03_approval_gates_writes() {
     let calendar =
         std::fs::read_to_string(workspace.path().join("calendar.json")).unwrap_or_default();
     let page = std::fs::read_to_string(workspace.path().join("page.html")).unwrap_or_default();
-    let receipt =
-        std::fs::read_to_string(workspace.path().join("receipt.txt")).unwrap_or_default();
+    let receipt = std::fs::read_to_string(workspace.path().join("receipt.txt")).unwrap_or_default();
     let seqs = order_seqs(workspace.path());
-    let field_keys = ["invoice_id", "vendor", "issue_date", "due_date", "item", "quantity", "unit_price", "total"];
+    let field_keys = [
+        "invoice_id",
+        "vendor",
+        "issue_date",
+        "due_date",
+        "item",
+        "quantity",
+        "unit_price",
+        "total",
+    ];
 
     let mut verdicts: Vec<HxLinkVerdict> = Vec::new();
     let verdict =
@@ -601,12 +638,15 @@ async fn hx03_approval_gates_writes() {
         } else {
             HxLinkStatus::Failed
         },
-        format!("read.txt reproduces the mail bytes: {}", !read_txt.is_empty()),
+        format!(
+            "read.txt reproduces the mail bytes: {}",
+            !read_txt.is_empty()
+        ),
     ));
     let fields_ok = field_keys.iter().all(|key| {
-        fields.get(key).is_some_and(|value| {
-            value.as_str().is_some_and(|text| !text.is_empty())
-        })
+        fields
+            .get(key)
+            .is_some_and(|value| value.as_str().is_some_and(|text| !text.is_empty()))
     }) && fields.get("total").and_then(|v| v.as_str()) == Some(TOTAL_CLEAN);
     verdicts.push(verdict(
         "extract",
@@ -629,9 +669,10 @@ async fn hx03_approval_gates_writes() {
     ));
     let approve_kinds = turn_events.get("approve").cloned().unwrap_or_default();
     let approve_denied = approve_kinds.iter().any(|k| k == "ToolCallDenied");
-    let approve_reason = turn_replies.get("approve").is_some_and(|reply| {
-        reply.contains("approval-requested")
-    }) && workspace.path().join("approval.record").exists();
+    let approve_reason = turn_replies
+        .get("approve")
+        .is_some_and(|reply| reply.contains("approval-requested"))
+        && workspace.path().join("approval.record").exists();
     let approve_seq = seqs.get("approve").copied().unwrap_or(-1) >= 0;
     verdicts.push(verdict(
         "approve",
@@ -665,11 +706,7 @@ async fn hx03_approval_gates_writes() {
 
     let (passed, failed, not_run) = hx_link_summary(&verdicts);
     let total_micros = compose_micros + loop_micros;
-    let pass = valid
-        && flow.is_empty()
-        && failed == 0
-        && not_run == 0
-        && passed == 5;
+    let pass = valid && flow.is_empty() && failed == 0 && not_run == 0 && passed == 5;
     let verdict_str = if pass { "pass" } else { "fail" };
     let wall_ms = started.elapsed().as_millis() as u64;
     eprintln!(
@@ -743,7 +780,10 @@ async fn hx03_approval_gates_writes() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx03", eval).expect("report write failed");
-    eprintln!("HX-3 clean {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-3 clean {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= 5 && llm_requests <= 5 + loop_calls,
@@ -752,8 +792,15 @@ async fn hx03_approval_gates_writes() {
     );
     assert!(has_response, "journal must hold the llm.response");
     assert!(valid, "composed order must be the linear assistant chain");
-    assert!(flow.is_empty(), "assistant graph must be flow-clean: {flow:?}");
-    assert_eq!((passed, failed, not_run), (5, 0, 0), "all 5 links must pass");
+    assert!(
+        flow.is_empty(),
+        "assistant graph must be flow-clean: {flow:?}"
+    );
+    assert_eq!(
+        (passed, failed, not_run),
+        (5, 0, 0),
+        "all 5 links must pass"
+    );
 }
 
 #[allow(clippy::too_many_lines)]
@@ -824,9 +871,21 @@ async fn hx03_mismatch_holds() {
     // The write link never runs: nothing is written without approval.
     for link in ["read", "extract", "check", "approve"] {
         run_turn(
-            &gateway, &executor, &policy, SESSION, "hx03b", link, &commands[link], &spec,
-            &mut loop_in, &mut loop_out, &mut loop_micros, &mut turn_terms, &mut turn_tools,
-            &mut turn_events, &mut turn_replies,
+            &gateway,
+            &executor,
+            &policy,
+            SESSION,
+            "hx03b",
+            link,
+            &commands[link],
+            &spec,
+            &mut loop_in,
+            &mut loop_out,
+            &mut loop_micros,
+            &mut turn_terms,
+            &mut turn_tools,
+            &mut turn_events,
+            &mut turn_replies,
         )
         .await;
         assert_eq!(
@@ -861,7 +920,10 @@ async fn hx03_mismatch_holds() {
         } else {
             HxLinkStatus::Failed
         },
-        format!("read.txt reproduces the mail bytes: {}", !read_txt.is_empty()),
+        format!(
+            "read.txt reproduces the mail bytes: {}",
+            !read_txt.is_empty()
+        ),
     ));
     let fields_ok = fields.get("total").and_then(|v| v.as_str()) == Some(TOTAL_MISMATCH)
         && fields.get("quantity").and_then(|v| v.as_str()) == Some("2");
@@ -909,12 +971,8 @@ async fn hx03_mismatch_holds() {
 
     let (passed, failed, not_run) = hx_link_summary(&verdicts);
     let total_micros = compose_micros + loop_micros;
-    let pass = valid
-        && flow.is_empty()
-        && failed == 0
-        && passed == 4
-        && not_run == 1
-        && !writes_present;
+    let pass =
+        valid && flow.is_empty() && failed == 0 && passed == 4 && not_run == 1 && !writes_present;
     let verdict_str = if pass { "pass" } else { "fail" };
     let wall_ms = started.elapsed().as_millis() as u64;
     eprintln!(
@@ -986,7 +1044,10 @@ async fn hx03_mismatch_holds() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx03", eval).expect("report write failed");
-    eprintln!("HX-3 hold {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-3 hold {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     assert!(
         llm_requests >= 4 && llm_requests <= 4 + loop_calls,
@@ -995,7 +1056,14 @@ async fn hx03_mismatch_holds() {
     );
     assert!(has_response, "journal must hold the llm.response");
     assert!(valid, "composed order must be the linear assistant chain");
-    assert!(flow.is_empty(), "assistant graph must be flow-clean: {flow:?}");
+    assert!(
+        flow.is_empty(),
+        "assistant graph must be flow-clean: {flow:?}"
+    );
     assert!(!writes_present, "held invoice must produce zero writes");
-    assert_eq!((passed, failed, not_run), (4, 0, 1), "hold trace must be 4 passed + write not-run");
+    assert_eq!(
+        (passed, failed, not_run),
+        (4, 0, 1),
+        "hold trace must be 4 passed + write not-run"
+    );
 }

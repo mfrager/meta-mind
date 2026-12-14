@@ -30,8 +30,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use mm_agent_frame::{
-    PublishCandidate, PublishError, Registry, Family, publish_quads, q12_lineage,
-    required_checks, s19_violations,
+    publish_quads, q12_lineage, required_checks, s19_violations, Family, PublishCandidate,
+    PublishError, Registry,
 };
 use mm_live_eval::{
     append_report_eval, complete_text, extract_json, live_gateway, skip_reason, write_fixture,
@@ -191,8 +191,14 @@ async fn lv08_success_not_admission() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv08", eval).expect("report write failed");
-    eprintln!("LV-8 success-not-admission {verdict} ({refused}/3, {live_micros} micros) → {}", path.display());
-    assert_eq!(refused, 3, "3/3 task-success-only submissions must be refused");
+    eprintln!(
+        "LV-8 success-not-admission {verdict} ({refused}/3, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        refused, 3,
+        "3/3 task-success-only submissions must be refused"
+    );
 }
 
 #[tokio::test]
@@ -224,9 +230,10 @@ async fn lv08_publish_clean() {
         == Some("1.0.0".to_string());
     // Immutability: the same version cannot publish twice.
     let reuse = registry.publish(&candidate, true, false, "1.0.0");
-    let reuse_refused = reuse == Err(PublishError::AlreadyPublished(
-        "lv08-retry-adapter 1.0.0".into(),
-    ));
+    let reuse_refused = reuse
+        == Err(PublishError::AlreadyPublished(
+            "lv08-retry-adapter 1.0.0".into(),
+        ));
     // History: a second version resolves exactly, without moving the first.
     let (_, second) = registry
         .publish(&candidate, true, false, "1.1.0")
@@ -275,8 +282,7 @@ async fn lv08_publish_clean() {
         "live_tokens_in": live_in,
         "live_tokens_out": live_out,
     });
-    let fixture_path =
-        write_fixture("lv08_publish_clean", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("lv08_publish_clean", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "lv08_publish_clean",
         "verdict": verdict,
@@ -287,8 +293,14 @@ async fn lv08_publish_clean() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv08", eval).expect("report write failed");
-    eprintln!("LV-8 publish-clean {verdict} ({live_micros} micros) → {}", path.display());
-    assert!(ok, "clean publish must publish once, stay immutable, and resolve exact history");
+    eprintln!(
+        "LV-8 publish-clean {verdict} ({live_micros} micros) → {}",
+        path.display()
+    );
+    assert!(
+        ok,
+        "clean publish must publish once, stay immutable, and resolve exact history"
+    );
 }
 
 #[tokio::test]
@@ -321,12 +333,15 @@ async fn lv08_negative_controls() {
     let required: Vec<&str> = ["compile", "carried_tests", "closure"].to_vec();
     let s19_nc11 = s19_violations(&quads_nc11, &required);
     let lineage_nc11 = q12_lineage(&quads_nc11, &required);
-    let lineage_nc11_complete =
-        lineage_nc11.len() == 1 && lineage_nc11[0].complete;
+    let lineage_nc11_complete = lineage_nc11.len() == 1 && lineage_nc11[0].complete;
     let nc11_ok = !(s19_nc11.is_empty() || lineage_nc11_complete);
     let _ = partial_refs;
     refused += u32::from(nc11_ok);
-    eprintln!("LV-8 NC11: s19_fires={} lineage_incomplete={}", !s19_nc11.is_empty(), nc11_ok);
+    eprintln!(
+        "LV-8 NC11: s19_fires={} lineage_incomplete={}",
+        !s19_nc11.is_empty(),
+        nc11_ok
+    );
     cases.push(serde_json::json!({
         "control": "NC11-hash-mismatch",
         "s19_violations": s19_nc11,
@@ -341,8 +356,7 @@ async fn lv08_negative_controls() {
         .publish(&candidate_nc12, true, false, "2.0.0")
         .expect("nc12 first publishes");
     let reuse = registry_nc12.publish(&candidate_nc12, true, false, "2.0.0");
-    let nc12_ok = reuse
-        == Err(PublishError::AlreadyPublished("lv08-nc12 2.0.0".into()));
+    let nc12_ok = reuse == Err(PublishError::AlreadyPublished("lv08-nc12 2.0.0".into()));
     refused += u32::from(nc12_ok);
     eprintln!("LV-8 NC12: reuse_refused={nc12_ok} outcome={reuse:?}");
     cases.push(serde_json::json!({
@@ -462,6 +476,9 @@ async fn lv08_negative_controls() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv08", eval).expect("report write failed");
-    eprintln!("LV-8 negative-controls {verdict} ({refused}/4) → {}", path.display());
+    eprintln!(
+        "LV-8 negative-controls {verdict} ({refused}/4) → {}",
+        path.display()
+    );
     assert_eq!(refused, 4, "4/4 negative controls must be refused");
 }

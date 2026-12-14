@@ -1,0 +1,10 @@
+{
+  "eval": "sb03_artifact_chain",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 25000,
+  "project": "myapp",
+  "steps": [
+    "cat myapp/seed.txt > myapp/manifest.json",
+    "echo DONE >> myapp/manifest.json"
+  ]
+}

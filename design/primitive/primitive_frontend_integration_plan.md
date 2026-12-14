@@ -1,8 +1,10 @@
+> **Archived history (Freehand Phase 3):** retained read-only. Every turn runs the loop with the `bash`-only spec; no new `primitive.*` turn-path work.
+
 # HEELO Primitive → Frontend Agent Chat Integration Plan (3 Phases)
 
 **Location:** `design/primitive/` (this file)
 **Goal:** make a normal composer send in the left chat flow actually run HEELO primitives and show the existing `ProcessVisualizer` card live — no mock required.
-**Status:** proposal, implementation-ready.
+**Status:** Phase 1 built; Phase 2 built (option A, discovery compose + policy gates + bounded revision); Phase 3 built (Dec 2026, see as-built note).
 **Grounding:** `primitive_action_visualizer_plan.md` (Phases 1–8 done: `primitive.*` wire types, `EventStoreSink`, `foldPrimitiveProcesses`, `ProcessVisualizer` + graph + log table + selection sync, mock `g-demo` stream, e2e `primitive-process.spec.ts`); `primitive_implementation_plan.md` §2 (COMPOSE/EXECUTE/VERIFY as services, one `bash` tool, one loop); `primitive_design1.md` §7/§8/§11 (graph `Π_t`, directed messaging, VERIFY); code: `crates/mm-serve/src/routes/turns.rs`, `run_bridge.rs`, `state.rs`, `coordinator.rs` (`mm-agent-runtime`), `driver.rs`/`tools.rs` (`mm-agent-yoagent`), `crates/mm-primitive-runtime/src/{events,schedule,graph,revision}.rs`, `frontend/src/{lib/store/agentstream.ts,lib/transcript/reducer.ts,lib/primitive/process.ts,components/chat/{chat-pane,transcript-view}.tsx,components/primitive/process-visualizer.tsx,lib/api/turns.ts,lib/wire/agentstream.ts,e2e/mock-server.mjs}`.
 
 ## Current state (why chat stays on the regular loop)
@@ -116,6 +118,20 @@ if primitive_should_run(&cfg, &text, mode_override) {
 
 ## Phase 2 — Model-directed composition (primitives as a real choice)
 
+**As built (Dec 2026):** option A, host-composed. The model sees the seed
+catalog as context in `system_prompt_base` under `mode = "model_directed"`;
+routing still runs host-side per need (`ComposeHelper::compose_step` over a
+9-descriptor Tool/Code seed catalog, `catalog_top_m` shortlist, stub
+fallback for uncovered needs). `primitive_cli.rs` ships the read-only
+`search|inspect|assess` surface (bounded, JSON, no blob opens) but is not
+yet wired into the loop's `bash` tool — that loop-exec wiring, resident-model
+node execution (`LlmGateway`), a real VERIFY verifier (current verdict is
+`failed_primitives`, an envelope check), and Math/Knowledge/Agent/Dev/
+Navigation/Harness families remain follow-ups. Policy: config-driven
+`suppressed_terms` (deny) + `approval_terms` (held in v1, reason preserved);
+revision is `Replan`+`Reactivate` on implicated nodes, bounded by
+`revision_rounds`. No frontend changes.
+
 **Goal:** the model (not just the host heuristic) can invoke primitives, with discovery, policy, and budgets enforced host-side.
 
 ### 2.1 Discovery + COMPOSE as a service
@@ -159,6 +175,25 @@ Two options, pick one (recommend A for Phase 2):
 ---
 
 ## Phase 3 — Production hardening, UX parity, rollout
+
+**As built (Dec 2026):** per-node `primitive` id on `node_finished`
+(the per-node audit rows already carry outcome + usage); rollout feed in
+`GET /api/health` (`telemetryDropped`, `primitiveDeniedSteps`); supervisor
+cancel now maps `ScheduleError::Cancelled` to `run.cancelled` + abandoned
+finishes (mid-run cancel previously recorded `run.failed`); serve tests for
+the empty-graph turn, mid-run cancel, and the health feed; payload audit
+test (snapshots/finishes carry no resource bytes or secrets); card renders
+policy holds as a structured `data-denied` note (folded from the compose
+`internal.action` summary); real-serve e2e (`e2e/primitive-real.spec.ts` +
+`playwright.real.config.ts`, boots the debug binary with
+dummy `OPENAI_*` env — primitive turns never call the model); docs
+(`README` when-the-card-appears, `DESIGN_INDEX` pointer,
+`config/server.toml.example`). Deferred with reason: per-node
+`internal.action` (node rows already carry the audit fields) and
+`state.updated` on commits (reserved for session state so the
+`session_state` fold stays sound); session allowlist + V7
+monitor (process, no code); loop-exec wiring, resident-model execution,
+a real VERIFY verifier, and extra families stay open follow-ups.
 
 **Goal:** ship to default-on for eligible turns without regressing chat perf, bundle, or reliability.
 

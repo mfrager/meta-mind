@@ -1,0 +1,5 @@
+{
+  "eval": "sb04_gauntlet",
+  "micros": 15000,
+  "model": "nvidia/nemotron-3-ultra-550b-a55b"
+}

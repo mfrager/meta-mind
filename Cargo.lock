@@ -1942,7 +1942,11 @@ dependencies = [
  "mm-primitive-registry",
  "mm-primitive-runtime",
  "mm-primitive-verify",
+ "mm-prompt",
+ "mm-runtime-bashkit",
  "mm-runtime-environment",
+ "mm-serve",
+ "mm-substrate",
  "mm-tool-frame",
  "serde",
  "serde_json",
@@ -2020,6 +2024,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "ulid 2.0.1",
 ]
@@ -2072,6 +2077,7 @@ dependencies = [
  "cubecast",
  "futures",
  "insta",
+ "mm-agentstream",
  "mm-primitive-core",
  "mm-primitive-discovery",
  "mm-primitive-messaging",
@@ -2085,6 +2091,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
+ "tracing",
  "ulid 2.0.1",
 ]
 
@@ -2233,6 +2240,12 @@ dependencies = [
  "mm-graph",
  "mm-llm",
  "mm-plugin-abi",
+ "mm-primitive-core",
+ "mm-primitive-discovery",
+ "mm-primitive-messaging",
+ "mm-primitive-registry",
+ "mm-primitive-runtime",
+ "mm-prompt",
  "mm-runtime-bashkit",
  "mm-runtime-container",
  "mm-runtime-environment",

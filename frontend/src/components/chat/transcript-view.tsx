@@ -1,10 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
+import { ProcessVisualizer } from "@/components/primitive/process-visualizer.tsx";
 import type { PassView, TranscriptItem } from "@/lib/transcript/reducer.ts";
+import { itemKey } from "@/lib/transcript/reducer.ts";
 
 // Split out of the entry bundle: the reply upgrades from plain text to
 // formatted markdown as soon as this chunk arrives.
-const ReplyMarkdown = lazy(() => import("@/components/chat/reply-markdown.tsx"));
+const ReplyMarkdown = lazy(
+  () => import("@/components/chat/reply-markdown.tsx"),
+);
 
 /**
  * The transcript is a view of the event stream: user bubbles come from
@@ -40,11 +44,13 @@ export function TranscriptView({
       className="h-full overflow-auto p-3"
     >
       {items.length === 0 ? (
-        <p className="text-muted-foreground text-sm">Ask Metamind anything. Every step appears in the log below.</p>
+        <p className="text-muted-foreground text-sm">
+          Ask Metamind anything. Every step appears in the log below.
+        </p>
       ) : null}
       <div className="space-y-3">
         {items.map((item) => (
-          <Item key={`${item.kind}:${item.id}`} item={item} />
+          <Item key={itemKey(item)} item={item} />
         ))}
         {pending.map((entry) => (
           <div key={`pending:${entry.key}`} className="flex justify-end">
@@ -76,12 +82,18 @@ function Item({ item }: { item: TranscriptItem }) {
   }
   if (item.kind === "passes") {
     return (
-      <article data-item="passes" className="border-border space-y-1 rounded-md border p-2">
-        {item.passes.map((pass) => (
-          <PassRow key={`${pass.pass}:${pass.attempt}`} pass={pass} />
+      <article
+        data-item="passes"
+        className="border-border space-y-1 rounded-md border p-2"
+      >
+        {item.passes.map((pass, index) => (
+          <PassRow key={`${pass.pass}:${pass.attempt}:${pass.callId ?? index}`} pass={pass} />
         ))}
       </article>
     );
+  }
+  if (item.kind === "primitive-process") {
+    return <ProcessVisualizer turnId={item.id} graphId={item.graphId} />;
   }
   if (item.kind === "assistant") {
     // Main reply only: Streamdown renders the markdown. The thinking stream
@@ -90,7 +102,9 @@ function Item({ item }: { item: TranscriptItem }) {
       <div data-item={`assistant:${item.text}`} className="min-w-0">
         <div className="markdown-body text-sm">
           <Suspense
-            fallback={<p className="text-sm whitespace-pre-wrap">{item.text}</p>}
+            fallback={
+              <p className="text-sm whitespace-pre-wrap">{item.text}</p>
+            }
           >
             <ReplyMarkdown text={item.text} />
           </Suspense>
@@ -127,12 +141,19 @@ function PassRow({ pass }: { pass: PassView }) {
           <span className="capitalize">{pass.status}</span>
           {pass.model ? <span className="font-mono">{pass.model}</span> : null}
           {pass.attempt > 1 ? <span>Attempt {pass.attempt}</span> : null}
-          {pass.durationMs !== undefined ? <span>{pass.durationMs} ms</span> : null}
+          {pass.durationMs !== undefined ? (
+            <span>{pass.durationMs} ms</span>
+          ) : null}
         </p>
-        {pass.retryReason ? <p className="text-xs text-amber-700">Retry: {pass.retryReason}</p> : null}
+        {pass.retryReason ? (
+          <p className="text-xs text-amber-700">Retry: {pass.retryReason}</p>
+        ) : null}
       </div>
       {reasoning ? (
-        <div data-reasoning className="bg-muted/60 mt-1 rounded-xs border border-dashed p-1.5">
+        <div
+          data-reasoning
+          className="bg-muted/60 mt-1 rounded-xs border border-dashed p-1.5"
+        >
           <button
             type="button"
             className="text-muted-foreground flex items-center gap-1 font-mono text-xs"

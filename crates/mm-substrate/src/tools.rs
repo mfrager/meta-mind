@@ -1,4 +1,5 @@
-//! The six frozen substrate tools (Phase 5 tool-schema freeze).
+//! The seven substrate tools (Phase 5 tool-schema freeze, extended by the
+//! playbook growth tool).
 //!
 //! These schemas are the single source for the yoagent loop tool definitions,
 //! the OpenAPI/CLI docs (Phase 6/7), and the `system{capabilities}` surface.
@@ -17,20 +18,24 @@ pub const GRAPH_TOOL: &str = "graph";
 pub const TOPIC_REFRESH_TOOL: &str = "topic.refresh";
 /// `agent {operation, ...} → session lifecycle result`.
 pub const AGENT_TOOL: &str = "agent";
+/// `playbook {operation, ...} → reusable-procedure lookup or growth proposal`.
+pub const PLAYBOOK_TOOL: &str = "playbook";
+
 /// `system {operation} → status result`.
 pub const SYSTEM_TOOL: &str = "system";
 
 /// Every substrate tool name, in definition order.
-pub const TOOL_NAMES: [&str; 6] = [
+pub const TOOL_NAMES: [&str; 7] = [
     CONTEXT_TOOL,
     INVOKE_TOOL,
     GRAPH_TOOL,
     TOPIC_REFRESH_TOOL,
     AGENT_TOOL,
     SYSTEM_TOOL,
+    PLAYBOOK_TOOL,
 ];
 
-/// Returns true for the six substrate tools (and only those).
+/// Returns true for the substrate tools (and only those).
 #[must_use]
 pub fn is_substrate_tool(name: &str) -> bool {
     TOOL_NAMES.contains(&name)
@@ -44,7 +49,7 @@ fn schema(tool: &str, description: &str, parameters: serde_json::Value) -> mm_ll
     }
 }
 
-/// The six frozen tool schemas (LLM-facing provider shape).
+/// The substrate tool schemas (LLM-facing provider shape).
 #[must_use]
 pub fn tool_schemas() -> Vec<mm_llm::ToolSchema> {
     vec![
@@ -128,10 +133,27 @@ pub fn tool_schemas() -> Vec<mm_llm::ToolSchema> {
                 }
             }),
         ),
+        schema(
+            PLAYBOOK_TOOL,
+            "Look up reusable procedures, or propose a new one. consult takes a task description and returns the closest entries; inspect takes a name and returns one entry in full; propose takes a description of completed work and returns a validation report (publishes only on a full pass, requires confirm:true).",
+            serde_json::json!({
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation"],
+                "properties": {
+                    "operation": {"type": "string", "description": "consult, inspect, or propose"},
+                    "request": {"type": "string", "description": "consult: short description of the task"},
+                    "name": {"type": "string", "description": "inspect: entry name"},
+                    "artifacts": {"type": "string", "description": "propose: description of the completed work worth reusing"},
+                    "limit": {"type": "integer", "description": "consult: max entries returned, default 5"},
+                    "confirm": {"type": "boolean", "description": "propose: must be true to publish to the shared library"}
+                }
+            }),
+        ),
     ]
 }
 
-/// The six tools in loop-facing [`ResolvedTool`] shape.
+/// The tools in loop-facing [`ResolvedTool`] shape.
 #[must_use]
 pub fn resolved_tools() -> Vec<ResolvedTool> {
     tool_schemas()
@@ -149,9 +171,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn six_tools_are_frozen() {
+    fn seven_tools_are_frozen() {
         let schemas = tool_schemas();
-        assert_eq!(schemas.len(), 6);
+        assert_eq!(schemas.len(), 7);
         let names: Vec<&str> = schemas.iter().map(|schema| schema.name.as_str()).collect();
         assert_eq!(
             names,
@@ -161,19 +183,21 @@ mod tests {
                 "graph",
                 "topic.refresh",
                 "agent",
-                "system"
+                "system",
+                "playbook"
             ]
         );
         for schema in &schemas {
             assert!(!schema.description.is_empty(), "{}", schema.name);
         }
-        assert_eq!(resolved_tools().len(), 6);
+        assert_eq!(resolved_tools().len(), 7);
+        assert!(is_substrate_tool(PLAYBOOK_TOOL));
     }
 
     #[test]
     fn no_schema_exposes_raw_capabilities() {
         // The model must never see SPARQL, filesystem/loader controls, or
-        // raw pointers — only the six narrow tools.
+        // raw pointers — only the narrow tools.
         let forbidden = [
             "sparql",
             "filesystem",

@@ -49,7 +49,7 @@ impl Default for ResourceLimits {
             max_session_commands: 100_000,
             max_stdout_bytes: 512 * 1024,
             max_session_output_bytes: 64 * 1024 * 1024,
-            exec_timeout_ms: 30_000,
+            exec_timeout_ms: 120_000,
             function_depth: 64,
         }
     }

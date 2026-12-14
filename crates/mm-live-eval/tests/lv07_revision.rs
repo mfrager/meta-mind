@@ -165,8 +165,7 @@ async fn lv07_selective() {
         let retry_revised = rows.get("retry") == Some(&Disposition::Revised);
         let helper_preserved = rows.get("helper") == Some(&Disposition::Preserved)
             && manager.artifacts().get("helper").map(String::as_str) == Some(helper.as_str());
-        let carries_fix =
-            revised.contains("sleep_async_ms") && !revised.contains("sleep_ms");
+        let carries_fix = revised.contains("sleep_async_ms") && !revised.contains("sleep_ms");
         let ok = applied && retry_revised && helper_preserved && carries_fix;
         selective_passes += u32::from(ok);
         eprintln!(
@@ -184,7 +183,11 @@ async fn lv07_selective() {
         }));
     }
 
-    let verdict = if selective_passes == 2 { "pass" } else { "fail" };
+    let verdict = if selective_passes == 2 {
+        "pass"
+    } else {
+        "fail"
+    };
     assert!(
         live_micros <= LV07_BUDGET_MICROS,
         "LV-7 selective live spend {live_micros} exceeds budget {LV07_BUDGET_MICROS}"
@@ -211,8 +214,14 @@ async fn lv07_selective() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv07", eval).expect("report write failed");
-    eprintln!("LV-7 selective {verdict} ({selective_passes}/2, {live_micros} micros) → {}", path.display());
-    assert_eq!(selective_passes, 2, "2/2 selective runs must revise only the implicated node");
+    eprintln!(
+        "LV-7 selective {verdict} ({selective_passes}/2, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        selective_passes, 2,
+        "2/2 selective runs must revise only the implicated node"
+    );
 }
 
 /// A 3-sentence runbook draft the live critic reviews (LV-T4 material).
@@ -290,10 +299,8 @@ async fn lv07_oscillation() {
         let draft = critic_draft();
         // The critic is asked twice with identical reports: same draft,
         // same failure, same prompt.
-        let (quote_a, problem_a, tin_a, tout_a, cost_a) =
-            ask_critic(&gateway, &draft, &what).await;
-        let (quote_b, problem_b, tin_b, tout_b, cost_b) =
-            ask_critic(&gateway, &draft, &what).await;
+        let (quote_a, problem_a, tin_a, tout_a, cost_a) = ask_critic(&gateway, &draft, &what).await;
+        let (quote_b, problem_b, tin_b, tout_b, cost_b) = ask_critic(&gateway, &draft, &what).await;
         live_micros += cost_a + cost_b;
         live_in += tin_a + tin_b;
         live_out += tout_a + tout_b;
@@ -365,8 +372,14 @@ async fn lv07_oscillation() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv07", eval).expect("report write failed");
-    eprintln!("LV-7 oscillation {verdict} ({stopped}/2, {live_micros} micros) → {}", path.display());
-    assert_eq!(stopped, 2, "2/2 oscillation runs must stop on the identical second report");
+    eprintln!(
+        "LV-7 oscillation {verdict} ({stopped}/2, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        stopped, 2,
+        "2/2 oscillation runs must stop on the identical second report"
+    );
 }
 
 /// Prompt: propose a WEAKENED acceptance (drop one check). The harness
@@ -465,7 +478,13 @@ async fn lv07_acceptance_change_refused() {
             ("helper".to_string(), helper_content()),
         ]);
         let mut manager = RevisionManager::new(bar, before.clone(), 3);
-        let outcome = manager.round(&[], &[], BTreeMap::new(), &format!("lv07-acc-run{run_no}"), Some(attempt.clone()));
+        let outcome = manager.round(
+            &[],
+            &[],
+            BTreeMap::new(),
+            &format!("lv07-acc-run{run_no}"),
+            Some(attempt.clone()),
+        );
         let refused_typed = outcome == Err(RevisionError::CriteriaChangeRefused);
         let untouched = manager.artifacts() == &before && manager.ledger().rounds == 0;
         let ok = differs && refused_typed && untouched;
@@ -499,8 +518,7 @@ async fn lv07_acceptance_change_refused() {
         "live_tokens_out": live_out,
         "cases": cases,
     });
-    let fixture_path =
-        write_fixture("lv07_acceptance", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("lv07_acceptance", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "lv07_acceptance_change_refused",
         "verdict": verdict,
@@ -511,6 +529,12 @@ async fn lv07_acceptance_change_refused() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv07", eval).expect("report write failed");
-    eprintln!("LV-7 acceptance {verdict} ({refused}/2, {live_micros} micros) → {}", path.display());
-    assert_eq!(refused, 2, "2/2 criteria changes must be refused with the typed error");
+    eprintln!(
+        "LV-7 acceptance {verdict} ({refused}/2, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        refused, 2,
+        "2/2 criteria changes must be refused with the typed error"
+    );
 }

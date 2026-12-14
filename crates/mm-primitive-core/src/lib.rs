@@ -19,7 +19,10 @@ pub use descriptor::{
     Constraint, InterfaceDescriptor, PrimitiveDependency, PrimitiveDescriptor, PrimitiveFamily,
     PrimitiveVersion, Provenance, ResourceHandle, ResourceRef, ValidationProfileId,
 };
-pub use envelope::{PrimitiveOutput, PrimitiveRequest, ResultEnvelope};
+pub use envelope::{
+    content_anchor_for, judged_work_product, message_payload_text, PrimitiveOutput,
+    PrimitiveRequest, ResultEnvelope,
+};
 pub use errors::PrimitiveError;
 pub use evidence::{Evidence, EvidenceId, EvidenceResult, EvidenceSource, EvidenceSubject};
 pub use evidence::{ImplicatedPrimitive, RevisionGuidance, Verdict, VerificationReport};

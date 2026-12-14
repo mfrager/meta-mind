@@ -20,10 +20,12 @@ use std::time::Instant;
 use cubecast::core::model::{QueryResult, Term};
 use cubecast::core::rdf::RdfStore;
 use mm_primitive_core::{
-    InterfaceDescriptor, PrimitiveDependency, PrimitiveDescriptor, PrimitiveFamily,
-    PrimitiveId, PrimitiveVersion, Provenance, ResourceRef, ValidationProfileId,
+    InterfaceDescriptor, PrimitiveDependency, PrimitiveDescriptor, PrimitiveFamily, PrimitiveId,
+    PrimitiveVersion, Provenance, ResourceRef, ValidationProfileId,
 };
-use mm_primitive_registry::{rdf::descriptor_quads, ArtifactStore, PrimitiveRegistry, SearchFilter};
+use mm_primitive_registry::{
+    rdf::descriptor_quads, ArtifactStore, PrimitiveRegistry, SearchFilter,
+};
 
 const CATALOG: &str = "urn:mm:graph:prim:catalog";
 const TOTAL_DESCRIPTORS: usize = 10_000;
@@ -32,7 +34,16 @@ const CACHE_BOUND: usize = 4096;
 
 fn families() -> [PrimitiveFamily; 8] {
     use PrimitiveFamily as F;
-    [F::Tool, F::Code, F::Math, F::Knowledge, F::Agent, F::Dev, F::Navigation, F::Harness]
+    [
+        F::Tool,
+        F::Code,
+        F::Math,
+        F::Knowledge,
+        F::Agent,
+        F::Dev,
+        F::Navigation,
+        F::Harness,
+    ]
 }
 
 fn family_literal(family: PrimitiveFamily) -> String {
@@ -44,7 +55,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self, bound: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) % bound
     }
 }
@@ -100,7 +114,10 @@ impl<'a> IndexView<'a> {
     fn new(descriptors: &'a [PrimitiveDescriptor]) -> Self {
         let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
         for (index, descriptor) in descriptors.iter().enumerate() {
-            by_id.entry(descriptor.id.as_string()).or_default().push(index);
+            by_id
+                .entry(descriptor.id.as_string())
+                .or_default()
+                .push(index);
         }
         Self { descriptors, by_id }
     }
@@ -119,7 +136,11 @@ impl<'a> IndexView<'a> {
                     .iter()
                     .filter(|descriptor| {
                         !descriptor.withdrawn
-                            && descriptor.interface.capability.to_lowercase().contains(&needle)
+                            && descriptor
+                                .interface
+                                .capability
+                                .to_lowercase()
+                                .contains(&needle)
                     })
                     .map(|descriptor| iri_of(&descriptor.id))
                     .collect()
@@ -155,7 +176,10 @@ impl<'a> IndexView<'a> {
                     .map(|i| &self.descriptors[*i])
                     .filter(|descriptor| !descriptor.withdrawn)
                     .max_by(|a, b| a.version.cmp(&b.version));
-                latest.map(|descriptor| iri_of(&descriptor.id)).into_iter().collect()
+                latest
+                    .map(|descriptor| iri_of(&descriptor.id))
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -312,10 +336,20 @@ fn v14_catalog_parity_at_10k() {
     let blob_size = b"v14-shared-impl-bytes-for-selection-bench".len() as u64;
     let registry = PrimitiveRegistry::new(Arc::clone(&store));
     let mut descriptors: Vec<PrimitiveDescriptor> = Vec::with_capacity(TOTAL_DESCRIPTORS);
-    let verbs = ["routes", "audits", "indexes", "reconciles", "scores", "archives", "notifies", "stages"];
+    let verbs = [
+        "routes",
+        "audits",
+        "indexes",
+        "reconciles",
+        "scores",
+        "archives",
+        "notifies",
+        "stages",
+    ];
     let mut base_ids: Vec<PrimitiveId> = Vec::new();
     // Family chain cursors for depth-6 dependency segments.
-    let mut prev_in_family: [Option<PrimitiveId>; 8] = [None, None, None, None, None, None, None, None];
+    let mut prev_in_family: [Option<PrimitiveId>; 8] =
+        [None, None, None, None, None, None, None, None];
     let mut pos_in_family = [0u32; 8];
 
     for base in 0..8332 {
@@ -385,7 +419,11 @@ fn v14_catalog_parity_at_10k() {
         prev_in_family[family_index] = Some(id);
         pos_in_family[family_index] += 1;
     }
-    assert_eq!(descriptors.len(), TOTAL_DESCRIPTORS, "exactly 10k descriptors");
+    assert_eq!(
+        descriptors.len(),
+        TOTAL_DESCRIPTORS,
+        "exactly 10k descriptors"
+    );
     for descriptor in &descriptors {
         registry.register(descriptor.clone()).expect("register");
     }
@@ -401,11 +439,15 @@ fn v14_catalog_parity_at_10k() {
     let mut rng = Lcg(0x9E3779B97F4A7C15);
     let mut queries: Vec<Query> = Vec::with_capacity(TOTAL_QUERIES);
     for i in 0..100 {
-        queries.push(Query::Family { family: families()[i % 8] });
+        queries.push(Query::Family {
+            family: families()[i % 8],
+        });
     }
     for _ in 0..200 {
         let base = rng.next(8332);
-        queries.push(Query::Substring { token: format!("cap-{base:05}") });
+        queries.push(Query::Substring {
+            token: format!("cap-{base:05}"),
+        });
     }
     // Collect segment-end bases per family (chain position p%6==5, so a
     // depth-5 closure stays inside one segment).
@@ -426,7 +468,10 @@ fn v14_catalog_parity_at_10k() {
         let ends = &seg_ends[family_index];
         let base = ends[(i * 7) % ends.len()];
         let start = format!("urn:mm:primitive:{}", base_ids[base as usize].as_string());
-        queries.push(Query::Closure { start, depth: 1 + (i as u32 % 5) });
+        queries.push(Query::Closure {
+            start,
+            depth: 1 + (i as u32 % 5),
+        });
         let _ = rng.next(1);
     }
     for _ in 0..100 {
@@ -491,7 +536,10 @@ fn v14_catalog_parity_at_10k() {
             .into_iter()
             .collect();
         for descriptor in &capped {
-            assert!(full.contains(&iri_of(&descriptor.id)), "capped hit in full set");
+            assert!(
+                full.contains(&iri_of(&descriptor.id)),
+                "capped hit in full set"
+            );
         }
     }
 
@@ -548,8 +596,7 @@ fn v14_catalog_parity_at_10k() {
             assert!(cache.get(query).is_none(), "no stale hit after publish");
             cache.put(query, set_b.iter().cloned().collect());
         }
-        let served: BTreeSet<String> =
-            cache.get(query).expect("fresh").into_iter().collect();
+        let served: BTreeSet<String> = cache.get(query).expect("fresh").into_iter().collect();
         assert_eq!(served, set_b, "served rows are fresh for {}", query.id());
         post_publish_equal += 1;
     }
@@ -562,7 +609,9 @@ fn v14_catalog_parity_at_10k() {
     let mut boot_p99 = Vec::with_capacity(200);
     let mut rng = Lcg(12345);
     for _ in 0..200 {
-        let sample: Vec<f64> = (0..lat_b.len()).map(|_| lat_b[rng.next(lat_b.len() as u64) as usize]).collect();
+        let sample: Vec<f64> = (0..lat_b.len())
+            .map(|_| lat_b[rng.next(lat_b.len() as u64) as usize])
+            .collect();
         boot_p95.push(quantile(sample.clone(), 0.95));
         boot_p99.push(quantile(sample, 0.99));
     }

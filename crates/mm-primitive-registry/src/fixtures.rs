@@ -91,6 +91,7 @@ pub fn echo_fixture(store: &ArtifactStore) -> (PrimitiveDescriptor, PrimitiveOut
             command: None,
             exit_code: Some(0),
         }],
+        requested_timeout_ms: None,
     };
     (descriptor, output)
 }

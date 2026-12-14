@@ -21,6 +21,7 @@ pub mod graph;
 pub mod graph_export;
 pub mod health;
 pub mod plugins;
+pub mod primitive;
 pub mod sessions;
 pub mod system;
 pub mod turns;
@@ -61,6 +62,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/health", get(health::get))
         .route("/api/turns", post(turns::start))
         .route("/api/turns/{turn_id}", delete(turns::cancel))
+        .route(
+            "/api/primitive/candidates",
+            post(primitive::propose_candidate),
+        )
         .route("/api/sessions", get(sessions::list))
         .route("/api/agentstream/sessions", get(agentstream::sessions))
         .route(

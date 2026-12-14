@@ -1,0 +1,24 @@
+{
+  "evals": [
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb03_error_recovery.json",
+      "id": "sb03_error_recovery",
+      "verdict": "pass"
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb03_dynamic_pipeline.json",
+      "id": "sb03_dynamic_pipeline",
+      "steps": 5,
+      "verdict": "pass"
+    },
+    {
+      "fixture": "/home/mfrager/Build/metamind/evaluation/live/fixtures/sb03_artifact_chain.json",
+      "id": "sb03_artifact_chain",
+      "project": "myapp",
+      "verdict": "pass"
+    }
+  ],
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "phase": "sb03",
+  "provider": "configured"
+}

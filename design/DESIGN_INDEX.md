@@ -497,6 +497,8 @@ No giant commonsense DB; no hand-coded personality matrix; no premature giant on
 | `conversation/report_generation.md` | Modality-aware report generation with hill-climbing optimization |
 | `conversation/dashboard_construction.md` | Cost-aware, context-responsive dashboard builder with hill-climbing |
 | `conversation/self_improvement_loop.md` | Universal self-reflection & improvement loop for artifacts, behaviors, policies |
+| `primitive/primitive_action_visualizer_plan.md` | HEELO primitive action visualizer: live ① action graph + ② action log in one full-width chat card (8-phase plan; UX contract, event schema, fold, selection sync, hardening) |
+| `primitive/primitive_frontend_integration_plan.md` | HEELO primitive → frontend chat integration (3 phases; Phase 1 turn-path wiring, Phase 2 discovery compose + policy gates + bounded revision, Phase 3 hardening/UX parity/rollout; live card needs `[primitive] enabled` + heuristic/`mode:"primitive"`) |
 
 ---
 

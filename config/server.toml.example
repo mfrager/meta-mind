@@ -1,0 +1,47 @@
+# Example `mm-serve` configuration. Copy to `config/server.toml` and edit.
+#
+# The server never reads this file: it loads the path passed via
+# `--config` (default `config/server.toml`). Every key below shows the
+# built-in default; unknown keys fail loudly at boot.
+
+model = "nvidia/nemotron-3-ultra-550b-a55b"
+
+[being]
+being_name = "Test Being"
+user_name = "Test User"
+
+[primitive]
+# Master kill-switch. `true` (default) offers the model the playbook tool
+# (reusable-procedure library); `false` keeps the regular loop for every
+# turn with no playbook surface.
+enabled = true
+# `"off"` forces the regular loop without the playbook tool even when
+# enabled; any other value offers the tool plus a descriptive prompt
+# fragment, and the model itself decides when to call it. Explicit
+# `/primitive` intent and per-turn `mode` overrides still select the
+# graph runner.
+mode = "host_heuristic"
+# Graph/scheduler caps per composed turn.
+max_nodes = 32
+max_parallel = 4
+max_rounds = 4
+# Per-node execution timeout (ms). Timeouts count as failures and feed the
+# bounded revision loop below.
+node_timeout_ms = 30000
+# Selective re-plan budget: implicated nodes are rewritten and re-run this
+# many times before the turn fails with the implicated list.
+revision_rounds = 1
+# Substrings that suppress a step (consent gate, HX-2). A matching step is
+# denied before execution; the denial is a verdict, never a failure.
+# Empty (default) disables the gate.
+suppressed_terms = []
+# Substrings that require approval (HX-3). A matching step is held in v1
+# (no out-of-band approver exists); the hold is preserved with its reason.
+# Empty (default) disables the gate.
+approval_terms = []
+# Discovery shortlist size per need (`top_m`).
+catalog_top_m = 3
+# Single-`bash` collapse (Phase 2 cutover, default on). `true` documents
+# the shell CLIs and makes the model spec `bash`-only; the substrate
+# router/registry stay as executors behind the CLIs, never as tools.
+single_bash = true

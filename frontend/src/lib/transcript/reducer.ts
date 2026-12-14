@@ -6,6 +6,7 @@ export type PassStatus = "running" | "completed" | "failed" | "retried";
 export type PassView = {
   pass: string;
   attempt: number;
+  callId?: string | null;
   model: string | null;
   status: PassStatus;
   text: string;
@@ -21,6 +22,7 @@ export type PassView = {
 export type TranscriptItem =
   | { kind: "user"; id: string; text: string }
   | { kind: "passes"; id: string; passes: PassView[] }
+  | { kind: "primitive-process"; id: string; graphId: string }
   | { kind: "assistant"; id: string; text: string; verified: boolean }
   | { kind: "error"; id: string; message: string; detail?: string };
 
@@ -41,19 +43,30 @@ export function deriveTranscript(
   const items: TranscriptItem[] = [];
   const passesByTurn = new Map<string, PassView[]>();
   const callPass = new Map<string, PassView>();
+  // Graph ids with primitive activity, per turn in first-seen order. The
+  // row folding itself lives in `lib/primitive/process.ts`; the transcript
+  // only needs presence + placement.
+  const primitiveGraphs = new Map<string, string[]>();
 
-  const upsertPass = (turnId: string, pass: string, attempt: number): PassView => {
+  const upsertPass = (turnId: string, pass: string, attempt: number, callId?: string | null): PassView => {
     let list = passesByTurn.get(turnId);
     if (!list) {
       list = [];
       passesByTurn.set(turnId, list);
       items.push({ kind: "passes", id: turnId, passes: list });
     }
-    let view = list.find((entry) => entry.pass === pass && entry.attempt === attempt);
+    // One row per model call: a shared pass+attempt (e.g. several resident
+    // calls in one primitive round) must not collapse into one row showing
+    // only the first request's data. Prefer the call id when present;
+    // fall back to pass+attempt for records without one.
+    let view = callId
+      ? list.find((entry) => entry.callId === callId)
+      : list.find((entry) => entry.pass === pass && entry.attempt === attempt && entry.callId == null);
     if (!view) {
       view = {
         pass,
         attempt,
+        callId: callId ?? null,
         model: null,
         status: "running",
         text: "",
@@ -75,6 +88,15 @@ export function deriveTranscript(
     const turnId = event.turnId ?? "session";
 
     switch (event.type) {
+      case "turn.started": {
+        // Emitted by the background task before the run, so a new turn
+        // opens with user text before `run.started` lands.
+        const text = str(data.text) ?? str(data.userInput) ?? "";
+        if (!items.some((item) => item.kind === "user" && item.id === turnId)) {
+          items.push({ kind: "user", id: turnId, text });
+        }
+        break;
+      }
       case "run.started": {
         const text = str(data.text) ?? "";
         if (!items.some((item) => item.kind === "user" && item.id === turnId)) {
@@ -91,7 +113,7 @@ export function deriveTranscript(
       }
       case "llm.request": {
         const pass = str(data.pass) ?? "call";
-        const view = upsertPass(turnId, pass, num(data.attempt) ?? 1);
+        const view = upsertPass(turnId, pass, num(data.attempt) ?? 1, callIdOf(event));
         view.model = event.model ?? str(data.model) ?? view.model;
         view.status = "running";
         const callId = callIdOf(event);
@@ -188,8 +210,44 @@ export function deriveTranscript(
         }
         break;
       }
+      case "primitive.graph_snapshot":
+      case "primitive.node_started":
+      case "primitive.node_finished":
+      case "primitive.edge_traffic":
+      case "primitive.revision": {
+        const graphId = str(data.graph);
+        if (graphId !== undefined) {
+          let graphs = primitiveGraphs.get(turnId);
+          if (!graphs) {
+            graphs = [];
+            primitiveGraphs.set(turnId, graphs);
+          }
+          if (!graphs.includes(graphId)) graphs.push(graphId);
+        }
+        break;
+      }
       default:
         break;
+    }
+  }
+
+  // One visualizer card per turn + graph, spliced right after the turn's
+  // user bubble so it reads as the work behind the answer: user, process,
+  // passes, assistant. The `seq` dedupe above keeps replay/reconnect from
+  // duplicating a card.
+  for (const [turnId, graphIds] of primitiveGraphs) {
+    const cards: TranscriptItem[] = graphIds.map((graphId) => ({
+      kind: "primitive-process",
+      id: turnId,
+      graphId,
+    }));
+    const userIndex = items.findIndex((item) => item.kind === "user" && item.id === turnId);
+    if (userIndex >= 0) {
+      items.splice(userIndex + 1, 0, ...cards);
+    } else {
+      const firstTurnIndex = items.findIndex((item) => item.id === turnId);
+      if (firstTurnIndex >= 0) items.splice(firstTurnIndex, 0, ...cards);
+      else items.push(...cards);
     }
   }
 
@@ -201,7 +259,11 @@ export function visibleItems(items: TranscriptItem[]): TranscriptItem[] {
   return items.filter((item) => item.kind !== "passes" || item.passes.length > 0);
 }
 
-/** A stable key for a transcript item. */
+/** A stable key for a transcript item. The process card needs its graph id:
+ *  one turn can run more than one graph, and every card must keep its React
+ *  state across streaming updates. */
 export function itemKey(item: TranscriptItem): string {
-  return `${item.kind}:${item.id}`;
+  return item.kind === "primitive-process"
+    ? `${item.kind}:${item.id}:${item.graphId}`
+    : `${item.kind}:${item.id}`;
 }

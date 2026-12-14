@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 fn script() -> Vec<ScriptedResponse> {
+    // Unflagged turns run the regular loop directly: the first call serves
+    // the loop, and the model itself decides whether the playbook fits.
     vec![ScriptedResponse::text("The deploy finished at 14:02.")]
 }
 
@@ -107,9 +109,14 @@ async fn a_run_completes_with_the_normalized_lifecycle_only() {
         !names.iter().any(|name| name.starts_with("pass.")),
         "no pass machinery"
     );
+    // The boundary row is the one deliberate exception: `turn.started`
+    // carries the turn id and user text so the transcript opens the turn
+    // before the run trace lands. No other turn lifecycle exists.
     assert!(
-        !names.iter().any(|name| name.starts_with("turn.")),
-        "no turn lifecycle"
+        !names
+            .iter()
+            .any(|name| name.starts_with("turn.") && name != "turn.started"),
+        "no turn lifecycle beyond the boundary row"
     );
     assert!(
         !names.iter().any(|name| name.starts_with("metamind.")),
@@ -152,6 +159,7 @@ async fn cancel_kills_the_loop_and_env() {
     cfg.being.being_name = "Test Being".into();
     cfg.being.user_name = "Test User".into();
     // A real 20 s sleep in the virtual shell: cancellable at the boundary.
+    // The loop answers, dispatches the sleep, then reports done.
     let script = vec![
         ScriptedResponse::text("sleeping").with_tool_calls(vec![mm_llm::ProviderToolCall {
             id: "c1".into(),
@@ -164,10 +172,9 @@ async fn cancel_kills_the_loop_and_env() {
     let app = router(state);
 
     let (session_id, turn_id) = start_turn(&app, "sleep a while").await;
-    // Liveness comes from the gateway's own journal: the first llm.response
-    // means the model answered with the sleep call and the loop dispatched it.
-    wait_for(&app, &session_id, "llm.response").await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Liveness comes from the loop's own tool verdict: run.tool_call means
+    // the loop dispatched the sleep and is blocked in the environment.
+    wait_for(&app, &session_id, "run.tool_call").await;
 
     // Supervisor cancel.
     let response = app

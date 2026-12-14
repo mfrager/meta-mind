@@ -265,7 +265,10 @@ async fn lv06_plan_executes() {
             3,
             |plan: &[String]| {
                 if !plan_covers(plan) {
-                    return (0, "plan does not cover validate/localize/re-run".to_string());
+                    return (
+                        0,
+                        "plan does not cover validate/localize/re-run".to_string(),
+                    );
                 }
                 artifacts = plan
                     .iter()
@@ -275,11 +278,7 @@ async fn lv06_plan_executes() {
             },
             |_, _| panic!("live {what}: clean run must not replan"),
         );
-        let replans = run
-            .transcript
-            .iter()
-            .filter(|m| m.kind == "replan")
-            .count();
+        let replans = run.transcript.iter().filter(|m| m.kind == "replan").count();
         let ok = covers && run.done && run.completed == 3 && replans == 0 && artifacts.len() == 3;
         clean_passes += u32::from(ok);
         eprintln!("LV-6 clean {run_no}: covers={covers} done={} completed={} replans={replans} steps={steps:?}", run.done, run.completed);
@@ -322,8 +321,14 @@ async fn lv06_plan_executes() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv06", eval).expect("report write failed");
-    eprintln!("LV-6 plan-executes {verdict} ({clean_passes}/2, {live_micros} micros) → {}", path.display());
-    assert_eq!(clean_passes, 2, "2/2 clean runs must reach done with per-node evidence");
+    eprintln!(
+        "LV-6 plan-executes {verdict} ({clean_passes}/2, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        clean_passes, 2,
+        "2/2 clean runs must reach done with per-node evidence"
+    );
 }
 
 #[tokio::test]
@@ -380,7 +385,10 @@ async fn lv06_bounded_replan() {
                     // Only the unaffected node completed before the failure.
                     return (1, feedback.to_string());
                 }
-                assert_eq!(plan, &revised_clone, "second execution uses the revised plan");
+                assert_eq!(
+                    plan, &revised_clone,
+                    "second execution uses the revised plan"
+                );
                 second_artifacts = plan
                     .iter()
                     .map(|s| artifact(map_node(s).expect("covered")))
@@ -393,14 +401,13 @@ async fn lv06_bounded_replan() {
                 revised_clone.clone()
             },
         );
-        let replan_count = run
-            .transcript
-            .iter()
-            .filter(|m| m.kind == "replan")
-            .count();
+        let replan_count = run.transcript.iter().filter(|m| m.kind == "replan").count();
         let covers_revised = plan_covers(&revised);
         let implicates_failed = implicates.to_lowercase().contains("local");
-        let preserved = second_artifacts.first().map(|a| a == &first_artifact).unwrap_or(false)
+        let preserved = second_artifacts
+            .first()
+            .map(|a| a == &first_artifact)
+            .unwrap_or(false)
             && second_artifacts.len() == 3;
         let ok = run.done
             && run.completed == 3
@@ -459,6 +466,12 @@ async fn lv06_bounded_replan() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("lv06", eval).expect("report write failed");
-    eprintln!("LV-6 bounded-replan {verdict} ({recovered}/2, {live_micros} micros) → {}", path.display());
-    assert_eq!(recovered, 2, "2/2 injected runs must recover within B=3 with preserved artifacts");
+    eprintln!(
+        "LV-6 bounded-replan {verdict} ({recovered}/2, {live_micros} micros) → {}",
+        path.display()
+    );
+    assert_eq!(
+        recovered, 2,
+        "2/2 injected runs must recover within B=3 with preserved artifacts"
+    );
 }

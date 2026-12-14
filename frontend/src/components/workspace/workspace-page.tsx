@@ -21,7 +21,7 @@ export function WorkspacePage() {
   const sessionId = params.sessionId ?? null;
   const [sessions, setSessions] = useState<SessionIndexRecord[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
-  const [creating, setCreating] = useState(false);
+  const [, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -44,12 +44,10 @@ export function WorkspacePage() {
     void refresh();
   }, [refresh]);
 
-  // A fresh server has no sessions; the first composer send creates one. When
-  // sessions exist, the bare route opens the most recent one.
-  useEffect(() => {
-    if (creating || sessionId || sessions.length === 0) return;
-    navigate(`/chat/${sessions[0]?.sessionId ?? ""}`, { replace: true });
-  }, [creating, sessionId, sessions, navigate]);
+  // The bare route stays a blank new session: the first composer send
+  // creates it. Never auto-open the most recent session here — that
+  // redirect is what made a fresh view look like it started inside an
+  // old turn before its boundary row arrived.
 
   // Agentgui-style shortcuts: ⌘B sidebar, ⌘\ split, ⌘J logs focus, ⌘N new.
   useEffect(() => {

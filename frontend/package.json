@@ -12,7 +12,8 @@
     "lint:radius": "node scripts/lint-radius.mjs",
     "test": "vitest run",
     "test:replay": "vitest run src/lib/transcript/reducer.test.ts",
-    "test:e2e": "playwright test",
+        "test:e2e": "playwright test",
+    "test:e2e:real": "playwright test -c playwright.real.config.ts",
     "format": "prettier --write \"**/*.{ts,tsx,css}\""
   },
   "dependencies": {

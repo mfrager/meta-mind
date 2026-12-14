@@ -91,6 +91,10 @@ pub struct Activation {
     /// Execution attempts used by this node.
     #[serde(default)]
     pub attempt: u32,
+    /// Model-requested per-node timeout (ms) for re-execution. The host
+    /// clamps it to the configured max when set; `None` means host default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_timeout_ms: Option<u64>,
 }
 
 /// One dependency edge `from -> to`.
@@ -177,6 +181,7 @@ mod tests {
             routing_index: 0,
             rationale: String::new(),
             attempt: 0,
+            requested_timeout_ms: None,
         }
     }
 

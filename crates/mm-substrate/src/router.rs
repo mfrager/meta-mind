@@ -1,6 +1,6 @@
-//! Six-tool dispatch: permission-checked, journaled, module-backed.
+//! Substrate tool dispatch: permission-checked, journaled, module-backed.
 //!
-//! [`ToolRouter`] is the runtime behind the six LLM tools. Every dispatch
+//! [`ToolRouter`] is the runtime behind the LLM tools. Every dispatch
 //! emits `internal.action` (load/stage/commit/discard, or `{denied}`) through
 //! the [`EventStore`]; the loop-level `run.tool_call`/`run.tool_result` rows
 //! arrive via the coordinator tap, so the router never double-emits them.
@@ -16,7 +16,8 @@ use mm_agent::{ToolCall, ToolResult};
 
 use crate::sessions::{AgentSession, SessionStore};
 use crate::tools::{
-    AGENT_TOOL, CONTEXT_TOOL, GRAPH_TOOL, INVOKE_TOOL, SYSTEM_TOOL, TOPIC_REFRESH_TOOL,
+    AGENT_TOOL, CONTEXT_TOOL, GRAPH_TOOL, INVOKE_TOOL, PLAYBOOK_TOOL, SYSTEM_TOOL,
+    TOPIC_REFRESH_TOOL,
 };
 
 /// Who is calling: the model or an operator.
@@ -251,7 +252,21 @@ pub fn load_all_dirs(
 /// Default per-capability invoke deadline (preempts slow native modules).
 pub const DEFAULT_INVOKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The six-tool runtime.
+/// Read-only library lookup plus gated growth proposals, backed by the
+/// host's serving registry and validate pipeline.
+#[async_trait::async_trait]
+pub trait PlaybookBackend: Send + Sync + std::fmt::Debug {
+    /// Closest entries for `request` (bounded shortlist; the model judges
+    /// fit from the returned cards).
+    async fn consult(&self, request: &str, limit: usize) -> Result<serde_json::Value, String>;
+    /// Full interface card for one entry by name.
+    async fn inspect(&self, name: &str) -> Result<serde_json::Value, String>;
+    /// Draft a candidate from `artifacts` and run independent validation;
+    /// publishes only on a full pass.
+    async fn propose(&self, artifacts: &str) -> Result<serde_json::Value, String>;
+}
+
+/// The substrate tool runtime.
 pub struct ToolRouter {
     graph: Arc<mm_graph::GraphEngine>,
     assembler: mm_context::ContextAssembler,
@@ -261,6 +276,7 @@ pub struct ToolRouter {
     sessions: SessionStore,
     tail_messages: usize,
     invoke_timeout: std::time::Duration,
+    playbook: Option<Arc<dyn PlaybookBackend>>,
 }
 
 impl Debug for ToolRouter {
@@ -301,7 +317,16 @@ impl ToolRouter {
             sessions,
             tail_messages,
             invoke_timeout: DEFAULT_INVOKE_TIMEOUT,
+            playbook: None,
         }
+    }
+
+    /// Attaches the playbook backend (serving registry + validate
+    /// pipeline). Without it, `playbook` calls fail as unavailable.
+    #[must_use]
+    pub fn with_playbook(mut self, backend: Arc<dyn PlaybookBackend>) -> Self {
+        self.playbook = Some(backend);
+        self
     }
 
     /// Overrides the per-capability invoke deadline (tests use milliseconds).
@@ -353,6 +378,7 @@ impl ToolRouter {
             TOPIC_REFRESH_TOOL => self.tool_topic_refresh(ctx, &mut tool_log).await,
             AGENT_TOOL => self.tool_agent(args).await,
             SYSTEM_TOOL => self.tool_system(args, ctx).await,
+            PLAYBOOK_TOOL => self.tool_playbook(args).await,
             _ => Err(format!("unknown tool `{tool}`")),
         };
         let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
@@ -644,6 +670,45 @@ impl ToolRouter {
                 )
             }
             other => Err(format!("system: unknown operation `{other}`")),
+        }
+    }
+
+    async fn tool_playbook(&self, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let backend = self.playbook.clone().ok_or_else(|| {
+            "playbook unavailable: the reusable-procedure library is not attached".to_owned()
+        })?;
+        let operation = args
+            .get("operation")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| "playbook: `operation` is required".to_owned())?;
+        match operation {
+            "consult" => {
+                let request = args
+                    .get("request")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "playbook consult: `request` is required".to_owned())?;
+                let limit = args
+                    .get("limit")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(5)
+                    .clamp(1, 20) as usize;
+                backend.consult(request, limit).await
+            }
+            "inspect" => {
+                let name = args
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "playbook inspect: `name` is required".to_owned())?;
+                backend.inspect(name).await
+            }
+            "propose" => {
+                let artifacts = args
+                    .get("artifacts")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| "playbook propose: `artifacts` is required".to_owned())?;
+                backend.propose(artifacts).await
+            }
+            other => Err(format!("playbook: unknown operation `{other}`")),
         }
     }
 
@@ -1004,7 +1069,54 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn loop_level_turn_uses_only_the_six_tools() {
+    async fn playbook_reaches_the_attached_backend() {
+        #[derive(Debug)]
+        struct Stub;
+        #[async_trait::async_trait]
+        impl PlaybookBackend for Stub {
+            async fn consult(&self, r: &str, l: usize) -> Result<serde_json::Value, String> {
+                Ok(serde_json::json!({"request": r, "limit": l}))
+            }
+            async fn inspect(&self, n: &str) -> Result<serde_json::Value, String> {
+                Ok(serde_json::json!({"name": n}))
+            }
+            async fn propose(&self, a: &str) -> Result<serde_json::Value, String> {
+                Ok(serde_json::json!({"artifacts": a}))
+            }
+        }
+        let (router, _) = ToolRouter::for_test(backend(), vec![]);
+        let router = router.with_playbook(Arc::new(Stub));
+        let out = router
+            .execute(
+                PLAYBOOK_TOOL,
+                &serde_json::json!({"operation": "consult", "request": "q", "limit": 3}),
+                &ctx(),
+            )
+            .await;
+        assert!(out.ok, "{:?}", out.error);
+        assert_eq!(out.payload["limit"], 3);
+        let bad = router
+            .execute(
+                PLAYBOOK_TOOL,
+                &serde_json::json!({"operation": "delete"}),
+                &ctx(),
+            )
+            .await;
+        assert!(!bad.ok);
+        let (bare, _) = ToolRouter::for_test(backend(), vec![]);
+        let missing = bare
+            .execute(
+                PLAYBOOK_TOOL,
+                &serde_json::json!({"operation": "consult", "request": "x"}),
+                &ctx(),
+            )
+            .await;
+        assert!(!missing.ok);
+        assert!(missing.error.unwrap().contains("unavailable"));
+    }
+
+    #[tokio::test]
+    async fn loop_level_turn_uses_the_substrate_tools() {
         use mm_agent::RunId;
         use mm_agent::{
             mock_services, AgentLoop, AgentModelResponse, AgentRunRequest, ContextRefreshPolicy,
@@ -1080,7 +1192,7 @@ mod tests {
         };
         let run_id = RunId::new("r1");
         let tools: Vec<ResolvedTool> = crate::tools::resolved_tools();
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 7);
         let request = AgentRunRequest {
             run_id: run_id.clone(),
             session_id: mm_core::SessionId::new("s"),

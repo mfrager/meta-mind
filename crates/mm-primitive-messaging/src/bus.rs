@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use mm_primitive_core::{PrimitiveId, PrimitiveMessage};
+use mm_primitive_core::{NodeId, PrimitiveId, PrimitiveMessage};
 
 /// Max queued messages per recipient (storm bound).
 pub const MAX_QUEUE_PER_RECIPIENT: usize = 100;
@@ -39,6 +39,13 @@ pub enum BusError {
 #[derive(Debug, Default)]
 struct BusState {
     pending: HashMap<String, Vec<PrimitiveMessage>>,
+    /// Targeted per-node queues: `(recipient primitive, recipient node)`.
+    /// Phase 2 (finding 5): the scheduler addresses mail to consumer *nodes*,
+    /// so two nodes sharing one primitive never race for one queue.
+    node_pending: HashMap<(String, String), Vec<PrimitiveMessage>>,
+    /// Seen ids per delivery queue (`queue-key:message-id`): the same id
+    /// fanned out to two different recipients is two deliveries, not a
+    /// duplicate; the same id twice to one queue still dedupes.
     seen: HashSet<String>,
     acked: HashSet<String>,
 }
@@ -78,23 +85,75 @@ impl MessageBus {
     /// id; bounds each recipient queue.
     pub fn send(&self, message: PrimitiveMessage) -> Result<SendOutcome, BusError> {
         let key = message.to.as_string();
+        self.enqueue(key, None, message)
+    }
+
+    /// Send one message to a specific consumer *node* (Phase 2: node-keyed
+    /// delivery). Same verbatim/dedupe/storm rules as [`MessageBus::send`],
+    /// scoped to the `(primitive, node)` queue. Retrieve with
+    /// [`MessageBus::drain_for_node`].
+    pub fn send_to_node(
+        &self,
+        message: PrimitiveMessage,
+        node: &NodeId,
+    ) -> Result<SendOutcome, BusError> {
+        let key = message.to.as_string();
+        let node_key = node.0.to_string();
+        self.enqueue(key, Some(node_key), message)
+    }
+
+    fn enqueue(
+        &self,
+        recipient: String,
+        node: Option<String>,
+        message: PrimitiveMessage,
+    ) -> Result<SendOutcome, BusError> {
+        let queue_key = match &node {
+            Some(node_key) => format!("{recipient}\0{node_key}"),
+            None => recipient.clone(),
+        };
         let id = message.id.0.to_string();
+        let seen_key = format!("{queue_key}:{id}");
         let mut state = self.state.lock().expect("bus lock");
-        if !state.seen.insert(id.clone()) {
+        if !state.seen.insert(seen_key.clone()) {
             return Ok(SendOutcome::Duplicate);
         }
-        let queue = state.pending.entry(key.clone()).or_default();
-        if queue.len() >= MAX_QUEUE_PER_RECIPIENT {
-            state.seen.remove(&id);
-            return Err(BusError::Storm(key, MAX_QUEUE_PER_RECIPIENT));
+        // Route into the targeted or the legacy queue.
+        let queue_len = match &node {
+            Some(node_key) => state
+                .node_pending
+                .entry((recipient.clone(), node_key.clone()))
+                .or_default()
+                .len(),
+            None => state.pending.entry(recipient.clone()).or_default().len(),
+        };
+        if queue_len >= MAX_QUEUE_PER_RECIPIENT {
+            state.seen.remove(&seen_key);
+            return Err(BusError::Storm(recipient, MAX_QUEUE_PER_RECIPIENT));
         }
-        queue.push(message);
-        if self.activated.lock().expect("bus lock").contains(&key) {
+        match &node {
+            Some(node_key) => state
+                .node_pending
+                .get_mut(&(recipient.clone(), node_key.clone()))
+                .expect("targeted queue")
+                .push(message),
+            None => state
+                .pending
+                .get_mut(&recipient)
+                .expect("recipient queue")
+                .push(message),
+        }
+        if self
+            .activated
+            .lock()
+            .expect("bus lock")
+            .contains(&recipient)
+        {
             Ok(SendOutcome::Delivered)
         } else {
             Ok(SendOutcome::QueuedUnactivated {
                 warning: format!(
-                    "recipient `{key}` not activated; queued, delivered on activation"
+                    "recipient `{recipient}` not activated; queued, delivered on activation"
                 ),
             })
         }
@@ -111,7 +170,61 @@ impl MessageBus {
             .unwrap_or_default()
     }
 
-    /// Pending (undrained) count for a recipient.
+    /// Drain one node's mail (Phase 2: `same_primitive_two_nodes` /
+    /// `delayed_delivery`). Takes the node's targeted queue whole (it was
+    /// addressed to this node), plus legacy primitive-keyed mail whose
+    /// correlation is a broadcast (`None`) or names one of
+    /// `allowed_correlations` (the node's incoming senders). Anything else
+    /// stays queued in order for its own recipient — two nodes sharing one
+    /// primitive no longer race, and mail for an unscheduled primitive is
+    /// never re-attributed as another node's inbound.
+    #[must_use]
+    pub fn drain_for_node(
+        &self,
+        recipient: &PrimitiveId,
+        node: &NodeId,
+        allowed_correlations: &[NodeId],
+    ) -> Vec<PrimitiveMessage> {
+        let mut state = self.state.lock().expect("bus lock");
+        let mut taken = state
+            .node_pending
+            .remove(&(recipient.as_string(), node.0.to_string()))
+            .unwrap_or_default();
+        if let Some(queue) = state.pending.get_mut(&recipient.as_string()) {
+            let mut kept = Vec::with_capacity(queue.len());
+            for message in queue.drain(..) {
+                let wanted = match message.correlation {
+                    None => true,
+                    Some(sender) => allowed_correlations.contains(&sender),
+                };
+                if wanted {
+                    taken.push(message);
+                } else {
+                    kept.push(message);
+                }
+            }
+            *queue = kept;
+        }
+        taken
+    }
+
+    /// Drop legacy-queued mail older than the previous round (Phase 2:
+    /// `delayed_delivery` backstop). Mail sent in round `r` is consumable in
+    /// `r` and `r + 1`; anything with `round + 1 < current_round` can only
+    /// surface as stale inbound, so it is dropped. Returns the count.
+    /// Targeted per-node queues are left alone: they are addressed, and the
+    /// scheduler dead-letters them at send time when the node is finished.
+    pub fn drop_stale_for(&self, recipient: &PrimitiveId, current_round: u32) -> usize {
+        let mut state = self.state.lock().expect("bus lock");
+        let Some(queue) = state.pending.get_mut(&recipient.as_string()) else {
+            return 0;
+        };
+        let before = queue.len();
+        queue.retain(|message| message.round + 1 >= current_round);
+        before - queue.len()
+    }
+
+    /// Pending (undrained) count for a recipient (legacy queue).
     #[must_use]
     pub fn pending_count(&self, recipient: &PrimitiveId) -> usize {
         self.state
@@ -119,6 +232,17 @@ impl MessageBus {
             .expect("bus lock")
             .pending
             .get(&recipient.as_string())
+            .map_or(0, Vec::len)
+    }
+
+    /// Pending count in one node's targeted queue.
+    #[must_use]
+    pub fn pending_count_for_node(&self, recipient: &PrimitiveId, node: &NodeId) -> usize {
+        self.state
+            .lock()
+            .expect("bus lock")
+            .node_pending
+            .get(&(recipient.as_string(), node.0.to_string()))
             .map_or(0, Vec::len)
     }
 

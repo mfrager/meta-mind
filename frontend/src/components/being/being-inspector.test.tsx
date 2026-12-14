@@ -117,22 +117,30 @@ describe("RdfXmlBox", () => {
 describe("InspectorTop", () => {
   it("stacks status over the RDF/XML box", () => {
     render(<InspectorTop sessionId={STATUS.sessionId} status={STATUS} xml={SAMPLE_RDF_XML} />);
-    expect(screen.getByText("Being status")).toBeTruthy();
+    expect(screen.getByText("Being Status")).toBeTruthy();
     expect(screen.getByLabelText("RDF/XML inspector")).toBeTruthy();
   });
 });
 
 describe("RightInspector", () => {
-  it("splits status over RDF/XML over logs with borders between", () => {
+  it("splits status over RDF/XML over logs with a single divider between", () => {
     const { container } = render(<RightInspector sessionId={STATUS.sessionId} />);
-    expect(screen.getByText("Being status")).toBeTruthy();
+    expect(screen.getByText("Being Status")).toBeTruthy();
     expect(screen.getByLabelText("RDF/XML inspector")).toBeTruthy();
     expect(screen.getByText("Agentstream")).toBeTruthy();
     expect(container.querySelector('[data-inspector-pane="status"]')).toBeTruthy();
     const rdf = container.querySelector('[data-inspector-pane="rdf-xml"]');
     const logs = container.querySelector('[data-inspector-pane="logs"]');
-    expect(rdf?.className).toMatch(/border-t/);
-    expect(logs?.className).toMatch(/border-t/);
+    // Single-divider contract: panes carry no top border of their own;
+    // the only dividers are the 1px separators between panels.
+    expect(rdf?.className).not.toMatch(/border-t/);
+    expect(logs?.className).not.toMatch(/border-t/);
+    const separators = container.querySelectorAll('[role="separator"]');
+    expect(separators.length).toBe(2);
+    for (const separator of separators) {
+      expect((separator as HTMLElement).className).toMatch(/h-px/);
+      expect((separator as HTMLElement).className).not.toMatch(/h-2/);
+    }
   });
 
   it("gives every section a darker header bar", () => {

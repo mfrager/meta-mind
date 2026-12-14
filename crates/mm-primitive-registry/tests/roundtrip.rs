@@ -135,6 +135,7 @@ fn every_envelope_variant_is_producible() {
             session: None,
             producer: PrimitiveId::nil(),
             evidence_records: vec![],
+            requested_timeout_ms: None,
         };
         let value = serde_json::to_value(&output.result).unwrap();
         assert!(value.is_string(), "{variant:?} must serialize as a status");

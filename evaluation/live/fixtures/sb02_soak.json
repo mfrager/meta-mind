@@ -1,0 +1,28 @@
+{
+  "eval": "sb02_soak",
+  "footer": "[harness] turn soak | context 300 tokens | total in 89 (cached 0) out 114 | $0.037 | 0.6 min elapsed",
+  "ledger": {
+    "cost_micros": 37500,
+    "executions": 0,
+    "input_tokens": 89,
+    "model_calls": 3,
+    "output_tokens": 114,
+    "wall_ms": 0
+  },
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "steps": [
+    {
+      "step": "greet",
+      "text": "READY"
+    },
+    {
+      "step": "consult-shape",
+      "text": "playbook consult 'summarize the timeline'"
+    },
+    {
+      "step": "verify",
+      "text": "{\"verdict\": \"pass\"}"
+    }
+  ],
+  "wall_ms": 38688
+}

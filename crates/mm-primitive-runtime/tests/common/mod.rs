@@ -109,6 +109,7 @@ fn output_for(producer: PrimitiveId, summary: &str, result: ResultEnvelope) -> P
         session: None,
         producer,
         evidence_records: vec![],
+        requested_timeout_ms: None,
     }
 }
 

@@ -134,13 +134,16 @@ export function matchesFilter(event: Event, filter: DockFilter): boolean {
       return (
         event.type === "session.started" ||
         event.type === "session.ended" ||
+        event.type === "turn.started" ||
+        event.type === "turn.completed" ||
+        event.type === "turn.failed" ||
         event.type === "user.message" ||
         event.type === "agent.message"
       );
     case "runs":
       return event.type.startsWith("run.");
     case "calls":
-      return event.type.startsWith("llm.");
+      return event.type.startsWith("llm.") || event.type.startsWith("pass.");
     case "tools":
       return event.type.startsWith("tool.");
     case "verification":

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 
-import { CallViewer } from "@/components/agentstream/CallViewer.tsx";
+import { CallViewer, ResponseViewer } from "@/components/agentstream/CallViewer.tsx";
 import {
   filterRecords,
   groupRecords,
@@ -8,7 +8,7 @@ import {
   type Connection,
   type DockFilter,
 } from "@/lib/store/agentstream.ts";
-import { Ban, Check, Loader2, X } from "lucide-react";
+import { Ban, Check, ChevronDown, ChevronRight, Loader2, X } from "lucide-react";
 import { decodeToolCall, type DecodedSection } from "@/lib/transcript/tool-decoders.ts";
 import {
   callIdOf,
@@ -45,7 +45,13 @@ const FILTERS: Array<{ id: DockFilter; label: string }> = [
  * Right pane: the full agentstream log. Same rows/filters as the old bottom
  * dock, but filling the pane height the way agentgui's workspace pane does.
  */
-export function AgentstreamPane() {
+export function AgentstreamPane({
+  collapsed: collapsedProp,
+  onToggleCollapsed,
+}: {
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
+} = {}) {
   const records = useAgentstreamStore((state) => state.records);
   const deltas = useAgentstreamStore((state) => state.deltas);
   const lastSeq = useAgentstreamStore((state) => state.lastSeq);
@@ -55,6 +61,9 @@ export function AgentstreamPane() {
   const setFilter = useAgentstreamStore((state) => state.setFilter);
 
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  const [internalCollapsed, setInternalCollapsed] = useState(false);
+  const collapsed = collapsedProp ?? internalCollapsed;
+  const toggleCollapsed = onToggleCollapsed ?? (() => setInternalCollapsed((v) => !v));
 
   const filtered = useMemo(() => filterRecords(records, filter), [records, filter]);
   const groups = useMemo(() => groupRecords(filtered), [filtered]);
@@ -70,6 +79,20 @@ export function AgentstreamPane() {
   return (
     <section data-agentstream-dock data-logs-pane aria-label="Agentstream logs" className="flex h-full min-h-0 flex-col">
       <header className="border-border bg-muted flex h-10 shrink-0 items-center gap-2 border-b px-3">
+        <button
+          type="button"
+          aria-label={collapsed ? "Expand Agentstream section" : "Collapse Agentstream section"}
+          aria-expanded={!collapsed}
+          title={collapsed ? "Expand section" : "Collapse section"}
+          onClick={toggleCollapsed}
+          className="text-muted-foreground hover:text-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-xs"
+        >
+          {collapsed ? (
+            <ChevronRight className="size-4" aria-hidden />
+          ) : (
+            <ChevronDown className="size-4" aria-hidden />
+          )}
+        </button>
         <h2 className="text-sm font-medium">Agentstream</h2>
         <ConnectionLabel connection={connection} error={error} />
         <span
@@ -95,13 +118,15 @@ export function AgentstreamPane() {
         </div>
       </header>
 
-      <LogRows
-        groups={groups}
-        records={records}
-        deltas={deltas}
-        expanded={expanded}
-        onToggle={toggle}
-      />
+      {collapsed ? null : (
+        <LogRows
+          groups={groups}
+          records={records}
+          deltas={deltas}
+          expanded={expanded}
+          onToggle={toggle}
+        />
+      )}
     </section>
   );
 }
@@ -242,10 +267,25 @@ function RecordRow({
   const hasResponse = callId ? records.some((entry) => entry.type === "llm.response" && callIdOf(entry) === callId) : false;
   const error = isErrorEvent(event);
   const isRequest = event.type === "llm.request";
+  const isResponse = event.type === "llm.response";
   const prompt = isPromptEvent(event) ? promptView(event, records) : null;
+  // An `llm.response` row expands into the matching response for its
+  // `llm.request` (found by callId in the same turn, falling back to any
+  // turn since callIds are ULIDs and globally unique).
+  const responseRequest = isResponse
+    ? (() => {
+        const id = callIdOf(event);
+        if (!id) return undefined;
+        const sameTurn = records.filter((entry) => entry.turnId === event.turnId);
+        return (
+          sameTurn.find((entry) => entry.type === "llm.request" && callIdOf(entry) === id) ??
+          records.find((entry) => entry.type === "llm.request" && callIdOf(entry) === id)
+        );
+      })()
+    : undefined;
 
   return (
-    <div data-dock-row={event.seq} data-event-type={event.type} className={striped ? "bg-muted/70" : undefined}>
+    <div data-dock-row={event.seq} data-event-type={event.type} className={striped ? "bg-muted" : undefined}>
       <button
         type="button"
         className="hover:bg-muted flex w-full items-start gap-2 px-3 py-0.5 text-left font-mono text-xs"
@@ -265,9 +305,9 @@ function RecordRow({
       ) : null}
       {open ? (
         isRequest ? (
-          <div className="ml-8">
-            <CallViewer request={event} records={records} />
-          </div>
+                      <CallViewer request={event} />
+        ) : isResponse && responseRequest ? (
+          <ResponseViewer request={responseRequest} records={records} />
         ) : event.type === "run.tool_result" ? (
           <div className="ml-8">
             <ToolResultExpanded event={event} />
@@ -387,7 +427,7 @@ function ToolPairRow({
       data-tool-call-id={str(dataOf(call).toolCallId) ?? (result ? str(dataOf(result).toolCallId) : undefined) ?? ""}
       data-tool-result-seq={result?.seq}
       data-tool-state={state}
-      className={striped ? "bg-muted/70" : undefined}
+      className={striped ? "bg-muted" : undefined}
     >
       <button
         type="button"

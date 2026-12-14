@@ -1,0 +1,13 @@
+{
+  "cost_micros": 12500,
+  "eval": "sb00_single_tool",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "prompt_words": 30,
+  "response_text": "READY",
+  "tokens_in": 55,
+  "tokens_out": 46,
+  "tool_registry": [
+    "bash"
+  ],
+  "wall_ms": 14161
+}

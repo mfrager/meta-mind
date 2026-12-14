@@ -54,6 +54,28 @@ pub const LV10_BUDGET_MICROS: i64 = 5_000_000;
 /// LV-11 cost ceiling: $20.00 = 20_000_000 micros.
 pub const LV11_BUDGET_MICROS: i64 = 20_000_000;
 
+/// LV-13 cost ceiling: $1.00 = 1_000_000 micros (HEELO visibility Phase 3 grounding).
+pub const LV13_BUDGET_MICROS: i64 = 1_000_000;
+
+/// SB-0 single-tool live check ceiling: $0.10 = 100_000 micros (Phase 1).
+pub const SB00_SINGLE_TOOL_BUDGET_MICROS: i64 = 100_000;
+
+/// SB-0 CLI parity ceiling: $0.50 = 500_000 micros (Phase 1).
+pub const SB00_CLI_PARITY_BUDGET_MICROS: i64 = 500_000;
+
+/// SB-1 cutover live checks (Phase 2): no-substrate surface $1.00, compose-via-bash $5.00, propose-gated $3.00.
+pub const SB01_NO_SUBSTRATE_BUDGET_MICROS: i64 = 1_000_000;
+pub const SB01_COMPOSE_BUDGET_MICROS: i64 = 5_000_000;
+pub const SB01_PROPOSE_BUDGET_MICROS: i64 = 3_000_000;
+
+/// SB-2 Freehand-parity live checks (Phase 3): prompt+meter $1.00,
+/// context-edit $5.00, model-timeout $3.00, adversarial $5.00, soak $20.00.
+pub const SB02_PROMPT_BUDGET_MICROS: i64 = 1_000_000;
+pub const SB02_CONTEXT_EDIT_BUDGET_MICROS: i64 = 5_000_000;
+pub const SB02_TIMEOUT_BUDGET_MICROS: i64 = 3_000_000;
+pub const SB02_ADVERSARIAL_BUDGET_MICROS: i64 = 5_000_000;
+pub const SB02_SOAK_BUDGET_MICROS: i64 = 20_000_000;
+
 /// HX-0 cost ceiling: $1.00 = 1_000_000 micros.
 pub const HX00_BUDGET_MICROS: i64 = 1_000_000;
 
@@ -127,11 +149,7 @@ pub struct HxLinkVerdict {
 
 impl HxLinkVerdict {
     /// Build one verdict.
-    pub fn new(
-        link: impl Into<String>,
-        status: HxLinkStatus,
-        detail: impl Into<String>,
-    ) -> Self {
+    pub fn new(link: impl Into<String>, status: HxLinkStatus, detail: impl Into<String>) -> Self {
         Self {
             link: link.into(),
             status,
@@ -156,8 +174,9 @@ pub fn hx_link_summary(verdicts: &[HxLinkVerdict]) -> (usize, usize, usize) {
     (passed, failed, not_run)
 }
 
-/// Extract the JSON object from a live reply: direct parse, else the first
-/// brace-matched object (transport formatting, never semantic repair).
+/// Extract the JSON value from a live reply: direct parse, else the first
+/// bracket-matched object or array (transport formatting, never semantic
+/// repair).
 pub fn extract_json(text: &str) -> Option<serde_json::Value> {
     let stripped = text.trim();
     let stripped = stripped
@@ -169,8 +188,10 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
         return Some(value);
     }
     let bytes = stripped.as_bytes();
-    let start = bytes.iter().position(|&byte| byte == b'{')?;
-    let mut depth = 0i32;
+    let start = bytes
+        .iter()
+        .position(|&byte| byte == b'{' || byte == b'[')?;
+    let mut stack: Vec<u8> = Vec::new();
     let mut in_string = false;
     let mut escaped = false;
     for (index, &byte) in bytes.iter().enumerate().skip(start) {
@@ -185,11 +206,17 @@ pub fn extract_json(text: &str) -> Option<serde_json::Value> {
         } else if byte == b'"' {
             in_string = true;
         } else if byte == b'{' {
-            depth += 1;
-        } else if byte == b'}' {
-            depth -= 1;
-            if depth == 0 {
-                return serde_json::from_str(&stripped[start..=index]).ok();
+            stack.push(b'}');
+        } else if byte == b'[' {
+            stack.push(b']');
+        } else if byte == b'}' || byte == b']' {
+            if stack.pop() != Some(byte) {
+                return None;
+            }
+            if stack.is_empty() {
+                if let Ok(value) = serde_json::from_str(&stripped[start..=index]) {
+                    return Some(value);
+                }
             }
         }
     }
@@ -221,7 +248,8 @@ pub async fn complete_text(
         vec![mm_llm::Message::user(prompt)],
     )
     .with_model(LIVE_MODEL)
-    .with_timeout(60_000);
+    .with_timeout(60_000)
+    .with_max_tokens(16_384);
     request.temperature = temperature;
     match mm_llm::LlmClient::complete(gateway, &request).await {
         Ok(response) => Ok(response),

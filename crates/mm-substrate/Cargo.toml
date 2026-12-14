@@ -1,6 +1,6 @@
 [package]
 name = "mm-substrate"
-description = "Being substrate runtime: six-tool dispatch, permissions, agent sessions, module backends (Phase 5)"
+description = "Being substrate runtime: seven-tool dispatch, permissions, agent sessions, module backends (Phase 5)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

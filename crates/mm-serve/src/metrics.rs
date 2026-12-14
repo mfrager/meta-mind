@@ -6,6 +6,10 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The counters the health route exposes.
+///
+/// Phase 3 adds the primitive rollout feed: `telemetry_dropped` (agentstream
+/// append failures the run survived) and `primitive_denied_steps` (policy
+/// denials, the denial-rate numerator). Both are exposure-only.
 #[derive(Debug, Default)]
 pub struct Metrics {
     turns_started: AtomicU64,
@@ -15,6 +19,8 @@ pub struct Metrics {
     runs_completed: AtomicU64,
     runs_failed: AtomicU64,
     plugin_ops: AtomicU64,
+    telemetry_dropped: AtomicU64,
+    primitive_denied: AtomicU64,
 }
 
 impl Metrics {
@@ -92,5 +98,25 @@ impl Metrics {
     /// Operator plugin lifecycle calls served.
     pub fn plugin_ops_count(&self) -> u64 {
         self.plugin_ops.load(Ordering::Relaxed)
+    }
+
+    /// Record survived telemetry loss (append failures that never fail a run).
+    pub fn record_telemetry_dropped(&self, count: u64) {
+        self.telemetry_dropped.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Survived telemetry append failures since boot.
+    pub fn telemetry_dropped_count(&self) -> u64 {
+        self.telemetry_dropped.load(Ordering::Relaxed)
+    }
+
+    /// Record policy-denied primitive steps (denial-rate numerator).
+    pub fn record_primitive_denied(&self, count: u64) {
+        self.primitive_denied.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Policy-denied primitive steps since boot.
+    pub fn primitive_denied_count(&self) -> u64 {
+        self.primitive_denied.load(Ordering::Relaxed)
     }
 }

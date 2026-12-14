@@ -1,0 +1,17 @@
+{
+  "eval": "sb02_context_edit",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 30000,
+  "seeds": [
+    {
+      "after": 42,
+      "before": 1314,
+      "seed": 0
+    },
+    {
+      "after": 42,
+      "before": 1314,
+      "seed": 1
+    }
+  ]
+}

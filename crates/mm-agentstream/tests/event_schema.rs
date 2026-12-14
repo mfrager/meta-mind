@@ -35,6 +35,11 @@ const EXPECTED: &[&str] = &[
     "run.completed",
     "run.failed",
     "run.cancelled",
+    "primitive.graph_snapshot",
+    "primitive.node_started",
+    "primitive.node_finished",
+    "primitive.edge_traffic",
+    "primitive.revision",
 ];
 
 #[test]

@@ -148,6 +148,7 @@ impl ComposeHelper {
                         routing_index,
                         rationale: rationale.clone(),
                         attempt: 0,
+                        requested_timeout_ms: None,
                     },
                 );
                 routed.push(RoutedNeed {

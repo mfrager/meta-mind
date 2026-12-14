@@ -1,3 +1,5 @@
+> **Archived history (Freehand Phase 3):** retained read-only. Every turn runs the loop with the `bash`-only spec; no new `primitive.*` turn-path work.
+
 # HEELO Primitive Action Visualizer — 8-Phase Backend + Frontend Plan
 
 **Location:** `design/primitive/` (this file)

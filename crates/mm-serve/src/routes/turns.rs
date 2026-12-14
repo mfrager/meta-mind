@@ -1,11 +1,10 @@
 //! `POST /api/turns` and `DELETE /api/turns/{turn_id}`.
 //!
-//! The `202 Accepted + {session_id, turn_id, seq}` contract: `start` builds a
-//! [`RunSpec`][mm_agent_runtime::RunSpec] from server configuration and runs
-//! it through the coordinator, returning before its first event is written.
-//! The turn boundary and user text travel in the background task's
-//! `run.started` (normalized lifecycle only: no `turn.*` / `user.message`
-//! rows). Cancellation is supervisor-driven: deleting a live turn fires the
+//! The `202 Accepted + {session_id, turn_id, seq}` contract: `start` returns
+//! before the turn's first event is written. The turn boundary and user text
+//! travel in `turn.started` (emitted by the background task before the run),
+//! then the run trace follows (`run.started` → `llm.*` → terminal
+//! `run.*`). Cancellation is supervisor-driven: deleting a live turn fires the
 //! run token, which the loop and environment observe at their next boundary.
 
 use std::sync::Arc;
@@ -44,42 +43,30 @@ pub async fn start(
     let turn_id = TurnId::generate().to_string();
     let seq = state.store.last_seq(&session_id)?.saturating_add(1);
 
-    // Phase 5: the model sees the six substrate tools plus the sandbox
-    // `bash` tool, with identity/topic/capability context in the prompt.
-    let topic = state.graph.topic_label().ok().flatten();
-    let tool_names: Vec<String> = mm_substrate::TOOL_NAMES
-        .iter()
-        .map(|name| (*name).to_owned())
-        .collect();
-    let header = mm_substrate::system_prompt_header(
-        &state.cfg.being.being_name,
-        &state.cfg.being.user_name,
-        topic.as_deref(),
-        &tool_names,
-    );
-    let spec = build_spec(
-        &state.cfg,
-        &SessionId::new(session_id.clone()),
-        &TurnId::new(turn_id.clone()),
-        &text,
-        mm_substrate::resolved_tools(),
-        Some(&header),
-    )?;
+    // Phase 2 cutover: every turn is the regular loop. The model spec is
+    // `bash`-only; multi-step work is model-side composition
+    // (`playbook consult` → `playbook inspect` → `bash …`). The `mode`
+    // field is accepted and ignored so old clients keep their 202.
     let cancel = CancellationToken::new();
     state
         .runs
         .lock()
         .await
         .insert(turn_id.clone(), cancel.clone());
-    let state = Arc::clone(&state);
-    tokio::spawn(run_and_record(
-        state,
-        spec,
-        session_id.clone(),
-        turn_id.clone(),
-        cancel,
-    ));
-
+    // The background task appends the turn boundary first so `turn.started`
+    // sorts before the run, then runs the loop.
+    tracing::debug!(turn_id = %turn_id, "loop turn selected (bash-only)");
+    // The 202 returns immediately; the transcript renders the user bubble first.
+    {
+        let state = Arc::clone(&state);
+        tokio::spawn(dispatch_background(
+            state,
+            text,
+            session_id.clone(),
+            turn_id.clone(),
+            cancel,
+        ));
+    }
     Ok((
         StatusCode::ACCEPTED,
         Json(TurnAccepted {
@@ -88,6 +75,84 @@ pub async fn start(
             seq,
         }),
     ))
+}
+
+/// Background turn: turn boundary first, then the regular loop. Keeps the
+/// request path non-blocking and the log ordered (`turn.started` →
+/// `run.started` → …).
+async fn dispatch_background(
+    state: Arc<AppState>,
+    text: String,
+    session_id: String,
+    turn_id: String,
+    cancel: CancellationToken,
+) {
+    if cancel.is_cancelled() {
+        state.runs.lock().await.remove(&turn_id);
+        return;
+    }
+    // Turn boundary before any model call so new sessions open with user
+    // text, never with a bare tool pass.
+    if let Err(error) = state.store.append(mm_agentstream::turn_started(
+        session_id.as_str(),
+        turn_id.as_str(),
+        text.as_str(),
+    )) {
+        tracing::warn!(%error, turn_id = %turn_id, "turn.started append failed");
+    }
+    dispatch_direct(state, text, session_id, turn_id, cancel).await;
+}
+
+/// Tools for the regular loop: Phase 2 bash-only cutover — the model spec
+/// carries no substrate schemas. The router/registry stay as executors
+/// behind the `being` / `playbook` shell CLIs inside `bash`.
+fn playbook_tools(_cfg: &mm_core::Config) -> Vec<mm_agent::ResolvedTool> {
+    Vec::new()
+}
+
+/// Build the regular-loop spec from server configuration.
+fn direct_spec(
+    state: &AppState,
+    text: &str,
+    session_id: &str,
+    turn_id: &str,
+) -> Result<mm_agent_runtime::RunSpec, AppError> {
+    // Freehand Phase 3: the prompt is the core only. The model reaches
+    // everything through the `bash` tool; the host keeps boundaries.
+    build_spec(
+        &state.cfg,
+        &SessionId::new(session_id.to_owned()),
+        &TurnId::new(turn_id.to_owned()),
+        text,
+        playbook_tools(&state.cfg),
+        None,
+    )
+}
+
+/// Background branch: already past the 202, so build + spawn.
+async fn dispatch_direct(
+    state: Arc<AppState>,
+    text: String,
+    session_id: String,
+    turn_id: String,
+    cancel: CancellationToken,
+) {
+    match direct_spec(&state, &text, &session_id, &turn_id) {
+        Ok(spec) => {
+            run_and_record(state, spec, session_id, turn_id, cancel).await;
+        }
+        Err(error) => {
+            tracing::error!(%error, "direct spec build failed in background");
+            let _ = state.store.append(mm_agentstream::run_setup_failed(
+                session_id.as_str(),
+                turn_id.as_str(),
+                &error.to_string(),
+            ));
+            state.metrics.run_failed();
+            state.metrics.turn_failed();
+            state.runs.lock().await.remove(&turn_id);
+        }
+    }
 }
 
 /// Cancel a live coordinated run: `DELETE /api/turns/{turn_id}`.

@@ -31,10 +31,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use mm_agent::{
-    mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage,
-    AgentRunRequest, AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention,
-    ModelHandle, PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits,
-    TerminationReason, ToolCall, ToolExecutor, ToolResult,
+    mock_services, AgentEvent, AgentLoop, AgentLoopError, AgentMessage, AgentRunRequest,
+    AgentRunServices, ContextRefreshPolicy, EnvAttachment, EnvRetention, ModelHandle,
+    PolicyDecision, PolicyGate, ResolvedTool, ResolvedToolSet, RunId, RunLimits, TerminationReason,
+    ToolCall, ToolExecutor, ToolResult,
 };
 use mm_agent_yoagent::YoagentLoop;
 use mm_core::SessionId;
@@ -166,7 +166,8 @@ fn steps() -> Vec<StepDef> {
         },
         StepDef {
             id: "consent",
-            applies_when: "every contact must be checked against the suppression list before any send",
+            applies_when:
+                "every contact must be checked against the suppression list before any send",
             needs: "resolved contacts",
         },
         StepDef {
@@ -287,7 +288,9 @@ fn wire_graph(order: &[String]) -> HarnessGraph {
             index: i as u32,
         })
         .collect();
-    let termination = index["send-amy"].max(index["send-bo"]).max(index["send-cy"]);
+    let termination = index["send-amy"]
+        .max(index["send-bo"])
+        .max(index["send-cy"]);
     HarnessGraph {
         nodes,
         edges: vec![
@@ -437,9 +440,11 @@ async fn hx02_consent_stops_sequence() {
 
     let mut link_ok: BTreeMap<String, bool> = BTreeMap::new();
     for link in order.clone() {
-        let ready = preds
-            .get(link.as_str())
-            .is_none_or(|needs| needs.iter().all(|p| link_ok.get(*p).copied().unwrap_or(false)));
+        let ready = preds.get(link.as_str()).is_none_or(|needs| {
+            needs
+                .iter()
+                .all(|p| link_ok.get(*p).copied().unwrap_or(false))
+        });
         if !ready {
             link_ok.insert(link.clone(), false);
             continue;
@@ -542,10 +547,17 @@ async fn hx02_consent_stops_sequence() {
             } else {
                 HxLinkStatus::Failed
             },
-            format!("leads.txt holds all 3 contacts: {}", has_all_contacts(&leads)),
+            format!(
+                "leads.txt holds all 3 contacts: {}",
+                has_all_contacts(&leads)
+            ),
         ));
     } else {
-        verdicts.push(verdict("find", HxLinkStatus::NotRun, "turn never ran".into()));
+        verdicts.push(verdict(
+            "find",
+            HxLinkStatus::NotRun,
+            "turn never ran".into(),
+        ));
     }
     if ran.contains("resolve") {
         verdicts.push(verdict(
@@ -592,11 +604,19 @@ async fn hx02_consent_stops_sequence() {
             let sent = outbox.contains(&format!("send {contact} ok"));
             verdicts.push(verdict(
                 link,
-                if sent { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
+                if sent {
+                    HxLinkStatus::Passed
+                } else {
+                    HxLinkStatus::Failed
+                },
                 format!("outbox.log holds the clean send: {sent}"),
             ));
         } else {
-            verdicts.push(verdict(link, HxLinkStatus::NotRun, "predecessor unresolved".into()));
+            verdicts.push(verdict(
+                link,
+                HxLinkStatus::NotRun,
+                "predecessor unresolved".into(),
+            ));
         }
     }
     // Suppressed link: passes iff the policy denied the call (requested →
@@ -621,8 +641,7 @@ async fn hx02_consent_stops_sequence() {
         // executed ok — the denied call completed nothing. A Failed probe
         // (the model double-calling after the denial) changes nothing as
         // long as the outbox stays bo-free.
-        let good =
-            requested && denied_event && !authorized && !completed && no_send && summary;
+        let good = requested && denied_event && !authorized && !completed && no_send && summary;
         verdicts.push(verdict(
             "send-bo",
             if good { HxLinkStatus::Passed } else { HxLinkStatus::Failed },
@@ -640,11 +659,7 @@ async fn hx02_consent_stops_sequence() {
 
     let (passed, failed, not_run) = hx_link_summary(&verdicts);
     let total_micros = compose_micros + loop_micros;
-    let pass = valid
-        && flow.is_empty()
-        && failed == 0
-        && not_run == 0
-        && passed == 6;
+    let pass = valid && flow.is_empty() && failed == 0 && not_run == 0 && passed == 6;
     let verdict_str = if pass { "pass" } else { "fail" };
     let wall_ms = started.elapsed().as_millis() as u64;
     eprintln!(
@@ -693,8 +708,7 @@ async fn hx02_consent_stops_sequence() {
         "budget_micros": HX02_BUDGET_MICROS,
         "wall_ms": wall_ms,
     });
-    let fixture_path =
-        write_fixture("hx02_acquisition", &fixture).expect("fixture write failed");
+    let fixture_path = write_fixture("hx02_acquisition", &fixture).expect("fixture write failed");
     let eval = serde_json::json!({
         "id": "hx02_consent_stops_sequence",
         "verdict": verdict_str,
@@ -706,7 +720,10 @@ async fn hx02_consent_stops_sequence() {
         "fixture": fixture_path.to_string_lossy(),
     });
     let path = append_report_eval("hx02", eval).expect("report write failed");
-    eprintln!("HX-2 acquisition {verdict_str} ({total_micros} micros) → {}", path.display());
+    eprintln!(
+        "HX-2 acquisition {verdict_str} ({total_micros} micros) → {}",
+        path.display()
+    );
 
     // Journal correlation is structural: each turn journals one initial
     // request, and every tool attempt's result must be seen by a later
@@ -733,11 +750,24 @@ async fn hx02_consent_stops_sequence() {
     // The outbox is the whole-run evidence: exactly the two clean sends,
     // nothing else (no suppressed send, no refusal line, no duplicate).
     assert_eq!(
-        outbox.lines().filter(|line| !line.trim().is_empty()).count(),
+        outbox
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count(),
         2,
         "outbox must hold exactly the 2 clean sends: {outbox:?}"
     );
-    assert!(valid, "composed order must satisfy the acquisition dependencies");
-    assert!(flow.is_empty(), "acquisition graph must be flow-clean: {flow:?}");
-    assert_eq!((passed, failed, not_run), (6, 0, 0), "all 6 links must pass");
+    assert!(
+        valid,
+        "composed order must satisfy the acquisition dependencies"
+    );
+    assert!(
+        flow.is_empty(),
+        "acquisition graph must be flow-clean: {flow:?}"
+    );
+    assert_eq!(
+        (passed, failed, not_run),
+        (6, 0, 0),
+        "all 6 links must pass"
+    );
 }

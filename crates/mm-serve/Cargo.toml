@@ -26,6 +26,7 @@ tokio-util = { workspace = true }
 mm-agent-yoagent = { workspace = true }
 mm-agent-runtime = { workspace = true }
 mm-graph = { workspace = true }
+mm-prompt = { workspace = true }
 mm-context = { workspace = true }
 mm-substrate = { workspace = true }
 mm-plugin-abi = { workspace = true }
@@ -33,6 +34,11 @@ mm-sharedlib = { workspace = true }
 mm-runtime-environment = { workspace = true }
 mm-runtime-bashkit = { workspace = true }
 mm-runtime-container = { workspace = true }
+mm-primitive-core = { workspace = true }
+mm-primitive-discovery = { workspace = true }
+mm-primitive-messaging = { workspace = true }
+mm-primitive-registry = { workspace = true }
+mm-primitive-runtime = { workspace = true }
 axum = "0.8"
 tokio = { workspace = true }
 tokio-stream = { version = "0.1", features = ["sync"] }

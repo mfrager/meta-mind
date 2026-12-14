@@ -1,0 +1,6 @@
+{
+  "eval": "sb03_error_recovery",
+  "fix": "bash -c 'echo recovered > missing.txt'",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "priced_cost_micros": 12500
+}

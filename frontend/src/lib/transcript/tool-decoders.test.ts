@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodeToolCall, decoderFor } from "@/lib/transcript/tool-decoders.ts";
+import { decodeToolCall, decoderFor, isShellCliCommand } from "@/lib/transcript/tool-decoders.ts";
 import type { Event, EventType } from "@/lib/wire/agentstream.ts";
 
 function record(seq: number, type: EventType, data: Record<string, unknown>): Event {
@@ -272,5 +272,57 @@ describe("decodeToolCall", () => {
     );
     expect(decoded?.input.map((section) => section.id)).toEqual(["operation", "graph"]);
     expect(decoded?.output).toEqual([]);
+  });
+
+  it("detects the shell CLI spellings", () => {
+    expect(isShellCliCommand("being invoke '{}'")).toBe(true);
+    expect(isShellCliCommand("playbook consult 'hi'")).toBe(true);
+    expect(isShellCliCommand("harness status")).toBe(true);
+    expect(isShellCliCommand("ls -la")).toBe(false);
+    expect(isShellCliCommand("echo hi")).toBe(false);
+  });
+
+  it("decodes playbook consult output through bash", () => {
+    const decoded = decodeToolCall(
+      bashCall(2, { command: "playbook consult 'summarize the timeline'" }),
+      bashResult(
+        4,
+        JSON.stringify({ request: "summarize", count: 2, entries: [{ name: "plan" }, { name: "summarize" }] }),
+      ),
+    );
+    expect(decoded?.tool).toBe("bash");
+    expect(decoded?.input.map((section) => section.id)).toEqual(["command", "shell-cli"]);
+    expect(decoded?.output[0]?.id).toBe("entries");
+    expect(decoded?.output[0]?.text).toContain("summarize");
+  });
+
+  it("decodes harness status output through bash", () => {
+    const decoded = decodeToolCall(
+      bashCall(2, { command: "harness status" }),
+      bashResult(4, JSON.stringify({ surface: "bash", clis: ["being", "playbook", "harness"] })),
+    );
+    expect(decoded?.output[0]?.id).toBe("harness");
+    expect(decoded?.output[0]?.text).toContain("bash");
+  });
+
+  it("decodes being output and propose verdicts through bash", () => {
+    const being = decodeToolCall(
+      bashCall(2, { command: "being invoke '{\"capability\": \"memory.store\"}'" }),
+      bashResult(4, JSON.stringify({ stored: true })),
+    );
+    expect(being?.output[0]?.label).toBe("being invoke");
+    const propose = decodeToolCall(
+      bashCall(2, { command: "playbook propose 'did work' --confirm" }),
+      bashResult(4, JSON.stringify({ verdict: "pass", published: true })),
+    );
+    expect(propose?.output[0]?.text).toContain("pass");
+  });
+
+  it("surfaces CLI refusals as error sections", () => {
+    const decoded = decodeToolCall(
+      bashCall(2, { command: "playbook propose 'did work'" }),
+      bashResult(4, "playbook propose publishes to the shared library and requires --confirm"),
+    );
+    expect(decoded?.output[0]).toMatchObject({ tone: "error" });
   });
 });

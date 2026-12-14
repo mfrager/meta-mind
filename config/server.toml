@@ -1,7 +1,7 @@
 data_dir = "data/core"
 bind = "127.0.0.1"
 port = 8899
-model = "nvidia/nemotron-3.5-lightning-30b-a3b"
+model = "nvidia/nemotron-3-ultra-550b-a55b"
 plugin_api_enabled = true
 
 [agent]
@@ -25,6 +25,31 @@ max_stdout_bytes = 524288
 [agentstream]
 enabled = true
 logging = true
+
+# Host boundaries (Freehand Phase 3). Every turn runs the loop with the
+# `bash`-only spec and the Appendix B core prompt. The host keeps only
+# boundaries: permissions/sandbox, total budgets, policy gates,
+# VALIDATE-before-publish. `mode`, `max_nodes`, `max_parallel`,
+# `max_rounds`, `node_timeout_ms`, `revision_rounds`, `catalog_top_m`,
+# `autonomy`, `single_bash` still parse but have no effect (retired).
+[primitive]
+enabled = true
+mode = "host_heuristic"
+max_nodes = 32
+max_parallel = 4
+max_rounds = 4
+node_timeout_ms = 30000
+revision_rounds = 1
+suppressed_terms = []
+approval_terms = []
+catalog_top_m = 3
+# Prompt scaffolding only: "minimal" | "moderate" | "structured".
+# Never reintroduces deterministic deciders. Unknown values behave as minimal.
+autonomy = "minimal"
+# Single-`bash` collapse (Phase 2 cutover, default on). `true` documents
+# the shell CLIs and makes the model spec `bash`-only; the substrate
+# router/registry stay as executors behind the CLIs, never as tools.
+single_bash = true
 
 [graph]
 backend = "cubecast"

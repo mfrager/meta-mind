@@ -90,7 +90,10 @@ fn replan_rewrites_only_implicated_requests() {
 }
 
 #[test]
-fn reactivate_resets_and_bumps_attempt() {
+fn reactivate_resets_without_bumping_attempt() {
+    // Phase 2 §2.6: Reactivate only resets state to Scheduled. The attempt
+    // bumps exactly once when the scheduler re-executes the node — never
+    // on plan/edit — so attempt numbers stay dense (1 → 2, never 1 → 3).
     let (store, _, descriptors) = fixture_stack();
     let ids = fixture_ids(&descriptors);
     let task = TaskId::new();
@@ -99,7 +102,7 @@ fn reactivate_resets_and_bumps_attempt() {
         .set_state(&graph, root, ActivationState::Done)
         .expect("done");
     let manager = RevisionManager::new(3);
-    manager
+    let ledger = manager
         .apply(
             &store,
             &graph,
@@ -111,11 +114,15 @@ fn reactivate_resets_and_bumps_attempt() {
             )],
         )
         .expect("reactivate");
+    assert_eq!(ledger.revision_round, 1);
     let (snapshot, _) = store.get(&graph).expect("graph");
     let reactivated = snapshot.nodes.values().find(|activation| {
-        matches!(activation.state, ActivationState::Scheduled) && activation.attempt == 1
+        matches!(activation.state, ActivationState::Scheduled) && activation.attempt == 0
     });
-    assert!(reactivated.is_some(), "one node re-run with bumped attempt");
+    assert!(
+        reactivated.is_some(),
+        "reactivation resets state; the attempt waits for re-execution"
+    );
 }
 
 #[test]

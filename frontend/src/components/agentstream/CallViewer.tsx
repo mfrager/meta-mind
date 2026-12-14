@@ -1,288 +1,198 @@
-import { useMemo, useState, type ReactNode } from "react";
-
-import { Button } from "@/components/ui/actions.tsx";
-import { Tabs } from "@/components/ui/navigation.tsx";
-import { requestToolRecords } from "@/lib/store/agentstream.ts";
 import {
   clock,
   dataOf,
   list,
   num,
   object,
-  passOf,
-  requestJson,
   str,
   usageOf,
 } from "@/lib/transcript/model.ts";
 import { referenceOf } from "@/lib/transcript/prompt.ts";
 import type { Event } from "@/lib/wire/agentstream.ts";
 
-const TABS = [
-  { id: "prompt", label: "Prompt" },
-  { id: "tools", label: "Tools" },
-  { id: "response", label: "Response" },
-  { id: "internals", label: "Internals" },
-];
-
 /**
- * The expanded model call. Every field is read from `record.data`; nothing is
- * reconstructed or re-truncated here.
+ * The expanded `llm.request`: an accent-tinted header plus the prompt
+ * messages as a series of boxes in one scrollable container. Prompt only —
+ * no tabs and no other sections. Message boxes always read on white so the
+ * text content stays legible on either row stripe.
  */
-export function CallViewer({ request, records }: { request: Event; records: Event[] }) {
-  const [tab, setTab] = useState("prompt");
-  const related = useMemo(() => relatedRecords(request, records), [request, records]);
-
-  const copy = () => {
-    void navigator.clipboard?.writeText(requestJson(request));
-  };
+export function CallViewer({ request }: { request: Event }) {
+  const data = dataOf(request);
+  const messages = list(data.messages);
+  const reference = referenceOf(data);
+  const model = str(data.model);
+  const purpose = str(data.purpose);
 
   return (
-    <section data-call-viewer={request.seq} className="border-border bg-background mt-1 rounded-md border">
-      <div className="flex items-center justify-between gap-2 px-2 pt-1">
-        <Tabs tabs={TABS} value={tab} onChange={setTab} label="Model call detail" />
-        <Button type="button" variant="outline" onClick={copy}>
-          Copy JSON
-        </Button>
+    <section data-call-viewer={request.seq} className="border-border mt-1 border-y">
+      <div className="bg-azure-100 text-accent-foreground flex items-center gap-2 px-2 py-1 dark:bg-azure-950">
+        <h3 className="font-mono text-xs">Prompt</h3>
+        {model ? <span className="font-mono text-xs">{model}</span> : null}
+        {purpose ? <span className="font-mono text-xs opacity-80">{purpose}</span> : null}
+        <span className="font-mono text-xs opacity-80">
+          {messages.length} {messages.length === 1 ? "message" : "messages"}
+        </span>
       </div>
-      <div className="p-2 text-xs">
-        {tab === "prompt" ? (
-          <Prompt messages={list(dataOf(request).messages)} reference={referenceOf(dataOf(request))} />
+      <ol
+        data-viewer-prompt
+        data-prompt-source={reference ? "reference" : "inline"}
+        className="max-h-96 space-y-2 overflow-auto p-2 text-xs"
+      >
+        {reference ? (
+          <li className="text-muted-foreground flex flex-wrap gap-2 font-mono">
+            <span>loaded by reference</span>
+            <span data-prompt-ref={reference} className="text-foreground">
+              {reference}
+            </span>
+          </li>
         ) : null}
-        {tab === "tools" ? <Tools tools={list(dataOf(request).tools)} records={related.tools} /> : null}
-        {tab === "response" ? <Response related={related} request={request} /> : null}
-        {tab === "internals" ? <Internals request={request} related={related} /> : null}
+        {messages.length === 0 ? (
+          <li className="text-muted-foreground">No messages in this request.</li>
+        ) : (
+          messages.map((value, index) => {
+            const message = object(value);
+            const role = str(message.role) ?? "unknown";
+            const content = str(message.content) ?? "";
+            const calls = list(message.tool_calls);
+            return (
+              <li
+                key={`${role}:${index}`}
+                data-message-role={role}
+                className="border-border border bg-white"
+              >
+                <p className="bg-accent flex flex-wrap gap-2 px-2 py-0.5 font-mono">
+                  <span>{index + 1}</span>
+                  <span className="uppercase">{role}</span>
+                  {str(message.name) ? <span>name={str(message.name)}</span> : null}
+                  {str(message.tool_call_id) ? <span>tool_call_id={str(message.tool_call_id)}</span> : null}
+                </p>
+                <div className="space-y-1 p-2">
+                  {content ? (
+                    <pre className="whitespace-pre-wrap break-words font-mono">{content}</pre>
+                  ) : null}
+                  {calls.map((value, callIndex) => {
+                    const call = object(value);
+                    return (
+                      <div key={callIndex} className="border-l-2 border-azure-400 pl-2">
+                        <p className="font-mono">tool call {str(call.name) ?? ""}</p>
+                        <pre className="whitespace-pre-wrap break-words font-mono">
+                          {str(call.arguments) ?? ""}
+                        </pre>
+                      </div>
+                    );
+                  })}
+                </div>
+              </li>
+            );
+          })
+        )}
+      </ol>
+    </section>
+  );
+}
+
+/**
+ * The expanded `llm.response`: the matching response for one `llm.request`,
+ * shown when the response row itself is expanded. Same transparent wrapper
+ * as the request viewer so the row stripe shows through.
+ */
+export function ResponseViewer({ request, records }: { request: Event; records: Event[] }) {
+  const callId = str(dataOf(request).callId);
+  const response = callId
+    ? records.find((event) => event.type === "llm.response" && str(dataOf(event).callId) === callId)
+    : undefined;
+  const error = callId
+    ? records.find((event) => event.type === "llm.error" && str(dataOf(event).callId) === callId)
+    : undefined;
+  // The attempt number is an attribute of the request; a retry is a second
+  // request row with its own call id.
+  const attempt = num(dataOf(request).attempt) ?? 1;
+
+  return (
+    <section data-call-response={request.seq} className="border-border mt-1 border-y">
+      <div className="bg-azure-100 text-accent-foreground flex items-center gap-2 px-2 py-1 dark:bg-azure-950">
+        <h3 className="font-mono text-xs">Response</h3>
+        <span className="text-muted-foreground font-mono text-xs">attempt {attempt}</span>
+      </div>
+      <div className="max-h-96 space-y-2 overflow-auto p-2 text-xs">
+        {error ? (
+          <div data-viewer-response className="space-y-1">
+            <p className="text-red-700">{str(dataOf(error).kind) ?? "error"}</p>
+            <pre className="whitespace-pre-wrap break-words font-mono">
+              {str(dataOf(error).message) ?? ""}
+            </pre>
+          </div>
+        ) : !response ? (
+          <p data-viewer-response className="text-muted-foreground">
+            No response yet. The live text is in the row above.
+          </p>
+        ) : (
+          <ResponseBody response={response} />
+        )}
       </div>
     </section>
   );
 }
 
-type Related = {
-  response?: Event;
-  error?: Event;
-  prompt?: Event;
-  tools: Event[];
-  states: Event[];
-  verifications: Event[];
-  actions: Event[];
-};
-
-function relatedRecords(request: Event, records: Event[]): Related {
-  const callId = str(dataOf(request).callId);
-  const pass = passOf(request);
-  const sameTurn = records.filter((event) => event.turnId === request.turnId);
-  return {
-    response: records.find((event) => event.type === "llm.response" && str(dataOf(event).callId) === callId),
-    error: records.find((event) => event.type === "llm.error" && str(dataOf(event).callId) === callId),
-    prompt: records.find((event) => event.type === "prompt.rendered" && passOf(event) === pass),
-    tools: requestToolRecords(records, request),
-    states: sameTurn.filter((event) => event.type === "state.updated"),
-    verifications: sameTurn.filter((event) => event.type === "verification.result"),
-    actions: sameTurn.filter((event) => event.type === "internal.action" && passOf(event) === pass),
-  };
-}
-
-function Prompt({ messages, reference }: { messages: unknown[]; reference: string | null }) {
-  if (messages.length === 0) return <p className="text-muted-foreground">No messages in this request.</p>;
-  return (
-    <ol data-viewer-prompt data-prompt-source={reference ? "reference" : "inline"} className="space-y-2">
-      {reference ? (
-        <li className="text-muted-foreground flex flex-wrap gap-2 font-mono">
-          <span>loaded by reference</span>
-          <span data-prompt-ref={reference} className="text-foreground">
-            {reference}
-          </span>
-        </li>
-      ) : null}
-      {messages.map((value, index) => {
-        const message = object(value);
-        const role = str(message.role) ?? "unknown";
-        const content = str(message.content) ?? "";
-        const calls = list(message.tool_calls);
-        return (
-          <li key={`${role}:${index}`} data-message-role={role} className="border-border rounded-xs border p-2">
-            <p className="text-muted-foreground mb-1 flex flex-wrap gap-2 font-mono">
-              <span>{index + 1}</span>
-              <span className="text-foreground uppercase">{role}</span>
-              {str(message.name) ? <span>name={str(message.name)}</span> : null}
-              {str(message.tool_call_id) ? <span>tool_call_id={str(message.tool_call_id)}</span> : null}
-            </p>
-            {content ? <pre className="whitespace-pre-wrap break-words font-mono">{content}</pre> : null}
-            {calls.map((value, callIndex) => {
-              const call = object(value);
-              return (
-                <div key={callIndex} className="mt-1 border-l-2 border-azure-400 pl-2">
-                  <p className="font-mono">tool call {str(call.name) ?? ""}</p>
-                  <pre className="whitespace-pre-wrap break-words font-mono">{str(call.arguments) ?? ""}</pre>
-                </div>
-              );
-            })}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function Tools({ tools, records }: { tools: unknown[]; records: Event[] }) {
-  const called = new Set(records.map((event) => str(dataOf(event).name)).filter(Boolean));
-  return (
-    <div data-viewer-tools className="space-y-2">
-      <p className="text-muted-foreground">{tools.length} offered</p>
-      <ul className="space-y-2">
-        {tools.map((value, index) => {
-          const tool = object(value);
-          const name = str(tool.name) ?? `tool-${index}`;
-          return (
-            <li key={name} data-tool-name={name} className="border-border rounded-xs border p-2">
-              <p className="font-mono">
-                {name}
-                {called.has(name) ? <span className="ml-2 text-emerald-700">called</span> : null}
-              </p>
-              <p className="text-muted-foreground">{str(tool.description) ?? ""}</p>
-              <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words font-mono">
-                {JSON.stringify(tool.parameters, null, 2)}
-              </pre>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-function Response({ related, request }: { related: Related; request: Event }) {
-  if (related.error) {
-    const error = dataOf(related.error);
-    return (
-      <div data-viewer-response className="space-y-1">
-        <p className="text-red-700">{str(error.kind) ?? "error"}</p>
-        <pre className="whitespace-pre-wrap break-words font-mono">{str(error.message) ?? ""}</pre>
-      </div>
-    );
-  }
-  if (!related.response) {
-    return <p className="text-muted-foreground">No response yet. The live text is in the row above.</p>;
-  }
-  const response = dataOf(related.response);
-  const usage = usageOf(related.response);
-  // The attempt number is an attribute of the request; a retry is a second
-  // request row with its own call id.
-  const attempt = num(dataOf(request).attempt) ?? 1;
-  const calls = list(response.toolCalls);
+function ResponseBody({ response }: { response: Event }) {
+  const data = dataOf(response);
+  const usage = usageOf(response);
+  const calls = list(data.toolCalls);
   return (
     <div data-viewer-response className="space-y-2">
       <p className="text-muted-foreground flex flex-wrap gap-2">
-        <span>{str(response.model) ?? ""}</span>
-        <span>finish={str(response.finishReason) ?? "unknown"}</span>
-        {usage ? <span>tokens {usage.tokensIn}/{usage.tokensOut}</span> : null}
-        <span>{num(response.latencyMs) ?? 0} ms</span>
-        <span>attempt {attempt}</span>
-        <span>{clock(related.response.at)}</span>
+        <span>{str(data.model) ?? ""}</span>
+        <span>finish={str(data.finishReason) ?? "unknown"}</span>
+        {usage ? (
+          <span>
+            tokens {usage.tokensIn}/{usage.tokensOut}
+          </span>
+        ) : null}
+        <span>{num(data.latencyMs) ?? 0} ms</span>
+        <span>{clock(response.at)}</span>
       </p>
-      <pre className="whitespace-pre-wrap break-words font-mono">{str(response.text) ?? "(empty)"}</pre>
-      {str(response.reasoningText) ? (
-        <div>
-          <p className="text-muted-foreground">Thinking</p>
-          <pre data-viewer-thinking className="whitespace-pre-wrap break-words font-mono">
-            {str(response.reasoningText)}
+      <div data-response-section="content" className="border-border border bg-white">
+        <p className="bg-accent flex flex-wrap gap-2 px-2 py-0.5 font-mono">
+          <span>1</span>
+          <span className="uppercase">content</span>
+        </p>
+        <div className="p-2">
+          <pre data-viewer-content className="whitespace-pre-wrap break-words font-mono">
+            {str(data.text) ?? "(empty)"}
           </pre>
+        </div>
+      </div>
+      {str(data.reasoningText) ? (
+        <div data-response-section="thinking" className="border-border border bg-white">
+          <p className="bg-accent flex flex-wrap gap-2 px-2 py-0.5 font-mono">
+            <span>2</span>
+            <span className="uppercase">thinking</span>
+          </p>
+          <div className="p-2">
+            <pre data-viewer-thinking className="whitespace-pre-wrap break-words font-mono">
+              {str(data.reasoningText)}
+            </pre>
+          </div>
         </div>
       ) : null}
       {calls.length ? (
-        <div>
-          <p className="text-muted-foreground">Tool calls</p>
-          {calls.map((value, index) => {
-            const call = object(value);
-            return (
-              <p key={index} className="font-mono">
-                {str(call.name) ?? ""} {str(call.arguments) ?? ""}
-              </p>
-            );
-          })}
+        <div data-response-section="tool calls" className="border-border border bg-white">
+          <p className="bg-accent flex flex-wrap gap-2 px-2 py-0.5 font-mono">
+            <span>3</span>
+            <span className="uppercase">tool calls</span>
+          </p>
+          <div className="space-y-1 p-2">
+            {calls.map((value, index) => {
+              const call = object(value);
+              return (
+                <p key={index} className="font-mono">
+                  {str(call.name) ?? ""} {str(call.arguments) ?? ""}
+                </p>
+              );
+            })}
+          </div>
         </div>
       ) : null}
     </div>
-  );
-}
-
-function Internals({ request, related }: { request: Event; related: Related }) {
-  return (
-    <div data-viewer-internals className="space-y-2">
-      <Block title="prompt.rendered">
-        {related.prompt ? (
-          <>
-            <p className="font-mono">
-              {str(dataOf(related.prompt).strategy) ?? ""} · {str(dataOf(related.prompt).hash) ?? ""} ·{" "}
-              {num(dataOf(related.prompt).messageCount) ?? 0} messages
-            </p>
-            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono">
-              {JSON.stringify(dataOf(related.prompt).variables, null, 2)}
-            </pre>
-          </>
-        ) : (
-          <p className="text-muted-foreground">No rendered-prompt record for this pass.</p>
-        )}
-      </Block>
-      <Block title="state.updated">
-        {related.states.length ? (
-          related.states.map((state) => (
-            <div key={state.seq} className="space-y-1">
-              <p className="font-mono">revision {num(dataOf(state).revision) ?? 0}</p>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono">
-                before {JSON.stringify(dataOf(state).before, null, 2)}
-              </pre>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono">
-                after {JSON.stringify(dataOf(state).after, null, 2)}
-              </pre>
-            </div>
-          ))
-        ) : (
-          <p className="text-muted-foreground">No state commit in this turn.</p>
-        )}
-      </Block>
-      <Block title="verification.result">
-        {related.verifications.length ? (
-          related.verifications.map((event) => {
-            const data = dataOf(event);
-            return (
-              <p key={event.seq} className="font-mono">
-                {str(data.label) ?? ""} · {data.pass === true ? "pass" : "fail"} · {str(data.backend) ?? ""} ·{" "}
-                {str(data.reasoning) ?? ""}
-              </p>
-            );
-          })
-        ) : (
-          <p className="text-muted-foreground">No verification result in this turn.</p>
-        )}
-      </Block>
-      <Block title="internal.action">
-        {related.actions.length ? (
-          related.actions.map((event) => {
-            const data = dataOf(event);
-            return (
-              <p key={event.seq} className="font-mono">
-                {str(data.action) ?? ""} · {data.ok === false ? "failed" : "ok"} · {num(data.durationMs) ?? 0} ms
-              </p>
-            );
-          })
-        ) : (
-          <p className="text-muted-foreground">No internal action for this pass.</p>
-        )}
-      </Block>
-      <Block title="request" collapsed>
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono">
-          {requestJson(request)}
-        </pre>
-      </Block>
-    </div>
-  );
-}
-
-function Block({ title, children, collapsed = false }: { title: string; children: ReactNode; collapsed?: boolean }) {
-  return (
-    <details open={!collapsed} className="border-border rounded-xs border p-2">
-      <summary className="font-mono">{title}</summary>
-      <div className="mt-1 space-y-1">{children}</div>
-    </details>
   );
 }
