@@ -1,0 +1,15 @@
+[package]
+name = "vfs-layers"
+description = "Phase 6 VFS layers: gifts, mounts as slots, merge with clear file winners"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vfs-projection = { workspace = true }
+vfs-types = { workspace = true }
+thiserror = { workspace = true }

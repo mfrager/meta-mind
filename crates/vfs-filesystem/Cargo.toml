@@ -1,0 +1,22 @@
+[package]
+name = "vfs-filesystem"
+description = "Phase 5 VFS filesystem: dir and file acts over providers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vfs-cache = { workspace = true }
+vfs-namespace = { workspace = true }
+vfs-projection = { workspace = true }
+vfs-providers = { workspace = true }
+vfs-types = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+vfs-builder = { workspace = true }

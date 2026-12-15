@@ -1,0 +1,17 @@
+[package]
+name = "mm-harness-config"
+description = "Phase 2 harness config: JSON and YAML plus narrow Turtle profile, round trip to graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-harness-graph = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = "0.9"
+thiserror = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "vfs-bashkit"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+vfs-projection = { path = "../vfs-projection" }
+vfs-builder = { path = "../vfs-builder" }
+vfs-filesystem = { path = "../vfs-filesystem" }
+vfs-providers = { path = "../vfs-providers" }
+vfs-types = { path = "../vfs-types" }
+thiserror = { workspace = true }

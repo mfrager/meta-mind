@@ -1,0 +1,22 @@
+[package]
+name = "vfs-metadata"
+description = "Phase 6 VFS metadata: live .vfs views with rights checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vfs-layers = { workspace = true }
+vfs-projection = { workspace = true }
+vfs-types = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+vfs-builder = { workspace = true }
+vfs-namespace = { workspace = true }

@@ -1881,6 +1881,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-harness-config"
+version = "0.1.0"
+dependencies = [
+ "mm-harness-graph",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mm-harness-frame"
 version = "0.1.0"
 dependencies = [
@@ -1894,6 +1905,25 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "mm-harness-graph"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mm-harness-resolver"
+version = "0.1.0"
+dependencies = [
+ "mm-harness-config",
+ "mm-harness-graph",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -2019,6 +2049,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "mm-plugin-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mm-plugin-manager"
+version = "0.1.0"
+dependencies = [
+ "mm-harness-config",
+ "mm-harness-graph",
+ "mm-harness-resolver",
+ "mm-plugin-core",
+ "mm-resource-registry",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mm-primitive-core"
 version = "0.1.0"
 dependencies = [
@@ -2126,6 +2179,15 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "mm-resource-registry"
+version = "0.1.0"
+dependencies = [
+ "mm-plugin-core",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4099,6 +4161,197 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vfs-agent-tree"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "vfs-projection",
+]
+
+[[package]]
+name = "vfs-bashkit"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "vfs-builder",
+ "vfs-filesystem",
+ "vfs-projection",
+ "vfs-providers",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-builder"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "vfs-graph",
+ "vfs-ontology",
+ "vfs-schema",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-cache"
+version = "0.1.0"
+
+[[package]]
+name = "vfs-deferred"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "vfs-projection",
+]
+
+[[package]]
+name = "vfs-filesystem"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "vfs-builder",
+ "vfs-cache",
+ "vfs-namespace",
+ "vfs-projection",
+ "vfs-providers",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-graph"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "vfs-layers"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "vfs-projection",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-metadata"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "vfs-builder",
+ "vfs-layers",
+ "vfs-namespace",
+ "vfs-projection",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-namespace"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "vfs-builder",
+ "vfs-projection",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-ontology"
+version = "0.1.0"
+
+[[package]]
+name = "vfs-plugin"
+version = "0.1.0"
+dependencies = [
+ "mm-harness-config",
+ "mm-harness-graph",
+ "mm-harness-resolver",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "vfs-layers",
+ "vfs-projection",
+ "vfs-security",
+ "vfs-snapshot",
+ "vfs-templates",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-projection"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "vfs-builder",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-providers"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror 2.0.21",
+ "vfs-graph",
+ "vfs-projection",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-schema"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "vfs-types",
+]
+
+[[package]]
+name = "vfs-security"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "vfs-projection",
+]
+
+[[package]]
+name = "vfs-snapshot"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "vfs-projection",
+]
+
+[[package]]
+name = "vfs-templates"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "vfs-types"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "wait-timeout"

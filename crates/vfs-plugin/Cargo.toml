@@ -1,0 +1,24 @@
+[package]
+name = "vfs-plugin"
+description = "Phase 8 VFS plus plugin join: gifts from plugins, owner graph, layered VFS config, rights gates, structural audit, heelo proof"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-harness-graph = { workspace = true }
+mm-harness-config = { workspace = true }
+mm-harness-resolver = { workspace = true }
+vfs-layers = { workspace = true }
+vfs-types = { workspace = true }
+vfs-projection = { workspace = true }
+vfs-security = { workspace = true }
+vfs-snapshot = { workspace = true }
+vfs-templates = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

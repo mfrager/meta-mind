@@ -1,0 +1,9 @@
+[package]
+name = "vfs-agent-tree"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+vfs-projection = { path = "../vfs-projection" }
+thiserror = { workspace = true }
+serde_json = { workspace = true }

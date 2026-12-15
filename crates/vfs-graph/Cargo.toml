@@ -1,0 +1,15 @@
+[package]
+name = "vfs-graph"
+description = "Phase 4 VFS graph: quads, store trait, memory store, turtle and json-ld"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

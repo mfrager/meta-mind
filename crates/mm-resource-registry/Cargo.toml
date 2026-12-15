@@ -1,0 +1,18 @@
+[package]
+name = "mm-resource-registry"
+description = "Phase 1 typed resource registry: one owner per gift, handle-owned release, Aggregator fan-out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mm-plugin-core = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+mm-plugin-core = { workspace = true }

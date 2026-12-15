@@ -38,6 +38,31 @@ members = [
     "crates/mm-harness-frame",
     "crates/mm-agent-frame",
     "crates/mm-live-eval",
+    "crates/mm-plugin-core",
+    "crates/mm-resource-registry",
+    "crates/mm-harness-graph",
+    "crates/mm-harness-config",
+    "crates/mm-harness-resolver",
+    "crates/mm-plugin-manager",
+    "crates/vfs-ontology",
+    "crates/vfs-types",
+    "crates/vfs-graph",
+    "crates/vfs-schema",
+    "crates/vfs-builder",
+    "crates/vfs-projection",
+    "crates/vfs-namespace",
+    "crates/vfs-filesystem",
+    "crates/vfs-providers",
+    "crates/vfs-cache",
+    "crates/vfs-templates",
+    "crates/vfs-layers",
+    "crates/vfs-metadata",
+    "crates/vfs-security",
+    "crates/vfs-agent-tree",
+    "crates/vfs-bashkit",
+    "crates/vfs-snapshot",
+    "crates/vfs-plugin",
+    "crates/vfs-deferred",
 ]
 
 [workspace.package]
@@ -108,6 +133,31 @@ mm-math-frame = { path = "crates/mm-math-frame" }
 mm-harness-frame = { path = "crates/mm-harness-frame" }
 mm-agent-frame = { path = "crates/mm-agent-frame" }
 mm-live-eval = { path = "crates/mm-live-eval" }
+mm-plugin-core = { path = "crates/mm-plugin-core" }
+mm-resource-registry = { path = "crates/mm-resource-registry" }
+mm-harness-graph = { path = "crates/mm-harness-graph" }
+mm-harness-config = { path = "crates/mm-harness-config" }
+mm-harness-resolver = { path = "crates/mm-harness-resolver" }
+mm-plugin-manager = { path = "crates/mm-plugin-manager" }
+vfs-ontology = { path = "crates/vfs-ontology" }
+vfs-types = { path = "crates/vfs-types" }
+vfs-graph = { path = "crates/vfs-graph" }
+vfs-schema = { path = "crates/vfs-schema" }
+vfs-builder = { path = "crates/vfs-builder" }
+vfs-projection = { path = "crates/vfs-projection" }
+vfs-namespace = { path = "crates/vfs-namespace" }
+vfs-filesystem = { path = "crates/vfs-filesystem" }
+vfs-providers = { path = "crates/vfs-providers" }
+vfs-cache = { path = "crates/vfs-cache" }
+vfs-templates = { path = "crates/vfs-templates" }
+vfs-layers = { path = "crates/vfs-layers" }
+vfs-metadata = { path = "crates/vfs-metadata" }
+vfs-security = { path = "crates/vfs-security" }
+vfs-agent-tree = { path = "crates/vfs-agent-tree" }
+vfs-bashkit = { path = "crates/vfs-bashkit" }
+vfs-snapshot = { path = "crates/vfs-snapshot" }
+vfs-plugin = { path = "crates/vfs-plugin" }
+vfs-deferred = { path = "crates/vfs-deferred" }
 libloading = "0.8"
 # RDF backend: cubecast engine (Oxigraph + RocksDB). Phase 1 uses only the
 # `graph` feature (storage + multi-graph backend); `application` and the
