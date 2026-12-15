@@ -1,481 +1,828 @@
-# **MetaMind plugin and harness architecture — revised design**
+The design I recommend is a **graph-backed plugin system with a very small code-level API, inspired by DeepSeek Harness/Cordis**. The graph is an internal representation and configuration model—not a requirement imposed on every plugin author.
 
-I would build this around a **declarative RDF plugin graph**, a small typed plugin runtime, and a compositional Rust API for constructing and modifying graphs.
+The important separation is:
 
-The RDF graph should be the authoritative representation of the desired harness configuration. The runtime maintains a resolved, active view of that graph. Plugins, tools, services, hooks, and dependencies are all represented as graph resources.
+- **Plugins are ordinary Rust components** that register resources and capabilities through a context.
+- **The internal harness is a graph** describing plugins, dependencies, services, tools, events, permissions, and activation.
+- **JSON/YAML and RDF/OWL are interchangeable configuration formats** that both compile into that same graph.
+- **A plugin manager owns lifecycle and resource cleanup**, including session-scoped plugins and dynamic changes.
 
-This gives MetaMind four distinct operating levels: a default system configuration, user customization, session-specific configuration, and controlled changes during an active session.
+Here is the proposed architecture.
 
-The important architectural principle is that the graph describes *what should be active*, while the runtime manages *how it becomes active*.
+# MetaMind Plugin and Harness Architecture
 
-## **1. Overall architecture**
+## A simplified, graph-backed design
 
-**Default Harness Graph**
+### 1. Design objectives
 
-Built-in plugins, services, tools, hooks and policies
+MetaMind should adopt a plugin architecture with the simplicity of DeepSeek Harness/Cordis while retaining its Rust runtime, native plugin ABI, substrate, and semantic graph capabilities.
 
-**Customization Graph**
+The design has six objectives:
 
-Overrides, additions, exclusions and configuration
+1. Make writing a plugin straightforward: implement a component, declare dependencies, register resources.
+2. Represent the complete harness configuration as a graph internally.
+3. Support both JSON/YAML and RDF/OWL as equivalent configuration languages.
+4. Provide a catalog of standard resources that plugins can consume, provide, extend, or observe.
+5. Support process-wide, persistent, and session-specific plugin activation.
+6. Allow controlled dynamic changes to the active harness without restarting the process.
 
-**Session Graph**
+The central principle is that **the graph describes the composition of the harness; plugins implement its behavior**.
 
-Session-specific plugin activation and configuration
+RDF is not required to implement a plugin. JSON is not required to implement a plugin. A plugin should interact with a typed Rust API.
 
-**Graph Resolver and Validator**
+---
 
-Dependencies, conflicts, permissions, versions and lifecycle
+### 2. Overall architecture
 
-**Active Harness**
+The system consists of five layers.
 
-Loaded plugins, registered services, tools, hooks and providers
+**Configuration layer**
 
-I would preserve the existing `RunCoordinator`, `AgentLoop`, `EnvironmentManager`, native ABI and Agentstream architecture. The new graph-based harness sits above them and resolves the runtime composition before execution.
+Loads the default configuration, persistent customizations, and session-specific overrides. Supports YAML, JSON, RDF, and OWL.
 
-## **2. RDF model: the plugin graph**
+**Harness graph**
 
-I would introduce a dedicated RDF vocabulary, provisionally `mm:`.
+The canonical internal representation of the desired harness. Contains plugin definitions, activation scopes, dependencies, services, tools, events, policies, and configuration.
 
-The central resources are `Harness`, `Plugin`, `PluginInstance`, `Capability`, `Tool`, `Service`, `Hook`, `Dependency`, `Session`, `Activation` and `Configuration`.
+**Plugin manager**
 
-An important distinction: a plugin definition is not an active plugin. A plugin can be installed but inactive, or active globally but disabled for a particular session.
+Resolves dependencies, activates plugins, manages their registrations, handles unloading, and applies runtime changes.
 
-I would represent activation explicitly using an `Activation` resource rather than simply adding `mm:active true` to a plugin. This allows activation to have a scope, lifecycle, version, origin and status.
+**Resource registry**
 
-### **Core graph relationships**
+Provides the actual typed services, tools, events, capabilities, and other resources that plugins consume or provide.
 
-| Subject    | Predicate          | Object                      |
-| ---------- | ------------------ | --------------------------- |
-| Harness    | `mm:hasPlugin`     | Plugin                      |
-| Harness    | `mm:hasActivation` | Activation                  |
-| Activation | `mm:plugin`        | Plugin                      |
-| Activation | `mm:scope`         | Global / Session            |
-| Activation | `mm:session`       | Session                     |
-| Activation | `mm:state`         | Active / Disabled / Pending |
-| Plugin     | `mm:provides`      | Capability                  |
-| Plugin     | `mm:requires`      | Capability                  |
-| Plugin     | `mm:exposes`       | Tool                        |
-| Plugin     | `mm:registers`     | Hook                        |
-| Tool       | `mm:invokes`       | Capability                  |
-| Service    | `mm:implements`    | Capability                  |
-| Harness    | `mm:extends`       | Harness                     |
+**MetaMind runtime**
 
-This gives us a graph that represents both the plugin catalog and the actual runtime composition.
+The existing agent runtime, substrate, primitive runtime, environment, and Agentstream infrastructure.
 
-### **2.1 Separate named graphs for configuration and runtime state**
+The architecture is:
 
-I would use RDF named graphs rather than put everything into one graph.
+Configuration files → Configuration compiler → Harness graph → Plugin manager → Resource registry → MetaMind runtime.
 
-| Named graph        | Contents                             | Mutability       |
-| ------------------ | ------------------------------------ | ---------------- |
-| `mm:defaults`      | Built-in harness definition          | Read-only        |
-| `mm:customization` | User-defined changes                 | Persistent       |
-| `mm:session/{id}`  | Session-specific changes             | Session lifetime |
-| `mm:active/{id}`   | Resolved active runtime state        | Runtime-managed  |
-| `mm:audit/{id}`    | Activation and configuration history | Append-only      |
+The configuration compiler accepts either RDF/OWL or JSON/YAML. Both produce the same graph representation.
 
-The first four represent different stages of configuration. The audit graph records what actually happened.
+---
 
-The active graph is derived, not independently edited by users. This prevents the desired configuration and actual runtime state from silently diverging.
+### 3. Configuration formats and interchangeability
 
-### **2.2 Example RDF representation**
+There must be one canonical configuration model and multiple interchangeable serializations.
 
-Here is an illustrative Turtle representation:
+The system must not have one JSON implementation and a separate RDF implementation with subtly different behavior.
 
-```
-@prefix mm:   <https://metamind.dev/ontology/harness#> .
-@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+Instead:
 
-mm:default a mm:Harness ;
-    mm:hasPlugin mm:memory, mm:graph, mm:agent .
+- JSON and YAML are parsed into the canonical graph.
+- RDF and OWL are parsed into the same canonical graph.
+- Both formats are validated against the same configuration schema.
+- Both formats can be exported from the canonical graph.
+- Semantic equivalence tests ensure that importing either format produces the same graph.
 
-mm:memory a mm:Plugin ;
-    mm:version "1.2.0" ;
-    mm:provides mm:MemoryService ;
-    mm:exposes mm:memoryRecall, mm:memoryStore .
+The canonical graph is the authority, not the original file format.
 
-mm:graph a mm:Plugin ;
-    mm:version "1.0.0" ;
-    mm:provides mm:GraphService ;
-    mm:requires mm:MemoryService ;
-    mm:exposes mm:graphQuery .
+#### 3.1 JSON configuration
 
-mm:agent a mm:Plugin ;
-    mm:version "1.0.0" ;
-    mm:provides mm:AgentService .
-
-mm:memoryRecall a mm:Tool ;
-    mm:toolName "memory_recall" ;
-    mm:invokes mm:MemoryService ;
-    mm:permission mm:ReadMemory .
-
-mm:memoryStore a mm:Tool ;
-    mm:toolName "memory_store" ;
-    mm:invokes mm:MemoryService ;
-    mm:permission mm:WriteMemory .
-
-mm:graphQuery a mm:Tool ;
-    mm:toolName "graph_query" ;
-    mm:invokes mm:GraphService ;
-    mm:permission mm:ReadGraph .
-```
-
-An activation belongs to a particular scope:
+A simple JSON configuration could look like this:
 
 ```
-mm:activation-memory-default
-    a mm:Activation ;
-    mm:plugin mm:memory ;
-    mm:scope mm:Global ;
-    mm:state mm:Active .
-
-mm:activation-graph-default
-    a mm:Activation ;
-    mm:plugin mm:graph ;
-    mm:scope mm:Global ;
-    mm:state mm:Active .
-```
-
-A session can override that composition:
-
-```
-mm:session-123 a mm:Session ;
-    mm:inherits mm:default .
-
-mm:activation-python-session-123
-    a mm:Activation ;
-    mm:plugin mm:python ;
-    mm:scope mm:Session ;
-    mm:session mm:session-123 ;
-    mm:state mm:Active .
-
-mm:activation-graph-session-123
-    a mm:Activation ;
-    mm:plugin mm:graph ;
-    mm:scope mm:Session ;
-    mm:session mm:session-123 ;
-    mm:state mm:Disabled .
-```
-
-The session therefore gets Python but not the graph plugin, even though the default harness enables graph.
-
-I would define explicit precedence:
-
-**Session configuration > user customization > defaults.**
-
-A session may inherit a global plugin activation, override its configuration, or explicitly disable it. A session override should not modify the persistent default or customization graph.
-
-One further refinement: distinguish `Disabled` from `Removed`. Disabled means the definition remains available but isn't loaded; removed means the configuration no longer references it. This matters for dependency resolution and reproducibility.
-
-## **3. A functional RDF graph-building API**
-
-I would make graph construction feel like building a typed value rather than manipulating RDF triples manually.
-
-The desired style is declarative, composable and chainable, with validation returning `Result` at every stage.
-
-I would introduce:
-
-`mm-harness-graph`
-
-The API should provide a small number of primitives: `graph`, `plugin`, `service`, `tool`, `hook`, `requires`, `provides`, `activate`, `disable`, `configure` and `build`.
-
-### **3.1 Simple fluent construction**
-
-An example of the intended Rust API:
-
-```
-let harness = graph("default")
-    .plugin("memory")
-        .version("1.2.0")
-        .provides("MemoryService")
-        .tool("memory.recall")
-            .description("Recall relevant memories")
-            .permission("memory.read")
-        .end()
-        .tool("memory.store")
-            .description("Store a memory")
-            .permission("memory.write")
-        .end()
-    .end()
-
-    .plugin("graph")
-        .version("1.0.0")
-        .requires("MemoryService")
-        .provides("GraphService")
-        .tool("graph.query")
-            .permission("graph.read")
-        .end()
-    .end()
-
-    .activate("memory")
-    .activate("graph")
-
-    .build()?;
-```
-
-The API constructs RDF resources and relationships internally. The caller doesn't need to know about RDF subjects, predicates, blank nodes, or serialization.
-
-### **3.2 Monadic composition**
-
-I would also expose a functional form, which is especially useful for composing independently defined plugin groups.
-
-Conceptually:
-
-```
-let harness = graph("research")
-    .and_then(add_core_plugins)
-    .and_then(add_memory_plugins)
-    .and_then(add_research_plugins)
-    .and_then(add_security_policies)
-    .and_then(validate_dependencies)
-    .and_then(validate_permissions)
-    .and_then(resolve_activations)
-    .and_then(build);
-```
-
-Each function has the same signature:
-
-```
-type GraphTransform =
-    fn(HarnessGraph) -> Result<HarnessGraph, GraphError>;
-```
-
-This is essentially a `Result`-based composition pipeline. It makes graph transformations testable, reusable, and deterministic.
-
-You can also define ordinary functions:
-
-```
-fn add_memory_plugins(
-    graph: HarnessGraph
-) -> Result<HarnessGraph, GraphError> {
-    graph
-        .with_plugin(memory_plugin())
-        .with_plugin(memory_search_plugin())
+{
+  "harness": {
+    "id": "metamind.default",
+    "version": "1.0"
+  },
+  "plugins": [
+    {
+      "id": "memory",
+      "package": "mm.plugin.memory",
+      "version": "1.0.0",
+      "enabled": true,
+      "scope": "process",
+      "requires": ["graph", "identity"],
+      "provides": [
+        "service.memory",
+        "tool.memory.recall",
+        "tool.memory.store"
+      ]
+    },
+    {
+      "id": "research",
+      "package": "mm.plugin.research",
+      "version": "1.0.0",
+      "enabled": true,
+      "scope": "session",
+      "requires": ["llm", "graph"],
+      "provides": [
+        "tool.research.search",
+        "service.research"
+      ]
+    }
+  ]
 }
 ```
 
-The advantage is that a plugin bundle can be a pure graph transformation. It doesn't load anything or perform side effects. It simply declares the desired composition.
-
-### **3.3 Separate definition from activation**
-
-I would make the distinction explicit in the API:
+YAML represents precisely the same structure:
 
 ```
-let definition = graph("research")
-    .with_plugin(web_search())
-    .with_plugin(memory())
-    .with_plugin(knowledge_graph())
+harness:
+  id: metamind.default
+  version: "1.0"
+
+plugins:
+  - id: memory
+    package: mm.plugin.memory
+    version: "1.0.0"
+    enabled: true
+    scope: process
+    requires:
+      - graph
+      - identity
+    provides:
+      - service.memory
+      - tool.memory.recall
+      - tool.memory.store
+
+  - id: research
+    package: mm.plugin.research
+    version: "1.0.0"
+    enabled: true
+    scope: session
+    requires:
+      - llm
+      - graph
+    provides:
+      - tool.research.search
+      - service.research
+```
+
+#### 3.2 RDF/OWL configuration
+
+The same configuration can be expressed in Turtle:
+
+```
+@prefix mm: <https://metamind.dev/ontology/harness#> .
+
+mm:default
+    a mm:Harness ;
+    mm:version "1.0" ;
+    mm:hasPlugin mm:memory, mm:research .
+
+mm:memory
+    a mm:Plugin ;
+    mm:package "mm.plugin.memory" ;
+    mm:version "1.0.0" ;
+    mm:enabled true ;
+    mm:scope mm:Process ;
+    mm:requires mm:graph, mm:identity ;
+    mm:provides
+        mm:memoryService,
+        mm:memoryRecall,
+        mm:memoryStore .
+
+mm:research
+    a mm:Plugin ;
+    mm:package "mm.plugin.research" ;
+    mm:version "1.0.0" ;
+    mm:enabled true ;
+    mm:scope mm:Session ;
+    mm:requires mm:llm, mm:graph ;
+    mm:provides
+        mm:researchSearch,
+        mm:researchService .
+```
+
+This is not a second configuration system. It is another serialization of the same configuration.
+
+#### 3.3 Interchangeability requirements
+
+The implementation must provide these guarantees:
+
+- Every supported JSON/YAML construct has an RDF equivalent.
+- Every supported RDF configuration construct has a JSON/YAML equivalent.
+- Resource identifiers, plugin IDs, dependencies, scopes, versions, permissions, and configuration values survive conversion.
+- Unknown extension properties are preserved where possible.
+- Importing JSON, exporting RDF, and importing that RDF must produce the same canonical graph.
+- The reverse conversion must satisfy the same property.
+
+There is one important constraint: arbitrary RDF/OWL can express things that ordinary configuration files cannot, such as unrestricted OWL inference rules and complex class expressions. Those are not automatically part of the harness configuration language.
+
+The solution is to define a **restricted, normative Harness Configuration Profile** of RDF/OWL. It supports the same semantic constructs as the JSON/YAML schema. Arbitrary knowledge-graph data can still exist outside that profile.
+
+The configuration compiler should reject unsupported constructs rather than silently discard their meaning.
+
+---
+
+### 4. Internal graph representation
+
+The internal graph is the canonical representation regardless of the input format.
+
+It should be a typed Rust graph, not a requirement that all runtime objects be RDF triples.
+
+The graph contains nodes representing:
+
+- Harness
+- Plugin
+- Plugin instance
+- Plugin activation
+- Service
+- Tool
+- Event
+- Event handler
+- Capability
+- Configuration
+- Permission
+- Dependency
+- Resource
+- Session
+- Policy
+
+Edges describe relationships between those nodes.
+
+Examples:
+
+- Harness HAS_PLUGIN Plugin
+- Plugin REQUIRES Service
+- Plugin PROVIDES Service
+- Plugin REGISTERS Tool
+- Plugin SUBSCRIBES_TO Event
+- Plugin HAS_PERMISSION Permission
+- Activation ACTIVATES Plugin
+- Activation BELONGS_TO Session
+- Tool INVOKES Service
+- Service READS Resource
+- Service WRITES Resource
+
+A plugin definition is separate from a plugin activation. A plugin can be installed but inactive, or active globally but disabled for a particular session.
+
+The graph should maintain three conceptual views:
+
+**Configuration graph:** What the harness should contain.
+
+**Active graph:** What is actually registered and running.
+
+**Audit graph:** What changed, who initiated the change, and whether it succeeded.
+
+The active graph is generated by the plugin manager. Plugins do not directly edit it.
+
+The audit graph records lifecycle operations and configuration revisions. It should be append-only.
+
+The graph should support immutable snapshots and revisions. An agent turn should use a consistent registry snapshot rather than seeing a partially applied plugin change.
+
+---
+
+### 5. The code-level plugin API
+
+The plugin API should be intentionally small.
+
+A plugin should not need to know about RDF, OWL, JSON, YAML, graph serialization, or the internal dependency resolver.
+
+The basic API should resemble Cordis.
+
+```
+pub trait Plugin: Send + Sync {
+    fn manifest(&self) -> PluginManifest;
+
+    fn apply(
+        &self,
+        ctx: &PluginContext,
+    ) -> Result<PluginHandle, PluginError>;
+}
+```
+
+A plugin manifest declares its identity, version, dependencies, and resource contracts.
+
+```
+pub struct PluginManifest {
+    pub id: PluginId,
+    pub version: Version,
+    pub requires: Vec<ResourceRequirement>,
+    pub provides: Vec<ResourceDeclaration>,
+    pub permissions: Vec<Permission>,
+}
+```
+
+The context exposes resources and registration APIs:
+
+```
+pub struct PluginContext {
+    pub services: ServiceResolver,
+    pub tools: ToolRegistrar,
+    pub events: EventBus,
+    pub capabilities: CapabilityRegistrar,
+    pub config: PluginConfig,
+    pub session: Option<SessionContext>,
+}
+```
+
+A plugin uses these interfaces to obtain dependencies and register its own functionality.
+
+For example:
+
+```
+pub struct MemoryPlugin;
+
+impl Plugin for MemoryPlugin {
+    fn manifest(&self) -> PluginManifest {
+        PluginManifest::new("memory")
+            .requires(["graph", "identity"])
+            .provides([
+                "service.memory",
+                "tool.memory.recall",
+                "tool.memory.store",
+            ])
+    }
+
+    fn apply(
+        &self,
+        ctx: &PluginContext,
+    ) -> Result<PluginHandle, PluginError> {
+        let graph = ctx.services.require::<GraphService>()?;
+        let identity = ctx.services.require::<IdentityService>()?;
+
+        let memory = MemoryService::new(graph, identity);
+
+        let mut handle = PluginHandle::new();
+
+        handle.register_service(memory.clone());
+
+        handle.register_tool(
+            "memory.recall",
+            MemoryRecallTool::new(memory.clone()),
+        )?;
+
+        handle.register_tool(
+            "memory.store",
+            MemoryStoreTool::new(memory),
+        )?;
+
+        Ok(handle)
+    }
+}
+```
+
+This is the essential programming model: declare dependencies, retrieve services, register resources, return a handle.
+
+The plugin manager owns the handle. When the plugin unloads, the handle disposes the resources it registered.
+
+The handle should also own event subscriptions, background tasks, timers, and other resources created by the plugin.
+
+A plugin must not be able to remove resources registered by another plugin.
+
+#### 5.1 Dependency injection
+
+Dependencies should be declared by resource ID and resolved by the plugin manager.
+
+A plugin that requires `graph` is not responsible for finding, loading, or constructing the graph implementation.
+
+The manager ensures that dependencies are active before calling `apply`.
+
+This is preferable to requiring plugins to construct their own dependency graphs.
+
+#### 5.2 Functional composition
+
+The API should support simple functional plugin composition:
+
+```
+let harness = HarnessBuilder::new()
+    .plugin(GraphPlugin)
+    .plugin(IdentityPlugin)
+    .plugin(MemoryPlugin)
+    .plugin(ConversationPlugin)
+    .plugin(GoalsPlugin)
     .build()?;
-
-let configured = definition
-    .activate("web-search")
-    .activate("memory")
-    .activate("knowledge-graph")
-    .build()?;
 ```
 
-This separation is important because graph construction should never accidentally load native libraries or start external processes.
+The builder produces a configuration graph. It does not activate the plugins.
 
-The graph is declarative. The runtime is responsible for realizing it.
+Activation is a separate operation performed by the manager.
 
-### **3.4 Support graph queries and transformations**
+This separation allows the same plugin definitions to be composed in tests, process-wide harnesses, and individual sessions.
 
-The API should also make it easy to inspect and modify existing graphs.
+---
+
+### 6. Resource catalog
+
+The resource catalog is the most important shared contract in the system.
+
+Plugins should interact through registered resources, not through direct references to arbitrary internal MetaMind structures.
+
+A resource can be consumed, provided, extended, or observed by a plugin.
+
+The initial catalog should contain the following resource families.
+
+#### 6.1 Core runtime resources
+
+| Resource               | Purpose                       | Typical consumers  |
+| ---------------------- | ----------------------------- | ------------------ |
+| `runtime.context`      | Current execution context     | All plugins        |
+| `runtime.session`      | Session identity and state    | Session plugins    |
+| `runtime.clock`        | Time and deadlines            | Scheduler, agents  |
+| `runtime.config`       | Configuration access          | All plugins        |
+| `runtime.lifecycle`    | Lifecycle notifications       | Plugins            |
+| `runtime.scheduler`    | Background and deferred work  | Agents, memory     |
+| `runtime.cancellation` | Cancellation tokens           | All async services |
+| `runtime.execution`    | Execution identity and limits | Tools, agents      |
+| `runtime.audit`        | Structured audit events       | Security, plugins  |
+
+#### 6.2 Identity and user resources
+
+| Resource           | Purpose                         |
+| ------------------ | ------------------------------- |
+| `identity.service` | Identity inspection and updates |
+| `user.profile`     | User profile data               |
+| `user.preferences` | User preferences                |
+| `user.permissions` | User authorization context      |
+| `user.tenant`      | Tenant and isolation context    |
+
+These resources should preserve the existing identity and user functionality.
+
+#### 6.3 Conversation and context resources
+
+| Resource               | Purpose                            |
+| ---------------------- | ---------------------------------- |
+| `conversation.service` | Conversation operations            |
+| `conversation.history` | Conversation history               |
+| `conversation.append`  | Append messages or events          |
+| `conversation.tail`    | Retrieve recent conversation       |
+| `conversation.topic`   | Topic metadata                     |
+| `context.assembler`    | Assemble model context             |
+| `context.window`       | Context-window management          |
+| `context.evidence`     | Evidence and provenance references |
+
+The existing `mm-context` functionality belongs in this family.
+
+#### 6.4 Knowledge graph resources
+
+| Resource            | Purpose                      |
+| ------------------- | ---------------------------- |
+| `graph.service`     | Graph operations             |
+| `graph.query`       | Read-only graph queries      |
+| `graph.mutate`      | Authorized graph mutations   |
+| `graph.schema`      | Ontology and schema access   |
+| `graph.transaction` | Transactional graph updates  |
+| `graph.namespace`   | Named graph management       |
+| `graph.reasoner`    | Reasoning and inference      |
+| `graph.provenance`  | Source and evidence tracking |
+| `graph.embedding`   | Vector and semantic lookup   |
+| `graph.index`       | Index management             |
+
+The graph service is a first-class shared resource. Plugins should not have to depend on a specific graph database implementation.
+
+#### 6.5 Memory resources
+
+| Resource             | Purpose                           |
+| -------------------- | --------------------------------- |
+| `memory.service`     | Memory operations                 |
+| `memory.store`       | Persist memory                    |
+| `memory.recall`      | Retrieve memory                   |
+| `memory.consolidate` | Consolidate information           |
+| `memory.associate`   | Create associations               |
+| `memory.policy`      | Memory retention and access rules |
+
+The memory plugin can implement these resources using the graph, external storage, vector retrieval, or a combination.
+
+#### 6.6 Agent resources
+
+| Resource             | Purpose                     |
+| -------------------- | --------------------------- |
+| `agent.registry`     | Agent discovery             |
+| `agent.create`       | Create agents               |
+| `agent.submit`       | Submit agent work           |
+| `agent.inspect`      | Inspect agent state         |
+| `agent.steer`        | Steer running agents        |
+| `agent.interrupt`    | Interrupt agents            |
+| `agent.execution`    | Agent execution lifecycle   |
+| `agent.coordination` | Agent-to-agent coordination |
+| `agent.policy`       | Agent execution constraints |
+
+These should integrate with the existing `mm-agent-runtime` and `RunCoordinator`.
+
+#### 6.7 Model and inference resources
+
+| Resource         | Purpose                       |
+| ---------------- | ----------------------------- |
+| `llm.service`    | Model invocation              |
+| `llm.registry`   | Model discovery               |
+| `llm.routing`    | Model selection               |
+| `llm.streaming`  | Streaming generation          |
+| `llm.tokens`     | Token accounting              |
+| `llm.embeddings` | Embedding generation          |
+| `llm.structured` | Structured output             |
+| `llm.tools`      | Model-facing tool integration |
+
+These resources should use the existing Agentstream/model gateway rather than create a parallel model infrastructure.
+
+#### 6.8 Tool and capability resources
+
+| Resource                | Purpose                 |
+| ----------------------- | ----------------------- |
+| `tools.registry`        | Tool discovery          |
+| `tools.register`        | Tool registration       |
+| `tools.execute`         | Tool execution          |
+| `tools.policy`          | Tool permissions        |
+| `tools.validation`      | Input validation        |
+| `capabilities.registry` | Capability discovery    |
+| `capabilities.resolve`  | Capability resolution   |
+| `capabilities.describe` | Capability descriptions |
+
+A tool is a resource registered by a plugin. It is not necessarily a plugin itself.
+
+The existing substrate should remain responsible for model-facing tool exposure and dispatch.
+
+#### 6.9 Environment and execution resources
+
+| Resource                | Purpose                  |
+| ----------------------- | ------------------------ |
+| `environment.service`   | Environment abstraction  |
+| `environment.bash`      | Bash execution           |
+| `environment.files`     | File access              |
+| `environment.process`   | Process management       |
+| `environment.container` | Container execution      |
+| `environment.network`   | Network access           |
+| `environment.secrets`   | Authorized secret access |
+| `environment.artifacts` | Artifact management      |
+
+These resources should integrate with the existing `mm-runtime-environment` backends.
+
+#### 6.10 Event resources
+
+The event bus should provide standardized lifecycle and runtime events.
+
+Examples:
+
+- `session.started`
+- `session.ending`
+- `session.ended`
+- `plugin.loading`
+- `plugin.loaded`
+- `plugin.unloading`
+- `plugin.unloaded`
+- `plugin.failed`
+- `tool.registered`
+- `tool.executed`
+- `agent.started`
+- `agent.completed`
+- `agent.failed`
+- `conversation.updated`
+- `memory.stored`
+- `graph.changed`
+- `configuration.changed`
+
+Plugins can subscribe to events and register event handlers. Subscriptions are owned by their plugin handles and automatically removed during unloading.
+
+---
+
+### 7. Resource ownership and permissions
+
+Every resource has an owner, a type, an interface, and an access policy.
 
 For example:
 
-```
-let research = default_graph
-    .select(|p| p.category("knowledge"))
-    .and_then(|plugins| plugins.activate_all())
-    .and_then(|g| g.require("GraphService"));
-```
+- The graph plugin owns `graph.service`.
+- The memory plugin owns `memory.service`.
+- The agent runtime owns `agent.execution`.
+- The model gateway owns `llm.service`.
+- A research plugin can consume `llm.service` and `graph.query`, then provide `research.search`.
 
-And:
+A plugin can declare:
 
-```
-let session_graph = research
-    .disable("filesystem.write")
-    .configure("memory", |c| {
-        c.set("max_results", 12)
-    });
-```
+- `requires`: resources it must consume.
+- `optional`: resources it can use if available.
+- `provides`: resources it registers.
+- `subscribes`: events it observes.
+- `permissions`: operations it is authorized to perform.
 
-These are illustrative API semantics, not existing Rust methods.
+The plugin manager checks resource availability and permissions before activation.
 
-Internally, I would use immutable graph snapshots and transactional graph updates. A failed transformation should leave the original graph untouched.
+A plugin should not automatically receive unrestricted access simply because it can obtain a service handle. The service API must enforce tenant, session, and operation-level permissions.
 
-## **4. Startup, customization and session lifecycle**
+---
 
-I would implement three distinct lifecycle stages.
+### 8. Plugin lifecycle
 
-### **Startup: load the default harness**
+The plugin manager should support four activation scopes:
 
-At process startup, MetaMind loads the default RDF graph, discovers available plugin implementations, resolves dependencies and activates the configured global plugins.
+**Process:** Loaded once for the lifetime of the MetaMind process.
 
-This produces a baseline runtime graph.
+**Persistent:** Installed and enabled across process restarts, with activation determined at startup.
 
-The default graph should be versioned and stored as a persistent configuration artifact, not reconstructed from scattered hardcoded registration calls every time the process starts.
+**Session:** Loaded when a session begins and unloaded when that session ends.
 
-### **Customization: derive the user harness**
+**Dynamic:** Created or changed during an active session, subject to policy and approval.
 
-User customization is applied as a graph transformation over the default graph.
+The lifecycle is:
 
-This can add plugins, disable defaults, change versions, modify tool permissions, register new services and change hook policies.
+DISCOVER → VALIDATE → RESOLVE DEPENDENCIES → PREPARE → ACTIVATE → ACTIVE → DEACTIVATE → DISPOSE.
 
-The result is a customized persistent harness graph.
+A plugin's `apply` method returns a handle. The manager owns that handle and uses it to dispose all registrations and resources.
 
-The system should validate the entire composition before accepting it. A configuration that disables a required service while retaining a dependent plugin should be rejected or require an explicit cascade.
+A plugin should not be unloaded while it has active calls or background jobs. The manager waits for execution leases to drain or cancels them according to policy.
 
-### **Session creation: resolve a session graph**
+The existing native module loader's ABI validation, quiescence barrier, and safe unload behavior should be reused.
 
-At the beginning of a session, MetaMind creates a session-specific graph by inheriting the customized harness and applying session overrides.
+---
 
-It then resolves and activates the required plugin set.
+### 9. Default, persistent, and session configurations
 
-For example, a research session might activate web search, document extraction and knowledge graph access. A coding session might activate filesystem, bash, Git and test execution.
+The configuration model should use layered overlays.
 
-The session graph is isolated from other sessions. Session-only plugins are unloaded when that session terminates, subject to outstanding execution leases and cleanup.
+**Default configuration**
 
-**Session lifecycle**
+Loaded at process startup. Defines MetaMind's built-in plugin composition.
 
-1. Load persistent customized harness.
-2. Clone its configuration into a session graph.
-3. Apply session-specific additions and exclusions.
-4. Resolve dependencies, versions and permissions.
-5. Activate plugins and register tools, services and hooks.
-6. Start the agent loop with the resolved toolset.
-7. On termination, cancel jobs, release resources and unload session-only plugins.
+**Persistent configuration**
 
-## **5. Controlled dynamic changes during an active session**
+User or administrator customization. Adds plugins, changes configuration, or disables optional plugins.
 
-This is a particularly important requirement. I would make the harness mutable during a session, but never allow arbitrary mutation of the running execution environment.
+**Session configuration**
 
-The solution is **transactional graph mutation followed by runtime reconciliation**.
+Derived when a session starts. Can add session-only plugins, override permitted settings, and disable selected plugins for that session.
 
-A session can request a change such as adding a plugin, disabling a tool, changing a service configuration, or registering a new hook.
+Precedence:
 
-For example:
+Session overrides → Persistent configuration → Default configuration.
 
-```
-session.update(|g| {
-    g.activate("web-search")
-     .activate("document-extraction")
-     .disable("filesystem.write")
-     .configure("memory", |c| {
-         c.set("max_results", 20)
-     })
-})?;
-```
+A session must not mutate the persistent configuration simply by changing its active plugin set.
 
-The update produces a candidate RDF graph. It does not immediately modify the running harness.
+A session can inherit a process-wide plugin without owning its lifetime.
 
-The runtime then performs four operations:
+For example, memory can be process-wide, while a research plugin can be session-specific.
 
-1. **Prepare**
+---
 
-   Construct the candidate graph and calculate the difference from the active graph.
-2. **Validate**
+### 10. Dynamic changes during a session
 
-   Check dependencies, versions, conflicts, permissions, resource requirements and security policies.
-3. **Reconcile**
+Dynamic changes should be transactional.
 
-   Load new plugins, initialize services, register tools and hooks, and prepare removals.
-4. **Commit**
-
-   Atomically publish the new active graph and runtime registry snapshot.
-
-If preparation or validation fails, the existing session remains unchanged.
-
-### **5.1 Runtime safety**
-
-I would establish three rules.
-
-**First: registry snapshots.** Each agent turn receives a consistent snapshot of the available tools, services and hooks. A change becomes visible at a defined turn boundary.
-
-**Second: execution leases.** A plugin cannot be unloaded while an active tool invocation or background job is using it. Existing MetaMind's quiescence barrier is a good foundation for this.
-
-**Third: immediate security revocation.** Permission reductions and emergency tool denials must take effect immediately, even if an agent turn is currently running. Security revocation must not wait for the next tool registry snapshot.
-
-This gives you controlled dynamic composition without introducing race conditions or executing against half-updated plugin state.
-
-### **5.2 Dynamic changes should themselves be graph resources**
-
-I would represent changes as first-class RDF resources.
-
-For example:
+The session manager accepts operations such as:
 
 ```
-mm:change-42 a mm:HarnessChange ;
-    mm:targetSession mm:session-123 ;
-    mm:operation mm:Activate ;
-    mm:targetPlugin mm:web-search ;
-    mm:requestedBy mm:agent ;
-    mm:changeState mm:Committed ;
-    mm:resultingRevision "18" ;
-    mm:timestamp "2026-12-14T17:00:00Z"^^xsd:dateTime .
+session.plugins().activate("research").await?;
+session.plugins().deactivate("research").await?;
+session.plugins().update("research", new_version).await?;
+session.plugins().configure("research", config).await?;
 ```
 
-This allows the system to answer:
+The manager performs these steps:
 
-- Which plugins were active during a particular turn?
-- Why was a particular tool available?
-- Who requested activation?
-- Which dependencies caused another plugin to load?
-- What changed between two harness revisions?
-- Which plugin was responsible for a particular action?
+1. Build a candidate configuration graph.
+2. Validate plugin identity and configuration.
+3. Resolve dependencies.
+4. Check permissions.
+5. Prepare the new plugin registrations.
+6. Activate the new plugin.
+7. Atomically publish the new registry snapshot.
+8. Retire the old plugin and release its resources.
 
-The audit graph becomes a useful source of provenance, not just logging.
+If preparation or activation fails, the previous active configuration remains in effect.
 
-## **6. Final proposed crate organization**
+Permission reductions and emergency denials should take effect immediately rather than waiting for an ordinary turn boundary.
 
-I would keep the new implementation relatively small and build on the existing MetaMind crates.
+Every successful or failed change should be recorded in the audit graph.
 
-```
-crates/
-    mm-harness-graph/       # RDF vocabulary and graph model
-    mm-harness-builder/     # Functional / monadic graph API
-    mm-harness-resolver/    # Composition and dependency resolution
-    mm-harness-runtime/     # Activation and reconciliation
-    mm-plugin-core/         # Plugin and service contracts
-    mm-tool-registry/       # Model-facing tool registration
-    mm-plugin-events/       # Hooks and middleware
+---
 
-    mm-plugin-abi/          # Existing native ABI
-    mm-sharedlib/           # Existing dynamic loader
-    mm-substrate/           # Existing capability substrate
-    mm-primitive-registry/  # Existing primitive registry
-    mm-primitive-runtime/   # Existing task graph runtime
-    mm-agent-runtime/       # Existing coordinator
-    mm-agentstream/         # Existing event infrastructure
-```
+### 11. The existing MetaMind plugin catalog
 
-I would use an RDF store with named-graph support for the configuration model, and keep runtime handles, locks, futures and loaded-library references in ordinary Rust structures. RDF should represent the declarative configuration and provenance, not become a replacement for the runtime's in-memory execution machinery.
+The current native plugin catalog should be preserved and implemented against the simplified API.
 
-## **7. The central design decision**
+| Plugin         | Resources provided                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| `identity`     | `identity.service`, `identity.inspect`, `identity.update`                                           |
+| `user`         | `user.profile`, `user.preferences`                                                                  |
+| `conversation` | `conversation.service`, `conversation.append`, `conversation.tail`, `conversation.topic`            |
+| `memory`       | `memory.service`, `memory.store`, `memory.recall`, `memory.consolidate`, `memory.associate`         |
+| `goals`        | `goals.service`, `goals.create`, `goals.complete`, `goals.prioritize`, `goals.progress`             |
+| `cognition`    | `cognition.evaluate`, `cognition.principles`                                                        |
+| `agent`        | `agent.registry`, `agent.create`, `agent.submit`, `agent.inspect`, `agent.steer`, `agent.interrupt` |
+| `capabilities` | `capabilities.registry`, `capabilities.list`, `capabilities.resolve`, `capabilities.describe`       |
 
-There are really two graphs:
+These are the existing functional domains, not eight new infrastructure projects.
 
-Declarative
+The six current substrate-facing tools remain:
 
-**Harness Configuration Graph**
+- `context`
+- `invoke`
+- `graph`
+- `topic.refresh`
+- `agent`
+- `system`
 
-Describes plugins, dependencies, services, tools, policies, activation scopes and desired configuration.
+They are the model-facing interface to the substrate. They should not be confused with plugin registrations.
 
-Operational
+Plugins register tools and services; the substrate decides which of those are exposed to the model, under what names, and with what policies.
 
-**Active Runtime Graph**
+---
 
-Describes what is actually loaded, initialized, registered, available and executing.
+### 12. Proposed crate structure
 
-**Reconciliation Engine**
+The design should reuse existing crates wherever possible.
 
-Computes the difference between the two graphs and safely brings the runtime into the desired state.
+New or revised crates:
 
-This separation is the most important architectural decision.
+**`mm-plugin-core`**
 
-It makes the RDF graph the source of truth for harness composition, supports reusable functional graph construction, enables different harnesses per session, and provides a principled way to modify the harness while an agent is running.
+Plugin trait, manifest, context, handle, resource contracts, and lifecycle types.
 
-It also preserves MetaMind's existing primitive architecture: plugins provide capabilities, RDF describes their composition, and the primitive runtime can discover and orchestrate those capabilities.
+**`mm-plugin-manager`**
 
-**My recommendation is to implement the RDF vocabulary and functional graph builder first, followed by the resolver and transactional runtime reconciler.** Once those exist, tool registration, session-specific plugins and dynamic harness changes become relatively straightforward extensions rather than separate architectural projects.
+Plugin discovery, dependency injection, activation, deactivation, dynamic updates, and execution leases.
+
+**`mm-resource-registry`**
+
+Typed service, tool, event, and capability registration and resolution.
+
+**`mm-harness-graph`**
+
+Canonical graph data model, graph revisions, and configuration representation.
+
+**`mm-harness-config`**
+
+JSON/YAML and RDF/OWL import/export, validation, and canonicalization.
+
+**`mm-harness-resolver`**
+
+Dependency resolution, configuration overlays, and desired-versus-active reconciliation.
+
+Existing crates retained:
+
+- `mm-plugin-abi`
+- `mm-sharedlib`
+- `mm-substrate`
+- `mm-context`
+- `mm-primitive-registry`
+- `mm-primitive-discovery`
+- `mm-primitive-core`
+- `mm-primitive-runtime`
+- `mm-agent-runtime`
+- `mm-agentstream`
+- `mm-runtime-environment`
+
+The native ABI remains the boundary for dynamically loaded native modules. The new plugin API is the higher-level programming interface. A native ABI adapter can implement the same Plugin and PluginHandle semantics.
+
+---
+
+### 13. Implementation sequence
+
+**Phase 1: Plugin core**
+
+Implement `Plugin`, `PluginManifest`, `PluginContext`, `PluginHandle`, and typed resource registration.
+
+**Phase 2: Resource catalog**
+
+Define stable resource IDs, interfaces, ownership, permissions, and dependency contracts.
+
+**Phase 3: Plugin manager**
+
+Implement discovery, dependency resolution, activation, disposal, and execution leases.
+
+**Phase 4: Configuration graph**
+
+Implement the canonical harness graph and JSON/YAML serialization.
+
+**Phase 5: RDF/OWL interoperability**
+
+Define the Harness Configuration Profile and implement RDF import/export. Add round-trip equivalence tests between JSON, YAML, and RDF.
+
+**Phase 6: Session manager**
+
+Add session inheritance, scoped plugins, and session teardown.
+
+**Phase 7: Dynamic plugins**
+
+Add transactional activation, updates, rollback, and audit history.
+
+**Phase 8: Migrate existing plugins**
+
+Convert the eight existing native modules to the new higher-level plugin interface while preserving their existing capability names and behavior.
+
+---
+
+### 14. Final architectural decision
+
+MetaMind should use a small, conventional plugin programming model:
+
+- A plugin declares its dependencies.
+- A plugin receives a context.
+- A plugin registers services, tools, events, and capabilities.
+- A plugin returns a handle that owns its registrations.
+- A plugin manager resolves dependencies and controls lifecycle.
+
+The harness itself is represented internally as a typed graph.
+
+JSON/YAML and RDF/OWL are alternative, semantically equivalent ways to configure that graph.
+
+The graph is useful because it gives MetaMind a unified representation of composition, dependencies, permissions, resource ownership, session scope, and provenance. But plugin authors should not have to manipulate that graph directly.
+
+**The most important simplification is to make the graph an implementation and configuration concern, not the plugin programming model.**
+
+## **A few architectural decisions I would treat as non-negotiable**
+
+1. **One canonical model:** JSON, YAML, and RDF/OWL must compile to the same graph. No format-specific runtime behavior.
+2. **Typed resource interfaces:** A plugin consumes `GraphService`, not an untyped graph node or arbitrary string lookup. Stable resource IDs are for configuration and discovery; Rust types are for safe execution.
+3. **Registration ownership:** Every registration belongs to a plugin handle. Unloading a plugin disposes its registrations and subscriptions.
+4. **Desired versus active state:** The graph describes desired configuration; the manager controls actual activation.
+5. **Keep the substrate:** Don't replace MetaMind's existing model-facing tools or capability dispatch. Make the plugin manager feed them.
+
+One particularly important design choice is that RDF/OWL should be a *configuration vocabulary*, not the runtime execution engine. That avoids turning every service lookup, plugin activation, or tool call into an ontology query.
+
+The next useful implementation artifact would be the actual Rust type definitions and crate interfaces for `mm-plugin-core`, `mm-plugin-manager`, and `mm-harness-config`.
