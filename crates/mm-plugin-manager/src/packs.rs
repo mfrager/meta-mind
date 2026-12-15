@@ -2,7 +2,7 @@
 //!
 //! Eight moved modules serve as section members, not apart services.
 //! `core` runs the basic loop alone. `heelo` needs `core` and adds
-//! the HEELO primitive gifts plus `primitive.*` events.
+//! the HEELO primitive bindings plus `primitive.*` events.
 
 #![forbid(unsafe_code)]
 
@@ -86,7 +86,7 @@ member!(CognitionPlugin, "cognition", "cognition", &["prompt.assemble"], &[], &[
 member!(AgentPlugin, "agent", "agent", &["agent.manage"], &[], &[], "AgentManage", MergeMode::Pipeline, Scope::Session);
 member!(CapabilitiesPlugin, "capabilities", "capabilities", &["capabilities.resolve"], &[], &[], "CapabilitiesResolve", MergeMode::Aggregator, Scope::Session);
 
-/// Basic loop gifts: context, schedule, audit.
+/// Basic loop bindings: context, schedule, audit.
 #[derive(Debug)]
 pub struct CoreLoopPlugin;
 
@@ -115,7 +115,7 @@ impl Plugin for CoreLoopPlugin {
     }
 }
 
-/// Plain model gifts for the basic loop.
+/// Plain model bindings for the basic loop.
 #[derive(Debug)]
 pub struct LlmPlugin;
 
@@ -152,7 +152,7 @@ impl Plugin for ToolsPlainPlugin {
     }
 }
 
-/// Plain environment gifts.
+/// Plain environment bindings.
 #[derive(Debug)]
 pub struct EnvPlugin;
 
@@ -174,7 +174,7 @@ impl Plugin for EnvPlugin {
     }
 }
 
-/// HEELO primitive pack. Needs `core`. Adds model-driven gifts plus events.
+/// HEELO primitive pack. Needs `core`. Adds model-driven bindings plus events.
 #[derive(Debug)]
 pub struct HeeloPlugin;
 

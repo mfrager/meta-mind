@@ -2,7 +2,7 @@
 //!
 //! Small code API all plugins use. No manager, no graph, no VFS here.
 //! Two final packs load through this API:
-//! `core` (basic loop only) and `heelo` (HEELO primitive gifts).
+//! `core` (basic loop only) and `heelo` (HEELO primitive bindings).
 
 #![forbid(unsafe_code)]
 

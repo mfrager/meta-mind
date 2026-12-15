@@ -10,7 +10,7 @@ Goal: define the small code API all plugins use.
 Build:
 - `mm-plugin-core`: `Plugin`, `PluginManifest`, `PluginContext`, `SectionContext`, `PluginHandle`, `PluginError`.
 - Manifest fields: `id`, `section`, `version`, `requires`, `optional`, `provides`, `uses`, `subscribes`, `permissions`, `config`.
-- `mm-resource-registry`: typed register, find, and release. One owner per gift. Handle owns all its gifts.
+- `mm-resource-registry`: typed register, find, and release. One owner per binding. Handle owns all its bindings.
 - `ResourceContract`: `id`, `version`, face, access, merge mode, scope.
 - Merge modes: `Exclusive`, `MultiProvider`, `Pipeline`, `Broadcast`, `SharedState`, `Aggregator`.
 - Small catalog IDs only: `runtime.context`, `runtime.scheduler`, `runtime.audit`, `identity.service`, `conversation.history`, `prompt.assemble`, `graph.query`, `graph.mutate`, `memory.store`, `memory.recall`, `memory.policy`, `agent.manage`, `llm.complete`, `llm.embeddings`, `tools.execute`, `capabilities.resolve`, `environment.files`, `environment.exec`, plus 5 broadcast events.
@@ -36,14 +36,14 @@ Goal: run many plugins per power in a safe way. End with two loadable packs: `co
 
 Build:
 - `mm-plugin-manager`: find, check, prepare, start, stop, remove. Scopes `Process`, `Persistent`, `Session`, `Dynamic`.
-- Start order: build test graph, check names and config, resolve deps, check rights, prepare gifts, start, publish new snapshot at once, retire old gifts.
+- Start order: build test graph, check names and config, resolve deps, check rights, prepare bindings, start, publish new snapshot at once, retire old bindings.
 - Fail keeps old set. Rights cuts act at once. All acts go to audit.
 - `SectionCoordinator`: find, choice, chain run, join, shared state, shared events, start and stop order. After resolve, use plain Rust calls.
 - Exchange forms: direct call, event, shared state. Depend on contracts, not on fixed plugin IDs.
 - Move eight native modules as section members: `identity`, `user`, `conversation`, `memory`, `goals`, `cognition`, `agent`, `capabilities`.
-- Split final packs: `core` (basic loop only, no `mm-primitive-*`, no frames) and `heelo` (all `mm-primitive-*` plus eight `*-frame` packs). `heelo` needs `core`. Test `core` alone boots and chats. Test `core` plus `heelo` adds `primitive.*` gifts.
+- Split final packs: `core` (basic loop only, no `mm-primitive-*`, no frames) and `heelo` (all `mm-primitive-*` plus eight `*-frame` packs). `heelo` needs `core`. Test `core` alone boots and chats. Test `core` plus `heelo` adds `primitive.*` bindings.
 - Keep six face tools as is: `context`, `invoke`, `graph`, `topic.refresh`, `agent`, `system`.
-- Frontend link: manifest gains `frontend.components`, `frontend.events`. Backend sends active gift set per session. Frontend mounts `core` parts always, `heelo` parts (`ProcessVisualizer` set, `primitive-process` fold) only when `heelo` gifts are live.
+- Frontend link: manifest gains `frontend.components`, `frontend.events`. Backend sends active binding set per session. Frontend mounts `core` parts always, `heelo` parts (`ProcessVisualizer` set, `primitive-process` fold) only when `heelo` bindings are live.
 
 Exit: session start and stop test. `core`-only run has no `primitive.*`. Dynamic add and drop of `heelo` with rollback. Lease drain or cancel on unload.
 
@@ -65,7 +65,7 @@ Exit: build a small tree from builders. Export and import keeps IDs. Bad defs fa
 Goal: turn graph into paths and bytes.
 
 Build:
-- `vfs-projection`, `vfs-namespace`, `vfs-filesystem`: effective index from layers, mounts, entries, provider gifts. Cache and patch by subtree.
+- `vfs-projection`, `vfs-namespace`, `vfs-filesystem`: effective index from layers, mounts, entries, provider bindings. Cache and patch by subtree.
 - Path resolve one part at a time. Keep node ID and source in open handle. No re-resolve per read.
 - `Entry` apart from `Node`. Stable child IDs from source ID plus template ID. Missing source hides path. No data loss.
 - Dir acts: `list`, `lookup`, `refresh`, `invalidate`. Targeted `lookup` plus paged or streamed `list`.
@@ -77,12 +77,12 @@ Exit: `/processes/active/1234/status.json` resolves by lookup, not full scan. Mi
 
 ## Phase 6 — Templates, layers, metadata, more providers
 
-Goal: reuse trees and mix gifts.
+Goal: reuse trees and mix bindings.
 
 Build:
 - `vfs-templates`: multi-root and nested typed templates. Params: required, optional, default, list, map, resource link. Static plus hybrid grow. `TemplateContext` frozen per grow. Fix rules: keep data, fix shape only, replace made content, merge, need manual fix.
 - `vfs-layers`: layer holds nodes, entries, templates, sources, metadata, access, mounts, deps, clash rules. Dirs merge by default. Files never merge in silence. Clash modes `Exclusive`, `Priority`, `Merge`, `Overlay`, `Fallback`, `Explicit`. Keep `ConflictPolicy` open for later `Coalesce`.
-- Mount is a slot. Layer is a gift. One layer can mount in many slots.
+- Mount is a slot. Layer is a binding. One layer can mount in many slots.
 - Rest providers: `TemplateProvider`, `ProcessProvider`, `CommandProvider` (read and list only), `AggregateProvider` (order rules for `AGENTS.md`, `VFS.md`).
 - `vfs-metadata`: central `/.vfs/` and local `<dir>/.vfs/` with ten live files: `node.json`, `entries.json`, `layers.json`, `provider.json`, `template.json`, `provenance.json`, `access.json`, `schema.json`, `graph.ttl`, `graph.jsonld`. Same rights checks. Hide secrets and foreign agents. No self loop.
 
@@ -105,13 +105,13 @@ Exit: shell script reads and writes test tree. Denied reads fail as denied, not 
 
 ## Phase 8 — Plugin plus VFS join, audit, harden
 
-Goal: run VFS gifts as plugins and lock deferred seams.
+Goal: run VFS bindings as plugins and lock deferred seams.
 
 Build:
-- VFS gifts from plugins: `provides` e.g. `vfs.provider.memory`, `vfs.layer.crm`. Register Rust impl in `apply`. Graph tracks owner per gift. Drop removes that layer gift only.
+- VFS bindings from plugins: `provides` e.g. `vfs.provider.memory`, `vfs.layer.crm`. Register Rust impl in `apply`. Graph tracks owner per binding. Drop removes that layer binding only.
 - Same layered config for VFS: default tree, persistent tweaks, session view.
 - Gate VFS use by `environment.files`, `graph.query`, `graph.mutate` rights. Structural posts go to audit.
-- Prove `heelo` on/off end to end: with `heelo` off, chat works and HEELO calls fail clean; with `heelo` on, `primitive.*` events flow and `ProcessVisualizer` shows. Frontend hides HEELO parts when gifts are gone.
+- Prove `heelo` on/off end to end: with `heelo` off, chat works and HEELO calls fail clean; with `heelo` on, `primitive.*` events flow and `ProcessVisualizer` shows. Frontend hides HEELO parts when bindings are gone.
 - Deferred hooks stay clean: core has no `fuser`. Keep `NodeId -> inode` map outside core. Keep `RdfProvider` narrow. Keep `CommandProvider` read-only. Keep `graph.reasoner` and `graph.schema` as narrow checks. Reserve `Execute` and `Watch`. Return `unsupported` or `denied` for deferred use, never a wrong result.
 - End-to-end tests: config round trip, session override, dynamic swap with rollback, template grow, layer merge, rights filter, snapshot restore, owner drop.
 

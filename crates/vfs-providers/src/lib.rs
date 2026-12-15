@@ -351,10 +351,10 @@ impl Provider for RdfProvider {
     }
 }
 
-/// Internal service calls. Serves plain key-to-byte gifts.
+/// Internal service calls. Serves plain key-to-byte bindings.
 pub struct ApplicationProvider {
     id: String,
-    gifts: Mutex<HashMap<String, Vec<u8>>>,
+    bindings: Mutex<HashMap<String, Vec<u8>>>,
     lookups: AtomicUsize,
     lists: AtomicUsize,
 }
@@ -364,15 +364,15 @@ impl ApplicationProvider {
     pub fn new(id: &str) -> Self {
         Self {
             id: id.into(),
-            gifts: Mutex::new(HashMap::new()),
+            bindings: Mutex::new(HashMap::new()),
             lookups: AtomicUsize::new(0),
             lists: AtomicUsize::new(0),
         }
     }
 
-    /// Publish one gift body under a key.
+    /// Publish one binding body under a key.
     pub fn publish(&self, key: &str, data: &[u8]) {
-        self.gifts.lock().expect("lock").insert(key.into(), data.to_vec());
+        self.bindings.lock().expect("lock").insert(key.into(), data.to_vec());
     }
 
     #[must_use]
@@ -393,8 +393,8 @@ impl Provider for ApplicationProvider {
 
     fn lookup(&self, _dir: &NodeId, name: &str) -> Result<Option<Node>, VfsError> {
         self.lookups.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let gifts = self.gifts.lock().expect("lock");
-        Ok(gifts.get(name).map(|_| Node {
+        let bindings = self.bindings.lock().expect("lock");
+        Ok(bindings.get(name).map(|_| Node {
             id: NodeId(name.into()),
             kind: NodeKind::File { writable: false, media_type: "application/json".into() },
             name: name.into(),
@@ -406,9 +406,9 @@ impl Provider for ApplicationProvider {
 
     fn list(&self, dir: &NodeId) -> Result<Vec<Node>, VfsError> {
         self.lists.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let gifts = self.gifts.lock().expect("lock");
+        let bindings = self.bindings.lock().expect("lock");
         let _ = dir;
-        let mut out: Vec<Node> = gifts
+        let mut out: Vec<Node> = bindings
             .keys()
             .map(|name| Node {
                 id: NodeId(name.clone()),
@@ -424,8 +424,8 @@ impl Provider for ApplicationProvider {
     }
 
     fn read(&self, node: &NodeId, range: Option<(u64, u64)>) -> Result<Vec<u8>, VfsError> {
-        let gifts = self.gifts.lock().expect("lock");
-        let all = gifts.get(&node.0).ok_or_else(|| VfsError::NotFound(node.0.clone()))?;
+        let bindings = self.bindings.lock().expect("lock");
+        let all = bindings.get(&node.0).ok_or_else(|| VfsError::NotFound(node.0.clone()))?;
         apply_range(all, range)
     }
 }
@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn application_serves_gifts() {
+    fn application_serves_bindings() {
         let a = ApplicationProvider::new("app");
         a.publish("status", b"{\"ok\":true}");
         assert!(a.lookup(&NodeId("d".into()), "status").unwrap().is_some());

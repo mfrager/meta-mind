@@ -62,7 +62,7 @@ pub struct Template {
     pub version: String,
 }
 
-/// One content gift with priority.
+/// One content binding with priority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layer {
     pub id: String,

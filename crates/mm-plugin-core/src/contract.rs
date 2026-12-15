@@ -25,7 +25,7 @@ pub enum MergeMode {
     Aggregator,
 }
 
-/// How long a gift lives.
+/// How long a binding lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Scope {
     Process,

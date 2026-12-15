@@ -1,8 +1,8 @@
 //! Plugin manager: find, check, prepare, start, stop, remove.
 //!
 //! Change is a deal: build a test graph, check names and config,
-//! resolve deps, check rights, prepare gifts, start, publish one new
-//! snapshot at once, retire old gifts. Fail keeps the old set.
+//! resolve deps, check rights, prepare bindings, start, publish one new
+//! snapshot at once, retire old bindings. Fail keeps the old set.
 //! Rights cuts act at once. All acts go to audit.
 
 #![forbid(unsafe_code)]
@@ -40,29 +40,29 @@ pub enum ManagerError {
     ApplyFailed(String),
 }
 
-/// One live typed face marker. The registry owns one per contract gift.
+/// One live typed face marker. The registry owns one per contract binding.
 #[derive(Debug)]
-pub struct LiveGift {
+pub struct LiveBinding {
     pub plugin: String,
     pub contract: String,
 }
 
-/// Active gift set per session. The frontend mounts linked parts from this.
+/// Active binding set per session. The frontend mounts linked parts from this.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ActiveGifts {
-    pub gifts: Vec<String>,
+pub struct ActiveBindings {
+    pub bindings: Vec<String>,
     pub components: Vec<String>,
     pub events: Vec<String>,
 }
 
-impl ActiveGifts {
+impl ActiveBindings {
     #[must_use]
     pub fn has_primitive(&self) -> bool {
         self.events.iter().any(|e| e.starts_with("primitive."))
     }
 }
 
-/// Session start and stop set. Phase 3 keeps one gift set for all sessions.
+/// Session start and stop set. Phase 3 keeps one binding set for all sessions.
 #[derive(Debug, Default)]
 pub struct SessionSet {
     live: BTreeSet<String>,
@@ -93,7 +93,7 @@ impl SessionSet {
     }
 }
 
-/// Runs the active plugin set. Owns handles, registry gifts, audit acts.
+/// Runs the active plugin set. Owns handles, registry bindings, audit acts.
 pub struct Manager {
     factories: HashMap<String, Arc<dyn Plugin>>,
     manifests: HashMap<String, mm_plugin_core::PluginManifest>,
@@ -174,15 +174,15 @@ impl Manager {
         self.sessions.is_live(id)
     }
 
-    /// Active gift set for one session. Same set for all sessions in Phase 3.
+    /// Active binding set for one session. Same set for all sessions in Phase 3.
     #[must_use]
-    pub fn active_gifts(&self) -> ActiveGifts {
-        let mut gifts = BTreeSet::new();
+    pub fn active_bindings(&self) -> ActiveBindings {
+        let mut bindings = BTreeSet::new();
         let mut components = BTreeSet::new();
         let mut events = BTreeSet::new();
         for m in self.manifests.values() {
             for p in &m.provides {
-                gifts.insert(p.id.0.clone());
+                bindings.insert(p.id.0.clone());
             }
             for c in &m.frontend.components {
                 components.insert(c.clone());
@@ -191,8 +191,8 @@ impl Manager {
                 events.insert(e.clone());
             }
         }
-        ActiveGifts {
-            gifts: gifts.into_iter().collect(),
+        ActiveBindings {
+            bindings: bindings.into_iter().collect(),
             components: components.into_iter().collect(),
             events: events.into_iter().collect(),
         }
@@ -255,7 +255,7 @@ impl Manager {
     }
 
     /// Full deal: check, resolve, prepare, start, publish at once, retire old.
-    /// Fail keeps the old set. New gifts roll back on error.
+    /// Fail keeps the old set. New bindings roll back on error.
     pub fn apply_config(&mut self, desired: &FileConfig) -> Result<Snapshot, ManagerError> {
         // Keep only enabled entries, stable order.
         let mut wanted = desired.clone();
@@ -322,12 +322,12 @@ impl Manager {
                 self.rollback(&started);
                 ManagerError::ApplyFailed(format!("{id}: {e}"))
             })?;
-            // Register each gift. Exclusive clash rolls back this deal.
+            // Register each binding. Exclusive clash rolls back this deal.
             for c in handle.contracts().to_vec() {
-                let gift = Arc::new(LiveGift { plugin: id.clone(), contract: c.id.0.clone() });
-                if let Err(e) = self.registry.register_typed(PluginId(id.clone()), c.clone(), gift) {
+                let binding = Arc::new(LiveBinding { plugin: id.clone(), contract: c.id.0.clone() });
+                if let Err(e) = self.registry.register_typed(PluginId(id.clone()), c.clone(), binding) {
                     self.rollback(&started);
-                    // Also release gifts of the failed plugin added before the clash.
+                    // Also release bindings of the failed plugin added before the clash.
                     self.registry.release_owner(&PluginId(id.clone()));
                     return Err(ManagerError::ApplyFailed(format!("{id}: {e}")));
                 }
@@ -340,7 +340,7 @@ impl Manager {
             }
         }
 
-        // Retire old gifts: drain leases or cancel, release owner, drop handle.
+        // Retire old bindings: drain leases or cancel, release owner, drop handle.
         let mut drop_order: Vec<String> = drops.into_iter().collect();
         drop_order.sort();
         // Stop in reverse start order when both lists overlap.
@@ -462,11 +462,11 @@ mod tests {
     #[test]
     fn core_only_has_no_primitive() {
         let m = manager_with_core();
-        let gifts = m.active_gifts();
-        assert!(!gifts.has_primitive());
-        assert!(!gifts.events.iter().any(|e| e.starts_with("primitive.")));
+        let bindings = m.active_bindings();
+        assert!(!bindings.has_primitive());
+        assert!(!bindings.events.iter().any(|e| e.starts_with("primitive.")));
         // Chat parts stay on.
-        assert!(gifts.components.iter().any(|c| c.contains("chat-pane")));
+        assert!(bindings.components.iter().any(|c| c.contains("chat-pane")));
         // Core-only live set has no graph.query owner.
         assert!(m.owners_of("graph.query").is_empty());
         // Six face tools stay fixed.
@@ -478,13 +478,13 @@ mod tests {
         let mut m = manager_with_core();
         // Add heelo at runtime.
         m.apply_config(&full_config()).unwrap();
-        let gifts = m.active_gifts();
-        assert!(gifts.has_primitive());
+        let bindings = m.active_bindings();
+        assert!(bindings.has_primitive());
         assert!(!m.owners_of("graph.query").is_empty());
-        assert!(gifts.components.iter().any(|c| c.contains("process-visualizer")));
-        // Drop heelo again. Peer gifts stay whole.
+        assert!(bindings.components.iter().any(|c| c.contains("process-visualizer")));
+        // Drop heelo again. Peer bindings stay whole.
         m.apply_config(&core_config()).unwrap();
-        assert!(!m.active_gifts().has_primitive());
+        assert!(!m.active_bindings().has_primitive());
         assert!(m.owners_of("graph.query").is_empty());
         assert!(!m.owners_of("prompt.assemble").is_empty());
     }

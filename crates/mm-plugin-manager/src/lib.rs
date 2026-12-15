@@ -13,5 +13,5 @@ pub mod packs;
 
 pub use coordinator::SectionCoordinator;
 pub use leases::LeaseTracker;
-pub use manager::{ActiveGifts, LiveGift, Manager, ManagerError, SessionSet, SIX_FACE_TOOLS};
+pub use manager::{ActiveBindings, LiveBinding, Manager, ManagerError, SessionSet, SIX_FACE_TOOLS};
 pub use packs::{core_pack, heelo_pack};

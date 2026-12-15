@@ -46,7 +46,7 @@ pub struct ResourceUse {
 }
 
 /// Frontend parts linked to this plugin (design §3.11).
-/// The UI mounts these only when the plugin gifts are live.
+/// The UI mounts these only when the plugin bindings are live.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FrontendBinding {
     /// e.g. `components/primitive/process-visualizer.tsx`.

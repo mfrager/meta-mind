@@ -43,7 +43,7 @@ pub struct Stat {
     pub is_dir: bool,
 }
 
-/// Live filesystem over one index plus provider gifts.
+/// Live filesystem over one index plus provider bindings.
 pub struct Filesystem {
     resolver: Resolver,
     providers: HashMap<String, Arc<dyn Provider>>,
@@ -64,7 +64,7 @@ impl Filesystem {
         }
     }
 
-    /// Add one backend gift.
+    /// Add one backend binding.
     pub fn register_provider(&mut self, provider: Arc<dyn Provider>) {
         self.providers.insert(provider.id().into(), provider);
     }

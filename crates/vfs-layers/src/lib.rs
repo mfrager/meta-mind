@@ -1,6 +1,6 @@
-//! `vfs-layers` — Phase 6 layer gifts (design §4.9).
+//! `vfs-layers` — Phase 6 layer bindings (design §4.9).
 //!
-//! A layer is a gift. A mount is a slot.
+//! A layer is a binding. A mount is a slot.
 //! One layer can mount in many slots.
 //! Dirs merge by default. Files always get one clear winner.
 
@@ -33,14 +33,14 @@ pub enum LayerError {
     ExplicitMissing(String),
 }
 
-/// One mount slot. Points at a layer gift.
+/// One mount slot. Points at a layer binding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MountSlot {
     pub slot: String,
     pub layer: String,
 }
 
-/// One layer gift: nodes, entries, mounts, deps, clash rule.
+/// One layer binding: nodes, entries, mounts, deps, clash rule.
 #[derive(Debug, Clone)]
 pub struct LayerContent {
     pub id: String,
@@ -83,7 +83,7 @@ pub struct ComposedView {
     pub files: BTreeMap<String, FileWin>,
 }
 
-/// A set of gifts with priorities. Higher number wins.
+/// A set of bindings with priorities. Higher number wins.
 #[derive(Debug, Default)]
 pub struct LayerSet {
     layers: Vec<LayerContent>,
@@ -115,7 +115,7 @@ impl LayerSet {
         out
     }
 
-    /// Slots filled by one layer gift.
+    /// Slots filled by one layer binding.
     #[must_use]
     pub fn slots_for(&self, layer: &str) -> Vec<String> {
         self.mounts().into_iter().filter(|m| m.layer == layer).map(|m| m.slot).collect()
@@ -123,7 +123,7 @@ impl LayerSet {
 
     /// Merge all layers. Dirs join. Files get one winner each.
     pub fn compose(&self, explicit: &BTreeMap<String, String>) -> Result<ComposedView, LayerError> {
-        // Deps must exist before gifts mix.
+        // Deps must exist before bindings mix.
         for l in &self.layers {
             for dep in &l.deps {
                 if !self.layers.iter().any(|o| &o.id == dep) {

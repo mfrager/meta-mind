@@ -4,13 +4,13 @@ This guide shows how to use the VFS code. It covers the built crates. It explain
 
 ## Mental model
 
-VFS treats the filesystem as a projection. RDF defines the shape. Backends own the bytes. Code builds a frozen definition. Code then builds a live index. The index serves paths. Providers serve content. Templates grow trees. Layers mix gifts. The plugin join tracks owners. Rights gate each act.
+VFS treats the filesystem as a projection. RDF defines the shape. Backends own the bytes. Code builds a frozen definition. Code then builds a live index. The index serves paths. Providers serve content. Templates grow trees. Layers mix bindings. The plugin join tracks owners. Rights gate each act.
 
 Three stages stay apart. Definition is frozen data. Effective index is a cached view. Provider bytes are live state. Changes to one layer patch one subtree. No full rebuild happens per read.
 
 ## Crate map
 
-`vfs-types` holds plain data. `vfs-builder` builds definitions. `vfs-projection` holds the index and errors. `vfs-namespace` resolves paths. `vfs-filesystem` serves file and dir acts. `vfs-providers` holds eight backends. `vfs-templates` grows trees. `vfs-layers` mixes gifts. `vfs-metadata` serves `.vfs` views. `vfs-cache` holds TTL rules. `vfs-security` holds rights and limits. `vfs-snapshot` saves views. `vfs-bashkit` maps shell acts. `vfs-plugin` joins VFS and plugins. `vfs-deferred` holds boundary guards.
+`vfs-types` holds plain data. `vfs-builder` builds definitions. `vfs-projection` holds the index and errors. `vfs-namespace` resolves paths. `vfs-filesystem` serves file and dir acts. `vfs-providers` holds eight backends. `vfs-templates` grows trees. `vfs-layers` mixes bindings. `vfs-metadata` serves `.vfs` views. `vfs-cache` holds TTL rules. `vfs-security` holds rights and limits. `vfs-snapshot` saves views. `vfs-bashkit` maps shell acts. `vfs-plugin` joins VFS and plugins. `vfs-deferred` holds boundary guards.
 
 Core never depends on FUSE. The inode map lives outside core. This split keeps the hot path small.
 
@@ -41,7 +41,7 @@ Use `directory` for a dir. Pass parent id and name. Set dynamic true for provide
 
 Use `enumerate` to give a dynamic dir its list path. Compose fails without this path. Use `generate` to give a node its write path. Writable files need this path. Compose fails without this path.
 
-Use `node_type` to name a node type. Use `provider` to bind a backend id and kind. Use `template` to name a reusable template. Use `layer` to add a content gift with priority. Use `metadata` to set the metadata rule. Use `policy` to set the access rule. Use `mount` to attach a mount slot at a path. Use `instantiate` to plan one template grow. It returns an `Instance` with its own graph name.
+Use `node_type` to name a node type. Use `provider` to bind a backend id and kind. Use `template` to name a reusable template. Use `layer` to add a content binding with priority. Use `metadata` to set the metadata rule. Use `policy` to set the access rule. Use `mount` to attach a mount slot at a path. Use `instantiate` to plan one template grow. It returns an `Instance` with its own graph name.
 
 Call `compose` last. It checks closed rules. It freezes the set. Frozen sets never change. New versions make new sets. Compose also builds RDF quads. Three rules can fail compose. Writable files need a write path. Dynamic dirs need a list path. Names must stay unique per dir.
 
@@ -96,7 +96,7 @@ fs.add_dynamic(&active_id, binding);
 fs.set_cache(&active_id, vfs_cache::CacheMode::Cached, 1000);
 ```
 
-Use `register_provider` to add one backend gift. Use `bind_provider` to say which backend serves one static node. Use `add_dynamic` to bind one dynamic dir. Use `set_cache` to set one dir rule. Modes are snapshot, live, cached, and event-driven.
+Use `register_provider` to add one backend binding. Use `bind_provider` to say which backend serves one static node. Use `add_dynamic` to bind one dynamic dir. Use `set_cache` to set one dir rule. Modes are snapshot, live, cached, and event-driven.
 
 Use `lookup` for targeted find. It uses lookups only. It never forces a full scan. Use `list` for child names. It takes offset, limit, and now in millis. It pages results. Use `refresh` to clear one dir view. Use `invalidate` to clear one cache entry.
 
@@ -124,7 +124,7 @@ Eight backends exist now. Each backend counts lookups and lists. Tests use these
 
 `RdfProvider` serves narrow reads. It holds a `VfsGraph`. Reads return subject quads as text lines. Missing subjects miss. Writes stay unsupported by design.
 
-`ApplicationProvider` serves plain key gifts. Use `publish` to add one gift body. Lookup maps names to file nodes. List returns all gifts sorted.
+`ApplicationProvider` serves plain key bindings. Use `publish` to add one binding body. Lookup maps names to file nodes. List returns all bindings sorted.
 
 `TemplateProvider` serves rendered docs. Use `publish` to add one doc. Reads serve markdown bytes. Lists serve names sorted. Writes stay unsupported.
 
@@ -160,9 +160,9 @@ Plan updates with `reconcile`. It compares an old tree and a new def. It returns
 
 ## Layers
 
-`LayerContent` holds one gift. It holds id, version, priority, nodes, entries, mounts, deps, and clash rule. Higher priority wins file clashes. Use `LayerContent::new` to start. Push nodes, entries, mounts, and deps by hand.
+`LayerContent` holds one binding. It holds id, version, priority, nodes, entries, mounts, deps, and clash rule. Higher priority wins file clashes. Use `LayerContent::new` to start. Push nodes, entries, mounts, and deps by hand.
 
-`MountSlot` holds slot plus layer. One layer can fill many slots. `LayerSet` holds gifts sorted by priority. Use `add` to add one gift. It sorts by priority. Use `ids` to list gifts. Use `mounts` to list all slots. Use `slots_for` to list slots of one gift.
+`MountSlot` holds slot plus layer. One layer can fill many slots. `LayerSet` holds bindings sorted by priority. Use `add` to add one binding. It sorts by priority. Use `ids` to list bindings. Use `mounts` to list all slots. Use `slots_for` to list slots of one binding.
 
 Compose with `compose`. Pass explicit winners for explicit mode. Deps must exist or compose fails. Dirs join by default. Files get one winner each. Clash modes are exclusive, priority, merge, overlay, fallback, and explicit. Exclusive fails loud on clash. Explicit needs a winner map. Priority, merge, overlay, and fallback pick the top priority. The enum stays open for later coalesce.
 
@@ -232,9 +232,9 @@ Devices work in memory. `/dev/null` drops writes and reads empty. `/dev/stdin` r
 
 ## Plugin join
 
-`VfsGift` names one backend gift. Provider gifts serve bytes. Layer gifts serve one subtree. Use `VfsGift::provider` with gift id and plugin id. Use `VfsGift::layer` with gift id, plugin id, and slot. Slots are mount paths like `/apps/crm`.
+`VfsBinding` names one backend binding. Provider bindings serve bytes. Layer bindings serve one subtree. Use `VfsBinding::provider` with binding id and plugin id. Use `VfsBinding::layer` with binding id, plugin id, and slot. Slots are mount paths like `/apps/crm`.
 
-`OwnerGraph` tracks owners. It wraps a `HarnessGraph` plus a gift map. Register in `apply`. Drop on unload. `register` rejects duplicate gifts. It creates plugin and resource nodes as needed. It adds one `REGISTERS` edge. `drop_plugin` removes owned gifts. It rebuilds edges from kept gifts. Peers stay whole. `owner_of`, `gifts_of`, and `all_gifts` query the map. Sorted output keeps tests stable. The code reuses harness node kinds and edge kinds. No second graph type exists.
+`OwnerGraph` tracks owners. It wraps a `HarnessGraph` plus a binding map. Register in `apply`. Drop on unload. `register` rejects duplicate bindings. It creates plugin and resource nodes as needed. It adds one `REGISTERS` edge. `drop_plugin` removes owned bindings. It rebuilds edges from kept bindings. Peers stay whole. `owner_of`, `bindings_of`, and `all_bindings` query the map. Sorted output keeps tests stable. The code reuses harness node kinds and edge kinds. No second graph type exists.
 
 `VfsConfigLayers` holds default, persistent, and session configs. Each layer is a `FileConfig`. `parse_layer` parses one JSON layer. `merged` calls `overlay_all` from the resolver. Session wins. `merged_json` encodes the merged result. The same order drives plugin config and VFS config.
 
@@ -260,7 +260,7 @@ Narrow checks guard wide use. `RdfUse` names subject read, write, and full scan.
 
 ## Test map
 
-The join crate ships twelve tests. Gift tests check one owner per gift and safe peer drops. Config tests check round trip, session win, and rollback on ghost providers. Template tests grow the agent tree. Layer tests check clear winners. Rights tests check denial without rights. Snapshot tests check restore. HEELO tests check both modes and UI flags. Audit tests check mutate gates and log growth.
+The join crate ships twelve tests. Binding tests check one owner per binding and safe peer drops. Config tests check round trip, session win, and rollback on ghost providers. Template tests grow the agent tree. Layer tests check clear winners. Rights tests check denial without rights. Snapshot tests check restore. HEELO tests check both modes and UI flags. Audit tests check mutate gates and log growth.
 
 The boundary crate ships six tests. Core holds no fuser. Outer inode map works. RDF allows subject reads only. Commands allow read and list only. Graph allows closed shape only. Execute and watch stay reserved. Oxigraph direct and coalesce also fail clean.
 

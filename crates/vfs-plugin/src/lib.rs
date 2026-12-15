@@ -1,7 +1,7 @@
 //! `vfs-plugin` — Phase 8 VFS plus plugin join (design §4, §6).
 //!
-//! VFS gifts come from plugins. The graph tracks one owner per gift.
-//! Drops remove only that gift. Peers stay whole.
+//! VFS bindings come from plugins. The graph tracks one owner per binding.
+//! Drops remove only that binding. Peers stay whole.
 //! VFS config layers like plugin config: default, persistent, session.
 //! VFS use needs rights. Structural posts go to audit.
 
@@ -15,34 +15,34 @@ use mm_harness_graph::{AuditLog, Edge, EdgeKind, HarnessGraph, Node, NodeKind};
 use thiserror::Error;
 use vfs_projection::VfsError;
 
-/// One VFS gift from a plugin. Provider gifts serve bytes.
-/// Layer gifts serve one subtree.
+/// One VFS binding from a plugin. Provider bindings serve bytes.
+/// Layer bindings serve one subtree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GiftKind {
+pub enum BindingKind {
     Provider,
     Layer,
 }
 
-/// One named gift with its owner plugin.
+/// One named binding with its owner plugin.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VfsGift {
+pub struct VfsBinding {
     pub id: String,
-    pub kind: GiftKind,
+    pub kind: BindingKind,
     pub plugin: String,
     pub slot: Option<String>,
 }
 
-impl VfsGift {
+impl VfsBinding {
     #[must_use]
     pub fn provider(id: &str, plugin: &str) -> Self {
-        Self { id: id.into(), kind: GiftKind::Provider, plugin: plugin.into(), slot: None }
+        Self { id: id.into(), kind: BindingKind::Provider, plugin: plugin.into(), slot: None }
     }
 
     #[must_use]
     pub fn layer(id: &str, plugin: &str, slot: &str) -> Self {
         Self {
             id: id.into(),
-            kind: GiftKind::Layer,
+            kind: BindingKind::Layer,
             plugin: plugin.into(),
             slot: Some(slot.into()),
         }
@@ -51,9 +51,9 @@ impl VfsGift {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum JoinError {
-    #[error("duplicate gift: {0}")]
+    #[error("duplicate binding: {0}")]
     Duplicate(String),
-    #[error("unknown gift: {0}")]
+    #[error("unknown binding: {0}")]
     Unknown(String),
     #[error("denied: {0}")]
     Denied(String),
@@ -71,12 +71,12 @@ impl From<JoinError> for VfsError {
     }
 }
 
-/// Owner graph for VFS gifts. One node per plugin and gift.
+/// Owner graph for VFS bindings. One node per plugin and binding.
 /// One `REGISTERS` edge marks each owner.
 #[derive(Debug, Default)]
 pub struct OwnerGraph {
     graph: HarnessGraph,
-    gifts: BTreeMap<String, VfsGift>,
+    bindings: BTreeMap<String, VfsBinding>,
 }
 
 impl OwnerGraph {
@@ -92,33 +92,33 @@ impl OwnerGraph {
         }
     }
 
-    fn ensure_gift_node(&mut self, gift: &str) {
-        let gid = format!("resource:{gift}");
+    fn ensure_binding_node(&mut self, binding: &str) {
+        let gid = format!("resource:{binding}");
         if self.graph.get(&gid).is_none() {
-            let _ = self.graph.add_node(Node::new(&gid, NodeKind::Resource, gift));
+            let _ = self.graph.add_node(Node::new(&gid, NodeKind::Resource, binding));
         }
     }
 
-    /// Register one Rust gift in `apply`. Fails on duplicate gift.
-    pub fn register(&mut self, gift: VfsGift) -> Result<(), JoinError> {
-        if self.gifts.contains_key(&gift.id) {
-            return Err(JoinError::Duplicate(gift.id));
+    /// Register one Rust binding in `apply`. Fails on duplicate binding.
+    pub fn register(&mut self, binding: VfsBinding) -> Result<(), JoinError> {
+        if self.bindings.contains_key(&binding.id) {
+            return Err(JoinError::Duplicate(binding.id));
         }
-        self.ensure_plugin(&gift.plugin);
-        self.ensure_gift_node(&gift.id);
-        let pid = format!("plugin:{}", gift.plugin);
-        let gid = format!("resource:{}", gift.id);
+        self.ensure_plugin(&binding.plugin);
+        self.ensure_binding_node(&binding.id);
+        let pid = format!("plugin:{}", binding.plugin);
+        let gid = format!("resource:{}", binding.id);
         let _ = self.graph.add_edge(Edge::new(&pid, &gid, EdgeKind::Registers));
-        self.gifts.insert(gift.id.clone(), gift);
+        self.bindings.insert(binding.id.clone(), binding);
         Ok(())
     }
 
-    /// Drop one plugin. Only its gifts go. Peers stay whole.
+    /// Drop one plugin. Only its bindings go. Peers stay whole.
     pub fn drop_plugin(&mut self, plugin: &str) -> Vec<String> {
         let owned: Vec<String> =
-            self.gifts.values().filter(|g| g.plugin == plugin).map(|g| g.id.clone()).collect();
+            self.bindings.values().filter(|g| g.plugin == plugin).map(|g| g.id.clone()).collect();
         for id in &owned {
-            self.gifts.remove(id);
+            self.bindings.remove(id);
         }
         self.rebuild_edges();
         owned
@@ -131,9 +131,9 @@ impl OwnerGraph {
                 let _ = fresh.add_node(n.clone());
             }
         }
-        for gift in self.gifts.values() {
-            let pid = format!("plugin:{}", gift.plugin);
-            let gid = format!("resource:{}", gift.id);
+        for binding in self.bindings.values() {
+            let pid = format!("plugin:{}", binding.plugin);
+            let gid = format!("resource:{}", binding.id);
             if fresh.get(&pid).is_some() && fresh.get(&gid).is_some() {
                 let _ = fresh.add_edge(Edge::new(&pid, &gid, EdgeKind::Registers));
             }
@@ -141,25 +141,25 @@ impl OwnerGraph {
         self.graph = fresh;
     }
 
-    /// Owner plugin of one gift, if any.
+    /// Owner plugin of one binding, if any.
     #[must_use]
-    pub fn owner_of(&self, gift: &str) -> Option<String> {
-        self.gifts.get(gift).map(|g| g.plugin.clone())
+    pub fn owner_of(&self, binding: &str) -> Option<String> {
+        self.bindings.get(binding).map(|g| g.plugin.clone())
     }
 
-    /// All gifts of one plugin.
+    /// All bindings of one plugin.
     #[must_use]
-    pub fn gifts_of(&self, plugin: &str) -> Vec<String> {
+    pub fn bindings_of(&self, plugin: &str) -> Vec<String> {
         let mut out: Vec<String> =
-            self.gifts.values().filter(|g| g.plugin == plugin).map(|g| g.id.clone()).collect();
+            self.bindings.values().filter(|g| g.plugin == plugin).map(|g| g.id.clone()).collect();
         out.sort();
         out
     }
 
-    /// All live gifts.
+    /// All live bindings.
     #[must_use]
-    pub fn all_gifts(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.gifts.keys().cloned().collect();
+    pub fn all_bindings(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.bindings.keys().cloned().collect();
         out.sort();
         out
     }
@@ -289,7 +289,7 @@ impl StructuralAudit {
 }
 
 /// HEELO on/off proof. Chat needs `core` only.
-/// HEELO calls need `heelo` too. Frontend follows the gift set.
+/// HEELO calls need `heelo` too. Frontend follows the binding set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeeloJoin {
     pub core_on: bool,
@@ -352,7 +352,7 @@ impl HeeloJoin {
         out
     }
 
-    /// Frontend hides HEELO parts when gifts are gone.
+    /// Frontend hides HEELO parts when bindings are gone.
     #[must_use]
     pub fn hides_heelo(&self) -> bool {
         !self.heelo_on
@@ -369,36 +369,36 @@ mod tests {
     use vfs_snapshot::{LiveView, Snapshots};
     use vfs_templates::{TemplateContext, agent_env_template, grow};
 
-    fn gift_owner() -> OwnerGraph {
+    fn binding_owner() -> OwnerGraph {
         let mut o = OwnerGraph::new();
-        o.register(VfsGift::provider("vfs.provider.memory", "mem")).unwrap();
-        o.register(VfsGift::layer("vfs.layer.crm", "crm", "/apps/crm")).unwrap();
+        o.register(VfsBinding::provider("vfs.provider.memory", "mem")).unwrap();
+        o.register(VfsBinding::layer("vfs.layer.crm", "crm", "/apps/crm")).unwrap();
         o
     }
 
     #[test]
-    fn gifts_come_from_plugins_with_one_owner() {
-        let o = gift_owner();
+    fn bindings_come_from_plugins_with_one_owner() {
+        let o = binding_owner();
         assert_eq!(o.owner_of("vfs.provider.memory").unwrap(), "mem");
         assert_eq!(o.owner_of("vfs.layer.crm").unwrap(), "crm");
-        assert_eq!(o.all_gifts().len(), 2);
+        assert_eq!(o.all_bindings().len(), 2);
         // Graph tracks each owner edge.
         assert_eq!(o.graph().edges_of_kind(EdgeKind::Registers).len(), 2);
-        // Duplicate gift fails, never double-registers.
-        let mut o2 = gift_owner();
-        let err = o2.register(VfsGift::provider("vfs.provider.memory", "other")).unwrap_err();
+        // Duplicate binding fails, never double-registers.
+        let mut o2 = binding_owner();
+        let err = o2.register(VfsBinding::provider("vfs.provider.memory", "other")).unwrap_err();
         assert!(matches!(err, JoinError::Duplicate(_)));
     }
 
     #[test]
-    fn drop_removes_only_that_layer_gift() {
-        let mut o = gift_owner();
+    fn drop_removes_only_that_layer_binding() {
+        let mut o = binding_owner();
         let dropped = o.drop_plugin("crm");
         assert_eq!(dropped, vec!["vfs.layer.crm".to_string()]);
         assert!(o.owner_of("vfs.layer.crm").is_none());
         // Peers stay whole.
         assert_eq!(o.owner_of("vfs.provider.memory").unwrap(), "mem");
-        assert_eq!(o.gifts_of("mem"), vec!["vfs.provider.memory".to_string()]);
+        assert_eq!(o.bindings_of("mem"), vec!["vfs.provider.memory".to_string()]);
         assert_eq!(o.graph().edges_of_kind(EdgeKind::Registers).len(), 1);
     }
 

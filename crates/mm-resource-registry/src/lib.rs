@@ -1,6 +1,6 @@
 //! `mm-resource-registry` — Phase 1 typed registry (design §3.5, §3.7).
 //!
-//! One owner per gift. `PluginHandle` owns all its gifts.
+//! One owner per binding. `PluginHandle` owns all its bindings.
 //! Config and resolve may use string ids. Hot paths must use the typed
 //! getters below, never string lookup.
 
@@ -99,7 +99,7 @@ impl Registry {
         }
     }
 
-    /// Release every gift owned by `owner`. The manager calls this on retire.
+    /// Release every binding owned by `owner`. The manager calls this on retire.
     pub fn release_owner(&mut self, owner: &PluginId) {
         for list in self.by_resource.values_mut() {
             list.retain(|e| &e.owner != owner);

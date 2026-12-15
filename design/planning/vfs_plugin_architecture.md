@@ -67,7 +67,7 @@ The graph supports immutable snapshots. One agent turn uses one registry snapsho
 
 ### 3.4 Plugin code API with sections
 
-A section groups plugins in one functional domain. Many plugins can serve one coordinated resource. Each plugin declares needs and gifts.
+A section groups plugins in one functional domain. Many plugins can serve one coordinated resource. Each plugin declares needs and bindings.
 
 ```rust
 pub trait Plugin: Send + Sync {
@@ -168,7 +168,7 @@ Exchange forms:
 - Event: one plugin posts `memory.stored`; peers catch it (for example vector store builds an embedding).
 - Shared state: many plugins touch one logic state (for example one identity and source model).
 
-Graph form: section membership, needs, gifts, and merge rules live apart. YAML and JSON state the same links as RDF. The resolver builds the registry and coordinator from them.
+Graph form: section membership, needs, bindings, and merge rules live apart. YAML and JSON state the same links as RDF. The resolver builds the registry and coordinator from them.
 
 ### 3.6 Small coordinated catalog
 
@@ -179,7 +179,7 @@ One ID per power. Ops are calls, not IDs. Many plugins can feed one ID through t
 - Conversation section: `conversation.history` (Aggregator). Drop `conversation.service/append/tail/topic`. They are calls or args: append, tail, limit.
 - Prompt section: `prompt.assemble` (Aggregator). Drop `context.assembler/window/evidence`. They are calls or args: limit, proof.
 - Graph section: `graph.query` (Aggregator), `graph.mutate` (Pipeline: check -> write -> index). Drop `graph.service/transaction/namespace/reasoner/provenance/embedding/index/schema`. They are args or pipeline stages. Keep `graph.schema` as part of mutate check, not a apart ID.
-- Memory section: `memory.store` (Broadcast to many stores), `memory.recall` (Aggregator), `memory.policy` (SharedState). Drop `memory.service/associate`. Associate is a recall rank rule. Example gifts: graph store, vector store, episodic store feed recall; consolidation consumes recall and scheduler.
+- Memory section: `memory.store` (Broadcast to many stores), `memory.recall` (Aggregator), `memory.policy` (SharedState). Drop `memory.service/associate`. Associate is a recall rank rule. Example bindings: graph store, vector store, episodic store feed recall; consolidation consumes recall and scheduler.
 - Agent section: `agent.manage` (Pipeline: make -> send -> watch -> stop). Drop `agent.registry/create/submit/inspect/steer/interrupt/execution/coordination/policy`. Registry is discovery. The rest are calls on manage.
 - Model section: `llm.complete` (Aggregator with route), `llm.embeddings` (MultiProvider). Drop `llm.service/registry/routing/streaming/tokens/structured/tools`. Route, stream, token count are call flags.
 - Tools section: `tools.execute` (Pipeline: prove -> allow -> run), `capabilities.resolve` (Aggregator). Drop `tools.registry/register/policy/validation`, `capabilities.registry/describe`. Register is a manager act. Prove and allow are pipeline stages.
@@ -236,16 +236,16 @@ The end state has two loadable code packs. Both are plugins. Config picks one or
 Rules:
 
 - `core` can run alone. The agent works without HEELO.
-- `heelo` needs `core`. It adds gifts. It does not replace the loop.
-- Drop `heelo` to hide HEELO. The loop stays whole. Calls to HEELO gifts fail as `denied` or `unsupported`, never with a wrong result.
+- `heelo` needs `core`. It adds bindings. It does not replace the loop.
+- Drop `heelo` to hide HEELO. The loop stays whole. Calls to HEELO bindings fail as `denied` or `unsupported`, never with a wrong result.
 - Add `heelo` to show HEELO. The manager resolves deps, starts frames, and publishes one new snapshot at once.
 
 ### 3.11 Frontend binding
 
-Some UI parts link to backend plugins. They show only when their backend gift is active.
+Some UI parts link to backend plugins. They show only when their backend binding is active.
 
 - Each plugin manifest can name frontend parts: `frontend.components`, `frontend.events`, `frontend.routes`. Example: `heelo` names `ProcessVisualizer` and `primitive.*` events.
-- The backend publishes the active gift set per session. The frontend reads it and mounts or hides linked parts.
+- The backend publishes the active binding set per session. The frontend reads it and mounts or hides linked parts.
 - `core` links: `ChatPane`, `TranscriptView`, `Composer`, `agentstream-pane`. These stay on in both modes.
 - `heelo` links: `components/primitive/process-visualizer.tsx`, `action-graph-visualizer.tsx`, `action-log-table.tsx`, `selection-detail.tsx`, plus `lib/primitive/process.ts` fold, `lib/wire/agentstream.ts` `primitive.*` types, `lib/transcript/reducer.ts` `primitive-process` item. The chat shows one `ProcessVisualizer` card per turn only when `heelo` is active and the turn has `primitive.*` records.
 - When `heelo` is off, the frontend hides HEELO cards and blocks HEELO sends. It does not break chat. It shows a plain note if a saved view asks for missing `primitive.*` data.
@@ -358,7 +358,7 @@ A layer holds nodes, entries, templates, providers, metadata and access rules, m
 
 Composition merges dirs by default. Files never merge by silence. Conflicts use: `Exclusive`, `Priority`, `Merge` (dirs), `Overlay`, `Fallback`, `Explicit`. Composition builds an effective graph view with mount, precedence, merge, shadow, provider choice, visibility, metadata inherit. Cache it and update in part.
 
-Mount is an attach point. Layer is a content gift. One layer can mount in many places with many contexts.
+Mount is an attach point. Layer is a content binding. One layer can mount in many places with many contexts.
 
 ### 4.10 Basic metadata
 
@@ -408,7 +408,7 @@ Storage: Oxigraph with named graphs behind a store trait. Turtle for humans, JSO
 ## 5. Plugin and VFS integration
 
 - VFS providers, layers, templates, and command entries can come from plugins. A plugin `provides` e.g. `vfs.provider.memory` or `vfs.layer.crm` and registers the Rust impl in `apply`.
-- Harness graph tracks which plugin owns which VFS gift. Removing that plugin removes its layer gifts without harming other layers. Provenance on each node and entry makes this safe.
+- Harness graph tracks which plugin owns which VFS binding. Removing that plugin removes its layer bindings without harming other layers. Provenance on each node and entry makes this safe.
 - VFS config can live in the same layered config as plugins: default tree, persistent tweaks, session view.
 - VFS access uses plugin identity and permission checks. `environment.files`, `graph.query`, and `graph.mutate` rights gate provider use.
 - Audit graph records VFS structural publishes caused by plugin acts.

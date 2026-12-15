@@ -176,7 +176,7 @@ impl Builder {
         id
     }
 
-    /// Add one content layer gift with priority.
+    /// Add one content layer binding with priority.
     pub fn layer(&mut self, id: &str, version: &str, priority: i32) {
         self.layers.push(Layer { id: id.into(), version: version.into(), priority });
     }

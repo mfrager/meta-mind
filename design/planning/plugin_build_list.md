@@ -22,7 +22,7 @@ Holds the eight moved native modules as section members:
 - `agent`
 - `capabilities`
 
-Serves plain gifts: `runtime.context`, `runtime.scheduler`, `runtime.audit`, `identity.service`, `conversation.history`, `prompt.assemble`, `agent.manage`, `llm.complete`, `llm.embeddings`, `tools.execute` (plain path), `capabilities.resolve`, `environment.files`, `environment.exec`.
+Serves plain bindings: `runtime.context`, `runtime.scheduler`, `runtime.audit`, `identity.service`, `conversation.history`, `prompt.assemble`, `agent.manage`, `llm.complete`, `llm.embeddings`, `tools.execute` (plain path), `capabilities.resolve`, `environment.files`, `environment.exec`.
 
 Frontend parts always on:
 
@@ -45,11 +45,11 @@ Holds:
 - `mm-primitive-runtime`
 - eight `*-frame` packs: agent, tool, code, math, knowledge, dev, navigation, harness
 
-Adds gifts: `graph.query`, `graph.mutate`, `memory.store`, `memory.recall` (model-driven paths), and `primitive.*` events (COMPOSE, EXECUTE, VERIFY, VALIDATE).
+Adds bindings: `graph.query`, `graph.mutate`, `memory.store`, `memory.recall` (model-driven paths), and `primitive.*` events (COMPOSE, EXECUTE, VERIFY, VALIDATE).
 
 With `heelo` off, these calls fail as `denied` or `unsupported`. The loop stays whole.
 
-Frontend parts mount only when `heelo` gifts are live:
+Frontend parts mount only when `heelo` bindings are live:
 
 - `components/primitive/process-visualizer.tsx`
 - `components/primitive/action-graph-visualizer.tsx`
@@ -59,7 +59,7 @@ Frontend parts mount only when `heelo` gifts are live:
 - `lib/wire/agentstream.ts` `primitive.*` types
 - `lib/transcript/reducer.ts` `primitive-process` item
 
-Rule: no `heelo` gifts means no HEELO cards. Saved views with old `primitive.*` data show a plain note, not a broken card.
+Rule: no `heelo` bindings means no HEELO cards. Saved views with old `primitive.*` data show a plain note, not a broken card.
 
 ## VFS backends — 8 providers
 
@@ -77,9 +77,9 @@ Phase 6 adds these:
 - `CommandProvider`
 - `AggregateProvider`
 
-These are backends. Plugins expose them as gifts with form `vfs.provider.<name>` or `vfs.layer.<name>`.
+These are backends. Plugins expose them as bindings with form `vfs.provider.<name>` or `vfs.layer.<name>`.
 
-## VFS gift examples — 2
+## VFS binding examples — 2
 
 Phase 8 names these as examples:
 
@@ -88,4 +88,4 @@ Phase 8 names these as examples:
 
 ## Note
 
-No other plugin IDs are fixed. Pick one plugin per power, or many plugins per power. Keep the contract IDs from `plugin_catalog.md`. Manifest field `frontend.components` links each backend gift to its UI parts.
+No other plugin IDs are fixed. Pick one plugin per power, or many plugins per power. Keep the contract IDs from `plugin_catalog.md`. Manifest field `frontend.components` links each backend binding to its UI parts.
