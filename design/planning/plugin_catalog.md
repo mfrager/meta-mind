@@ -112,7 +112,7 @@ Plugins feed them. The substrate controls model exposure.
 
 ## Native modules
 
-These eight modules join sections as members, not as apart services.
+These eight modules ship in the `core` pack as section members, not as apart services.
 
 - `identity`
 - `user`
@@ -122,6 +122,8 @@ These eight modules join sections as members, not as apart services.
 - `cognition`
 - `agent`
 - `capabilities`
+
+The `heelo` pack holds all `mm-primitive-*` plus the eight `*-frame` packs. It needs `core`. See `plugin_build_list.md` for the two final packs and their frontend links.
 
 ## Merge modes
 

@@ -224,7 +224,31 @@ Failure keeps the old active set. Denials and permission cuts apply at once. All
 - `mm-harness-config`: JSON/YAML and RDF import/export, validation.
 - `mm-harness-resolver`: deps, overlays, desired-vs-active diff.
 
-Reuse: `mm-plugin-abi`, `mm-sharedlib`, `mm-substrate`, `mm-context`, `mm-primitive-*`, `mm-agent-runtime`, `mm-agentstream`, `mm-runtime-environment`. Native ABI stays the load boundary. An ABI adapter exposes the same Plugin semantics.
+Reuse: `mm-plugin-abi`, `mm-sharedlib`, `mm-substrate`, `mm-context`, `mm-agent-runtime`, `mm-agentstream`, `mm-runtime-environment`. Native ABI stays the load boundary. An ABI adapter exposes the same Plugin semantics.
+
+### 3.10 Final code libraries: core vs heelo
+
+The end state has two loadable code packs. Both are plugins. Config picks one or both.
+
+- `core` library: basic agent loop only. It runs chat turns with no HEELO acts. It serves `runtime.context`, `runtime.scheduler`, `runtime.audit`, `identity.service`, `conversation.history`, `prompt.assemble`, `agent.manage`, `llm.complete`, `llm.embeddings`, `tools.execute` (plain prove -> allow -> run), `capabilities.resolve`, `environment.files`, `environment.exec`. It has no COMPOSE, no VERIFY, no frames, no `primitive.*` events.
+- `heelo` library: HEELO primitive pack. When active, it makes the HEELO primitive free. It holds `mm-primitive-core`, `mm-primitive-registry`, `mm-primitive-discovery`, `mm-primitive-messaging`, `mm-primitive-verify`, `mm-primitive-runtime` plus the eight `*-frame` packs (agent, tool, code, math, knowledge, dev, navigation, harness). It feeds `graph.query`, `graph.mutate`, `memory.store`, `memory.recall`, `tools.execute` (model-driven path), and emits `primitive.*` events.
+
+Rules:
+
+- `core` can run alone. The agent works without HEELO.
+- `heelo` needs `core`. It adds gifts. It does not replace the loop.
+- Drop `heelo` to hide HEELO. The loop stays whole. Calls to HEELO gifts fail as `denied` or `unsupported`, never with a wrong result.
+- Add `heelo` to show HEELO. The manager resolves deps, starts frames, and publishes one new snapshot at once.
+
+### 3.11 Frontend binding
+
+Some UI parts link to backend plugins. They show only when their backend gift is active.
+
+- Each plugin manifest can name frontend parts: `frontend.components`, `frontend.events`, `frontend.routes`. Example: `heelo` names `ProcessVisualizer` and `primitive.*` events.
+- The backend publishes the active gift set per session. The frontend reads it and mounts or hides linked parts.
+- `core` links: `ChatPane`, `TranscriptView`, `Composer`, `agentstream-pane`. These stay on in both modes.
+- `heelo` links: `components/primitive/process-visualizer.tsx`, `action-graph-visualizer.tsx`, `action-log-table.tsx`, `selection-detail.tsx`, plus `lib/primitive/process.ts` fold, `lib/wire/agentstream.ts` `primitive.*` types, `lib/transcript/reducer.ts` `primitive-process` item. The chat shows one `ProcessVisualizer` card per turn only when `heelo` is active and the turn has `primitive.*` records.
+- When `heelo` is off, the frontend hides HEELO cards and blocks HEELO sends. It does not break chat. It shows a plain note if a saved view asks for missing `primitive.*` data.
 
 ## 4. Basic dynamic VFS
 
