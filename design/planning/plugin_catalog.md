@@ -11,7 +11,8 @@ Many plugins can feed one ID.
 
 - `runtime`
 - `identity`
-- `talk` (chat plus context build)
+- `conversation`
+- `prompt`
 - `graph`
 - `memory`
 - `agent`
@@ -33,12 +34,17 @@ Dropped as IDs: `runtime.session`, `runtime.clock`, `runtime.config`, `runtime.l
 
 Dropped as IDs: `user.profile`, `user.preferences`, `user.permissions`, `user.tenant`. They are data on the identity face.
 
-## Talk
+## Conversation
 
 - `conversation.history` — Aggregator
-- `context.assemble` — Aggregator
 
-Dropped as IDs: `conversation.service`, `conversation.append`, `conversation.tail`, `conversation.topic`, `context.assembler`, `context.window`, `context.evidence`. They are calls or call args.
+Dropped as IDs: `conversation.service`, `conversation.append`, `conversation.tail`, `conversation.topic`. They are calls or call args.
+
+## Prompt
+
+- `prompt.assemble` — Aggregator
+
+Dropped as IDs: `context.assembler`, `context.window`, `context.evidence`. They are calls or call args.
 
 ## Graph
 

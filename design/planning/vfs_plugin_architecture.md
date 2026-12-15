@@ -162,7 +162,7 @@ The section coordinator owns merge, choice, and order. It gives:
 
 Example: `memory.recall(query)` fans out to graph, vector, episodic sources, then joins, drops dups, ranks, and returns one set. After resolve, plain Rust calls serve hot paths. The coordinator need not sit in each call.
 
-Talk forms:
+Exchange forms:
 
 - Direct call: one plugin calls a typed face from a peer (for example consolidation calls graph recall).
 - Event: one plugin posts `memory.stored`; peers catch it (for example vector store builds an embedding).
@@ -176,7 +176,8 @@ One ID per power. Ops are calls, not IDs. Many plugins can feed one ID through t
 
 - Runtime section: `runtime.context` (SharedState), `runtime.scheduler` (Exclusive), `runtime.audit` (Exclusive write, Broadcast read). Drop `runtime.session/clock/config/lifecycle/cancellation/execution`. They are fields or calls on `runtime.context` and `runtime.scheduler`.
 - Identity section: `identity.service` (Exclusive). Drop `user.profile/preferences/permissions/tenant`. They are data on the identity face with own rights checks.
-- Talk section: `conversation.history` (Aggregator), `context.assemble` (Aggregator). Drop `conversation.service/append/tail/topic`, `context.assembler/window/evidence`. They are calls or args: append, tail, limit, proof.
+- Conversation section: `conversation.history` (Aggregator). Drop `conversation.service/append/tail/topic`. They are calls or args: append, tail, limit.
+- Prompt section: `prompt.assemble` (Aggregator). Drop `context.assembler/window/evidence`. They are calls or args: limit, proof.
 - Graph section: `graph.query` (Aggregator), `graph.mutate` (Pipeline: check -> write -> index). Drop `graph.service/transaction/namespace/reasoner/provenance/embedding/index/schema`. They are args or pipeline stages. Keep `graph.schema` as part of mutate check, not a apart ID.
 - Memory section: `memory.store` (Broadcast to many stores), `memory.recall` (Aggregator), `memory.policy` (SharedState). Drop `memory.service/associate`. Associate is a recall rank rule. Example gifts: graph store, vector store, episodic store feed recall; consolidation consumes recall and scheduler.
 - Agent section: `agent.manage` (Pipeline: make -> send -> watch -> stop). Drop `agent.registry/create/submit/inspect/steer/interrupt/execution/coordination/policy`. Registry is discovery. The rest are calls on manage.
