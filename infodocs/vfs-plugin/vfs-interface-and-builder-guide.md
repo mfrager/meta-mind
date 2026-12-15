@@ -1,16 +1,128 @@
-# VFS Interface and Builder Guide
+# Plugin System and VFS System — Interface and Builder Guide
 
-This guide shows how to use the VFS code. It covers the built crates. It explains each interface. It shows how to build common structures. It also records low-level choices.
+This guide covers two systems. Part I covers the Plugin System. Part II covers the VFS System. Each system has its own crates. The join crate links them. Read the part you need. Use the recipes to build.
 
-## Mental model
+---
 
-VFS treats the filesystem as a projection. RDF defines the shape. Backends own the bytes. Code builds a frozen definition. Code then builds a live index. The index serves paths. Providers serve content. Templates grow trees. Layers mix bindings. The plugin join tracks owners. Rights gate each act.
+# Part I — Plugin System
+
+## What the Plugin System does
+
+The Plugin System runs many plugins per power. It loads code packs. It checks deps. It starts them in order. It stops them clean. It keeps one live set. It audits each act.
+
+The system has two final packs. `core` runs the basic loop. `heelo` adds the HEELO primitive. `core` runs alone. `heelo` needs `core`.
+
+## Crates
+
+Six crates form the system. `mm-plugin-core` defines the API. `mm-resource-registry` holds live faces. `mm-harness-graph` holds the typed model. `mm-harness-config` parses file forms. `mm-harness-resolver` merges and orders. `mm-plugin-manager` runs the lifecycle.
+
+VFS crates stay apart. The join crate `vfs-plugin` links the two. The guard crate `vfs-deferred` holds boundary checks.
+
+## Core API
+
+A plugin is a plain Rust struct. It implements the `Plugin` trait. The trait has two methods. `manifest` describes needs and bindings. `apply` returns a handle.
+
+```rust
+pub trait Plugin: Send + Sync {
+    fn manifest(&self) -> PluginManifest;
+    fn apply(&self, ctx: &PluginContext, section: &SectionContext) -> Result<PluginHandle, PluginError>;
+}
+```
+
+`PluginManifest` holds id, section, version, requires, optional, provides, uses, subscribes, permissions, frontend parts, config, scope, and enabled flag. `requires` lists must-have resources. `optional` lists nice-to-have resources. `provides` lists made bindings. `uses` says how the plugin touches a resource. `subscribes` lists events. `permissions` lists rights. `frontend` names mounted UI parts.
+
+`PluginContext` carries config. `SectionContext` carries the section id. `PluginHandle` owns contracts and close hooks. The manager owns the handle. The handle owns all registrations. No plugin removes peer bindings.
+
+`validate_manifest` checks ids. It rejects unknown resources. It rejects unknown events. Call it at discover time.
+
+## Contracts
+
+`ResourceContract` defines one power. It holds id, version, face name, access, merge mode, and scope. Face name is docs only. Hot paths use typed getters. They never use the string.
+
+Access modes are read, write, invoke, subscribe, and schedule. Scopes are process, persistent, session, and dynamic. Merge modes decide how many sources serve one id. Exclusive allows one source. MultiProvider allows many. Pipeline runs in fixed order. Broadcast sends to all receivers. SharedState shares one face. Aggregator joins many results into one.
+
+The catalog fixes ids. Examples are `runtime.context`, `identity.service`, `conversation.history`, `prompt.assemble`, `memory.recall`, `agent.manage`, `llm.complete`, `tools.execute`, and `environment.files`. Events are `session.lifecycle`, `plugin.lifecycle`, `tool.lifecycle`, `agent.lifecycle`, and `data.changed`.
+
+## Registry
+
+`Registry` holds live typed faces. It keys by contract id. It stores type-erased Arcs. Typed getters cast back. Hot paths hold `Arc<T>`. They skip string maps.
+
+Use `register_typed` to add one face. It enforces Exclusive at once. Other modes allow many sources. Use `get_one_typed` for Exclusive. Use `get_all_typed` for Aggregator and MultiProvider. Use `owners_of` to list owners. Use `contracts_for` to list contracts. Use `release_owner` to drop one owner. The manager calls release on retire. Peers stay whole.
+
+```rust
+let mut reg = Registry::new();
+reg.register_typed(owner, contract, Arc::new(Recall { tag: "g".into() })).unwrap();
+let one = reg.get_one_typed::<Recall>(&id).unwrap();
+reg.release_owner(&owner);
+```
+
+String ids may appear in config and resolve. Hot paths must use typed getters. This rule keeps dispatch fast.
+
+## Harness graph
+
+`HarnessGraph` is the typed model. Nodes name forms. Forms are harness, namespace, section, plugin, instance, activation, resource, tool, event, permission, dependency, session, and policy. Edges name links. Links are has plugin, requires, provides, uses, registers, subscribes to, has permission, activates, and belongs to.
+
+Three views split use. Config view holds wish state. Active view holds live state. Audit view holds append-only acts. Only the manager writes the active view. One agent turn pins one snapshot.
+
+Use `add_node` to add one node. It rejects duplicate ids. Use `add_edge` to link nodes. Both ends must exist. Use `nodes_of_kind` and `edges_of_kind` for queries. Use `snapshot` to pin state. Use `same_shape` to compare shape without revision. `AuditLog::push` appends one act with detail. The log never edits. It never drops.
+
+## Config forms
+
+One model has three file forms. Forms are JSON, YAML, and narrow Turtle. Same input gives the same graph. `FileConfig` holds harness plus plugin entries. Each entry holds id, section, version, requires, provides, uses, subscribes, permissions, enabled, and config.
+
+Use `parse_json` and `parse_yaml` to read. Use `to_json` and `to_yaml` to write. Output stays sorted. Round trip must hold.
+
+Turtle uses a narrow profile. One subject per plugin. Allowed predicates are fixed. `owl:` fails as outside profile. Unknown `mm:` predicates fail as lost meaning. Nothing drops in silence.
+
+Use `to_graph` to build a typed graph. Use `from_graph` to build config back. JSON and Turtle must give the same shape.
+
+## Resolver
+
+The resolver merges and orders. `overlay` merges one config over a base. Over wins on flags and values. `overlay_all` merges default, persistent, and session. Session wins.
+
+`resolve_start_order` orders starts. Providers start first. It maps provides to plugins. It maps requires to provider names. It sorts with Kahn sort. Names stay sorted for stable output. Missing providers fail. Cycles fail.
+
+`diff_desired_active` diffs wish versus live. It lists adds and drops. It respects the enabled flag. Phase 2 keeps changed empty. Phase 3 owns the live change.
+
+## Manager
+
+`Manager` runs the lifecycle. Steps are discover, check, resolve, prepare, start, publish, and retire. Change is a deal. Fail keeps the old set.
+
+Use `discover` to add one pack. It validates the manifest. It audits the find. Use `grant` and `revoke` for rights. Use `session_start` and `session_stop` for sessions. Use `apply_config` for the full deal. It builds a test graph first. It never touches live state before checks pass. It checks rights. It resolves order. It starts adds in dep order. It registers each binding. Exclusive clash rolls back the deal. It drains leases on drops. It releases owners. It publishes one snapshot at once.
+
+```rust
+let mut m = Manager::new();
+m.grant_all(&["environment.files:read"]);
+m.discover_all(core_pack()).unwrap();
+m.apply_config(&core_config()).unwrap();
+m.session_start("s1");
+```
+
+Use `live_plugins` to list live ids. Use `owners_of` to list owners of one contract. Use `active_bindings` for the frontend set. It holds bindings, components, and events. `has_primitive` tests for `primitive.*`. Use `active_graph` for the live graph. Use `audit_acts` and `audit_len` for audit. Use `call_acquire` and `call_release` to mark live calls. Unload drains or cancels leases.
+
+Six face tools stay fixed. Names are `context`, `invoke`, `graph`, `topic.refresh`, `agent`, and `system`. Plugins feed them. Plugins never replace them.
+
+## Sections and coordinator
+
+A section groups one power. Many plugins can feed one id. The coordinator owns merge, choice, and order. It offers find, choice, chain run, join, shared state, shared events, and start order. After resolve, plain Rust calls serve hot paths. The coordinator need not sit in each call.
+
+Depend on contracts. Never depend on fixed plugin ids. Direct plugin to plugin use is barred. Exchange forms are direct call, event, and shared state.
+
+## Packs and frontend link
+
+Two packs load through the same API. `core_pack` holds twelve native plugins. It serves the basic loop. It has no `primitive.*`. `heelo_pack` adds the primitive runtime and frames. It serves `graph.query`, `graph.mutate`, `memory` paths, and `primitive.*` events.
+
+Manifests name frontend parts. `core` links chat pane, transcript view, composer, and agentstream pane. `heelo` links process visualizer set, primitive fold, wire types, and transcript item. The backend sends the live set per session. The frontend mounts `core` parts always. It mounts `heelo` parts only when heelo bindings are live.
+
+---
+
+# Part II — VFS System
+
+## What the VFS System does
+
+VFS treats the filesystem as a projection. RDF defines the shape. Backends own the bytes. Code builds a frozen definition. Code then builds a live index. The index serves paths. Providers serve content. Templates grow trees. Layers mix bindings. Rights gate each act.
 
 Three stages stay apart. Definition is frozen data. Effective index is a cached view. Provider bytes are live state. Changes to one layer patch one subtree. No full rebuild happens per read.
-
-## Crate map
-
-`vfs-types` holds plain data. `vfs-builder` builds definitions. `vfs-projection` holds the index and errors. `vfs-namespace` resolves paths. `vfs-filesystem` serves file and dir acts. `vfs-providers` holds eight backends. `vfs-templates` grows trees. `vfs-layers` mixes bindings. `vfs-metadata` serves `.vfs` views. `vfs-cache` holds TTL rules. `vfs-security` holds rights and limits. `vfs-snapshot` saves views. `vfs-bashkit` maps shell acts. `vfs-plugin` joins VFS and plugins. `vfs-deferred` holds boundary guards.
 
 Core never depends on FUSE. The inode map lives outside core. This split keeps the hot path small.
 
@@ -37,7 +149,7 @@ b.enumerate(&live, "process-source");
 let def = b.compose().unwrap();
 ```
 
-Use `directory` for a dir. Pass parent id and name. Set dynamic true for provider-backed dirs. Use `file` for a file. Pass media type. Set writable true for managed files. Each call adds one entry under the parent. Each call returns the new node id.
+Use `directory` for a dir. Pass parent id and name. Set dynamic true for backend-backed dirs. Use `file` for a file. Pass media type. Set writable true for managed files. Each call adds one entry under the parent. Each call returns the new node id.
 
 Use `enumerate` to give a dynamic dir its list path. Compose fails without this path. Use `generate` to give a node its write path. Writable files need this path. Compose fails without this path.
 
@@ -68,8 +180,6 @@ The code keeps `Entry` apart from `Node` here too. The map key is parent id. The
 Bind a dynamic dir first. Give source, template, keys, and files. Keys name live records. Files name template leaves.
 
 ```rust
-use vfs_namespace::{DynamicBinding, Resolver};
-use vfs_projection::EffectiveIndex;
 let mut r = Resolver::new(EffectiveIndex::build(&def));
 r.add_dynamic(&active_id, DynamicBinding {
     source: "proc-src".into(),
@@ -86,7 +196,7 @@ Use `child_id` to make stable ids. It joins source, template, and key. Same inpu
 
 ## Filesystem
 
-`Filesystem` binds the index and the backends. It resolves paths. It keeps provider choice. It keeps caches. It counts resolves for tests.
+`Filesystem` binds the index and the backends. It resolves paths. It keeps backend choice. It keeps caches. It counts resolves for tests.
 
 ```rust
 let mut fs = vfs_filesystem::Filesystem::new(index);
@@ -264,4 +374,4 @@ The join crate ships twelve tests. Binding tests check one owner per binding and
 
 The boundary crate ships six tests. Core holds no fuser. Outer inode map works. RDF allows subject reads only. Commands allow read and list only. Graph allows closed shape only. Execute and watch stay reserved. Oxigraph direct and coalesce also fail clean.
 
-The full run covers eighteen tests. All eighteen pass. Clippy passes with `-D warnings`. The recipes in this guide mirror those tests. Copy a recipe to start new VFS work.
+The full run covers eighteen tests. All eighteen pass. Clippy passes with `-D warnings`. The recipes in this guide mirror those tests. Copy a recipe to start new work.
