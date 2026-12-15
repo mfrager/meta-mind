@@ -1,128 +1,96 @@
 # Plugin Catalog
 
-This file lists all named resources in the design.
-It comes from `vfs_plugin_architecture.md` section 3.5.
+This file lists the small coordinated set.
+It comes from `vfs_plugin_architecture.md` sections 3.4 to 3.6.
 
-The catalog uses stable string IDs for config and discovery.
-It uses Rust types for safe use at run time.
+One ID stands for one power.
+Small acts are calls, not IDs.
+Many plugins can feed one ID.
 
-## Core
+## Sections
 
-- `runtime.context`
-- `runtime.session`
-- `runtime.clock`
-- `runtime.config`
-- `runtime.lifecycle`
-- `runtime.scheduler`
-- `runtime.cancellation`
-- `runtime.execution`
-- `runtime.audit`
+- `runtime`
+- `identity`
+- `talk` (chat plus context build)
+- `graph`
+- `memory`
+- `agent`
+- `model`
+- `tools`
+- `environment`
 
-## Identity and user
+## Runtime
 
-- `identity.service`
-- `user.profile`
-- `user.preferences`
-- `user.permissions`
-- `user.tenant`
+- `runtime.context` — SharedState
+- `runtime.scheduler` — Exclusive
+- `runtime.audit` — Exclusive write, Broadcast read
 
-## Conversation and context
+Dropped as IDs: `runtime.session`, `runtime.clock`, `runtime.config`, `runtime.lifecycle`, `runtime.cancellation`, `runtime.execution`. They are fields or calls.
 
-- `conversation.service`
-- `conversation.history`
-- `conversation.append`
-- `conversation.tail`
-- `conversation.topic`
-- `context.assembler`
-- `context.window`
-- `context.evidence`
+## Identity
+
+- `identity.service` — Exclusive
+
+Dropped as IDs: `user.profile`, `user.preferences`, `user.permissions`, `user.tenant`. They are data on the identity face.
+
+## Talk
+
+- `conversation.history` — Aggregator
+- `context.assemble` — Aggregator
+
+Dropped as IDs: `conversation.service`, `conversation.append`, `conversation.tail`, `conversation.topic`, `context.assembler`, `context.window`, `context.evidence`. They are calls or call args.
 
 ## Graph
 
-- `graph.service`
-- `graph.query`
-- `graph.mutate`
-- `graph.schema`
-- `graph.transaction`
-- `graph.namespace`
-- `graph.reasoner`
-- `graph.provenance`
-- `graph.embedding`
-- `graph.index`
+- `graph.query` — Aggregator
+- `graph.mutate` — Pipeline (check, write, index)
+
+Dropped as IDs: `graph.service`, `graph.schema`, `graph.transaction`, `graph.namespace`, `graph.reasoner`, `graph.provenance`, `graph.embedding`, `graph.index`. They are args or pipeline stages.
 
 ## Memory
 
-- `memory.service`
-- `memory.store`
-- `memory.recall`
-- `memory.consolidate`
-- `memory.associate`
-- `memory.policy`
+- `memory.store` — Broadcast to many stores
+- `memory.recall` — Aggregator
+- `memory.policy` — SharedState
+
+Dropped as ID: `memory.service`, `memory.associate`. Associate is a rank rule in recall.
+
+Example: graph store, vector store, and episodic store give `memory.recall`. Consolidation takes recall plus `runtime.scheduler`.
 
 ## Agent
 
-- `agent.registry`
-- `agent.create`
-- `agent.submit`
-- `agent.inspect`
-- `agent.steer`
-- `agent.interrupt`
-- `agent.execution`
-- `agent.coordination`
-- `agent.policy`
+- `agent.manage` — Pipeline (make, send, watch, stop)
+
+Dropped as IDs: `agent.registry`, `agent.create`, `agent.submit`, `agent.inspect`, `agent.steer`, `agent.interrupt`, `agent.execution`, `agent.coordination`, `agent.policy`. They are calls or find acts.
 
 ## Model
 
-- `llm.service`
-- `llm.registry`
-- `llm.routing`
-- `llm.streaming`
-- `llm.tokens`
-- `llm.embeddings`
-- `llm.structured`
-- `llm.tools`
+- `llm.complete` — Aggregator with route
+- `llm.embeddings` — MultiProvider
 
-## Tools and capabilities
+Dropped as IDs: `llm.service`, `llm.registry`, `llm.routing`, `llm.streaming`, `llm.tokens`, `llm.structured`, `llm.tools`. They are call flags.
 
-- `tools.registry`
-- `tools.register`
-- `tools.execute`
-- `tools.policy`
-- `tools.validation`
-- `capabilities.registry`
-- `capabilities.resolve`
-- `capabilities.describe`
+## Tools
+
+- `tools.execute` — Pipeline (prove, allow, run)
+- `capabilities.resolve` — Aggregator
+
+Dropped as IDs: `tools.registry`, `tools.register`, `tools.policy`, `tools.validation`, `capabilities.registry`, `capabilities.describe`. Register is a manager act. Prove and allow are pipeline stages.
 
 ## Environment
 
-- `environment.service`
-- `environment.bash`
-- `environment.files`
-- `environment.process`
-- `environment.container`
-- `environment.network`
-- `environment.secrets`
-- `environment.artifacts`
+- `environment.files` — routed Exclusive per mount
+- `environment.exec` — Pipeline
 
-## Events
+Dropped as IDs: `environment.service`, `environment.bash`, `environment.process`, `environment.container`, `environment.network`, `environment.secrets`, `environment.artifacts`. They are backends or call flags.
 
-- `session.started`
-- `session.ending`
-- `session.ended`
-- `plugin.loading`
-- `plugin.loaded`
-- `plugin.unloading`
-- `plugin.unloaded`
-- `plugin.failed`
-- `tool.registered`
-- `tool.executed`
-- `agent.started`
-- `agent.completed`
-- `agent.failed`
-- `conversation.updated`
-- `memory.stored`
-- `graph.changed`
-- `configuration.changed`
+## Events, all Broadcast
+
+- `session.lifecycle` (was started, ending, ended)
+- `plugin.lifecycle` (was loading, loaded, unloading, unloaded, failed)
+- `tool.lifecycle` (was registered, executed)
+- `agent.lifecycle` (was started, completed, failed)
+- `data.changed` (was conversation.updated, memory.stored, graph.changed, configuration.changed)
 
 ## Substrate-facing tools
 
@@ -138,7 +106,7 @@ Plugins feed them. The substrate controls model exposure.
 
 ## Native modules
 
-These eight modules move to this API with the same names.
+These eight modules join sections as members, not as apart services.
 
 - `identity`
 - `user`
@@ -148,3 +116,12 @@ These eight modules move to this API with the same names.
 - `cognition`
 - `agent`
 - `capabilities`
+
+## Merge modes
+
+- `Exclusive`: one active source
+- `MultiProvider`: many sources serve the same face
+- `Pipeline`: sources run in fixed order
+- `Broadcast`: all receivers get the event
+- `SharedState`: many plugins touch one state face
+- `Aggregator`: many results join to one result

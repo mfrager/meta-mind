@@ -9,7 +9,7 @@ This design covers two systems in one runtime:
 
 No step plan is in this file. This file describes the end state for this scope.
 
-Sources: `design/plugin_arch/plugin_design1.md` and `design/dynamic_vfs/dynamic_vfs_design1.md`, `dynamic_vfs_design2.md`, `dynamic_vfs_design3.md`.
+Sources: `design/plugin_arch/plugin_design1.md`, `design/plugin_arch/plugin_design2.md` and `design/dynamic_vfs/dynamic_vfs_design1.md`, `dynamic_vfs_design2.md`, `dynamic_vfs_design3.md`.
 
 ## 2. Design principles
 
@@ -47,7 +47,7 @@ JSON, YAML, and RDF/OWL compile to the same typed graph. No format has special r
 
 The profile rejects unsupported OWL constructs. It does not silently drop meaning. Full knowledge-graph data can live outside the profile.
 
-Core config fields: harness id and version, plugin id, package, version, enabled flag, scope, requires, optional, provides, subscribes, permissions, config values.
+Core config fields: harness id and version, section id, plugin id, package, version, enabled flag, scope, requires, optional, provides, uses, subscribes, permissions, config values.
 
 ### 3.3 Harness graph
 
@@ -65,35 +65,52 @@ Three views:
 
 The graph supports immutable snapshots. One agent turn uses one registry snapshot.
 
-### 3.4 Plugin code API
+### 3.4 Plugin code API with sections
 
-Small API. A plugin declares needs and registers resources.
+A section groups plugins in one functional domain. Many plugins can serve one coordinated resource. Each plugin declares needs and gifts.
 
 ```rust
 pub trait Plugin: Send + Sync {
     fn manifest(&self) -> PluginManifest;
-    fn apply(&self, ctx: &PluginContext) -> Result<PluginHandle, PluginError>;
+    fn apply(&self, ctx: &PluginContext, section: &SectionContext) -> Result<PluginHandle, PluginError>;
 }
 
 pub struct PluginManifest {
     pub id: PluginId,
+    pub section: SectionId,
     pub version: Version,
     pub requires: Vec<ResourceRequirement>,
     pub optional: Vec<ResourceRequirement>,
     pub provides: Vec<ResourceDeclaration>,
+    pub uses: Vec<ResourceUse>,
     pub subscribes: Vec<EventId>,
     pub permissions: Vec<Permission>,
 }
 
 pub struct PluginContext {
-    pub services: ServiceResolver,
-    pub tools: ToolRegistrar,
+    pub runtime: RuntimeContext,
+    pub resources: ResourceResolver,
     pub events: EventBus,
-    pub capabilities: CapabilityRegistrar,
     pub config: PluginConfig,
-    pub session: Option<SessionContext>,
+    pub permissions: PermissionContext,
+}
+
+pub struct SectionContext {
+    pub id: SectionId,
+    pub resources: ResourceResolver,
+    pub events: EventBus,
+    pub coordinator: SectionCoordinator,
 }
 ```
+
+Fields:
+
+- `requires` lists resources that must exist for activation.
+- `optional` lists resources used when present.
+- `provides` lists resources made free for others.
+- `uses` says how the plugin touches a resource: read, write, invoke, subscribe, schedule. Two plugins can need the same resource with distinct access.
+- `ctx` gives runtime-wide resources. `section` gives domain resources plus coordination acts.
+- A plugin does not need to know who supplies a resource: core, own section, or other section.
 
 Rules:
 
@@ -101,6 +118,7 @@ Rules:
 - `apply` returns a `PluginHandle`. The manager owns the handle.
 - The handle owns all registrations: services, tools, event subscriptions, tasks, timers.
 - A plugin cannot remove resources owned by another plugin.
+- Direct plugin-to-plugin use is barred. Plugins depend on resource contracts, not on fixed plugin IDs.
 - Unload waits for call leases to drain or cancels by policy. Reuse ABI quiescence and safe unload.
 - Builder composes definitions. Activation is a separate manager act:
 
@@ -108,32 +126,74 @@ Rules:
 HarnessBuilder::new().plugin(GraphPlugin).plugin(MemoryPlugin).build()
 ```
 
-### 3.5 Full resource catalog
+### 3.5 Sections, contracts, coordinator
 
-Stable string IDs for config and discovery. Rust types for safe use.
+Each resource has a contract with interface, version, access modes, scope, and merge mode.
 
-Include all families from the source design:
+```rust
+ResourceContract {
+    id: "memory.recall",
+    version: "1.0",
+    interface: MemoryRetriever,
+    access: [Read, Invoke],
+    composition: Aggregator,
+    scope: Session,
+}
+```
 
-- Core: `runtime.context`, `runtime.session`, `runtime.clock`, `runtime.config`, `runtime.lifecycle`, `runtime.scheduler`, `runtime.cancellation`, `runtime.execution`, `runtime.audit`.
-- Identity/user: `identity.service`, `user.profile`, `user.preferences`, `user.permissions`, `user.tenant`.
-- Conversation/context: `conversation.service`, `conversation.history`, `conversation.append`, `conversation.tail`, `conversation.topic`, `context.assembler`, `context.window`, `context.evidence`.
-- Graph: `graph.service`, `graph.query`, `graph.mutate`, `graph.schema`, `graph.transaction`, `graph.namespace`, `graph.reasoner`, `graph.provenance`, `graph.embedding`, `graph.index`.
-- Memory: `memory.service`, `memory.store`, `memory.recall`, `memory.consolidate`, `memory.associate`, `memory.policy`.
-- Agent: `agent.registry`, `agent.create`, `agent.submit`, `agent.inspect`, `agent.steer`, `agent.interrupt`, `agent.execution`, `agent.coordination`, `agent.policy`.
-- Model: `llm.service`, `llm.registry`, `llm.routing`, `llm.streaming`, `llm.tokens`, `llm.embeddings`, `llm.structured`, `llm.tools`.
-- Tools/capabilities: `tools.registry`, `tools.register`, `tools.execute`, `tools.policy`, `tools.validation`, `capabilities.registry`, `capabilities.resolve`, `capabilities.describe`.
-- Environment: `environment.service`, `environment.bash`, `environment.files`, `environment.process`, `environment.container`, `environment.network`, `environment.secrets`, `environment.artifacts`.
-- Events: `session.started/ending/ended`, `plugin.loading/loaded/unloading/unloaded/failed`, `tool.registered/executed`, `agent.started/completed/failed`, `conversation.updated`, `memory.stored`, `graph.changed`, `configuration.changed`.
+Merge modes:
+
+- `Exclusive`: one active source.
+- `MultiProvider`: many sources serve the same contract.
+- `Pipeline`: sources run in fixed order.
+- `Broadcast`: all receivers get the event.
+- `SharedState`: many plugins touch one state face.
+- `Aggregator`: many results join to one result.
+
+The section coordinator owns merge, choice, and order. It gives:
+
+- Resource find and resolve.
+- Source choice and send.
+- Shared event lists.
+- Shared state faces.
+- Chain run.
+- Result join.
+- Start and stop order.
+
+Example: `memory.recall(query)` fans out to graph, vector, episodic sources, then joins, drops dups, ranks, and returns one set. After resolve, plain Rust calls serve hot paths. The coordinator need not sit in each call.
+
+Talk forms:
+
+- Direct call: one plugin calls a typed face from a peer (for example consolidation calls graph recall).
+- Event: one plugin posts `memory.stored`; peers catch it (for example vector store builds an embedding).
+- Shared state: many plugins touch one logic state (for example one identity and source model).
+
+Graph form: section membership, needs, gifts, and merge rules live apart. YAML and JSON state the same links as RDF. The resolver builds the registry and coordinator from them.
+
+### 3.6 Small coordinated catalog
+
+One ID per power. Ops are calls, not IDs. Many plugins can feed one ID through the merge mode.
+
+- Runtime section: `runtime.context` (SharedState), `runtime.scheduler` (Exclusive), `runtime.audit` (Exclusive write, Broadcast read). Drop `runtime.session/clock/config/lifecycle/cancellation/execution`. They are fields or calls on `runtime.context` and `runtime.scheduler`.
+- Identity section: `identity.service` (Exclusive). Drop `user.profile/preferences/permissions/tenant`. They are data on the identity face with own rights checks.
+- Talk section: `conversation.history` (Aggregator), `context.assemble` (Aggregator). Drop `conversation.service/append/tail/topic`, `context.assembler/window/evidence`. They are calls or args: append, tail, limit, proof.
+- Graph section: `graph.query` (Aggregator), `graph.mutate` (Pipeline: check -> write -> index). Drop `graph.service/transaction/namespace/reasoner/provenance/embedding/index/schema`. They are args or pipeline stages. Keep `graph.schema` as part of mutate check, not a apart ID.
+- Memory section: `memory.store` (Broadcast to many stores), `memory.recall` (Aggregator), `memory.policy` (SharedState). Drop `memory.service/associate`. Associate is a recall rank rule. Example gifts: graph store, vector store, episodic store feed recall; consolidation consumes recall and scheduler.
+- Agent section: `agent.manage` (Pipeline: make -> send -> watch -> stop). Drop `agent.registry/create/submit/inspect/steer/interrupt/execution/coordination/policy`. Registry is discovery. The rest are calls on manage.
+- Model section: `llm.complete` (Aggregator with route), `llm.embeddings` (MultiProvider). Drop `llm.service/registry/routing/streaming/tokens/structured/tools`. Route, stream, token count are call flags.
+- Tools section: `tools.execute` (Pipeline: prove -> allow -> run), `capabilities.resolve` (Aggregator). Drop `tools.registry/register/policy/validation`, `capabilities.registry/describe`. Register is a manager act. Prove and allow are pipeline stages.
+- Environment section: `environment.files` (routed Exclusive per mount), `environment.exec` (Pipeline). Drop `environment.service/bash/process/container/network/secrets/artifacts`. They are backends or call flags behind exec and files, gated by rights.
+- Events (all Broadcast): `session.lifecycle`, `plugin.lifecycle`, `tool.lifecycle`, `agent.lifecycle`, `data.changed`. These five replace the 17 fine events. The prior names map as values: started/ending/ended, loading/loaded/unloading/unloaded/failed, registered/executed, stored, changed.
 
 Keep the six substrate-facing tools unchanged: `context`, `invoke`, `graph`, `topic.refresh`, `agent`, `system`. Plugins feed the substrate. The substrate controls model exposure.
 
-Migrate the eight existing native modules to this API with same capability names: `identity`, `user`, `conversation`, `memory`, `goals`, `cognition`, `agent`, `capabilities`.
+Migrate the eight existing native modules to this API as section members, not as apart services: `identity`, `user`, `conversation`, `memory`, `goals`, `cognition`, `agent`, `capabilities`.
 
-### 3.6 Ownership and permission
+### 3.7 Ownership and permission
 
-Each resource has one owner, one typed interface, and one access policy. Services enforce tenant, session, and op checks on each call. Holding a handle does not grant full rights.
+Each contract has one typed face and one access rule. Many sources can serve it under the merge mode. Services enforce tenant, session, and op checks on each call. Holding a handle does not grant full rights.
 
-### 3.7 Scopes and lifecycle
+### 3.8 Scopes and lifecycle
 
 Scopes: Process, Persistent, Session, Dynamic.
 
@@ -154,7 +214,7 @@ Dynamic change is transactional:
 
 Failure keeps the old active set. Denials and permission cuts apply at once. All changes append to the audit graph.
 
-### 3.8 Plugin crates
+### 3.9 Plugin crates
 
 - `mm-plugin-core`: trait, manifest, context, handle, contracts.
 - `mm-plugin-manager`: discovery, activation, leases, teardown.
@@ -325,7 +385,7 @@ Storage: Oxigraph with named graphs behind a store trait. Turtle for humans, JSO
 - VFS providers, layers, templates, and command entries can come from plugins. A plugin `provides` e.g. `vfs.provider.memory` or `vfs.layer.crm` and registers the Rust impl in `apply`.
 - Harness graph tracks which plugin owns which VFS gift. Removing that plugin removes its layer gifts without harming other layers. Provenance on each node and entry makes this safe.
 - VFS config can live in the same layered config as plugins: default tree, persistent tweaks, session view.
-- VFS access uses plugin identity and permission checks. `environment.files` and `graph.*` rights gate provider use.
+- VFS access uses plugin identity and permission checks. `environment.files`, `graph.query`, and `graph.mutate` rights gate provider use.
 - Audit graph records VFS structural publishes caused by plugin acts.
 
 ## 6. Build list for this design
