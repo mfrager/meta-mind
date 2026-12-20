@@ -699,6 +699,32 @@ impl OpenAiClient {
         })
     }
 
+    /// Build with a host and an optional API key.
+    ///
+    /// Unlike [`Self::from_env`], an empty key is valid. The transport then
+    /// omits the `Authorization` header. The main-server path keeps the key
+    /// requirement because it still calls `from_env`.
+    pub fn from_optional_env(config: &LlmConfig, env: Option<ProviderEnv>) -> Result<Self> {
+        let env = env.ok_or_else(|| {
+            LlmError::ProviderNotConfigured("an OpenAI base URL must be set".into())
+        })?;
+        let transport = TcpTransport::new(config.defaults.idle_timeout_ms);
+        let transport = if env.api_key.trim().is_empty() {
+            transport
+        } else {
+            transport.with_api_key(env.api_key.clone())
+        };
+        Ok(OpenAiClient {
+            env,
+            config: config.clone(),
+            schemas: RwLock::new(SchemaRegistry::new()),
+            transport: Arc::new(transport),
+            omit_max_tokens: false,
+            thinking: ThinkingPolicy::default(),
+            thinking_style: ThinkingStyle::default(),
+        })
+    }
+
     /// The same adapter over a different transport (tests, and a deployment that
     /// terminates transport elsewhere).
     pub fn with_transport(
@@ -1274,6 +1300,23 @@ complexity_ceiling = "medium"
         let err = OpenAiClient::from_env(&config(), None).unwrap_err();
         assert_eq!(err.kind(), "provider_not_configured");
         assert!(err.to_string().contains("OPENAI_BASE_URL"), "{err}");
+    }
+
+    #[test]
+    fn optional_key_mode_accepts_a_host_without_a_key() {
+        let env = ProviderEnv::from_pairs_optional_key(
+            Some("http://127.0.0.1:8080/v1".into()),
+            None,
+        )
+        .unwrap();
+        let client = OpenAiClient::from_optional_env(&config(), Some(env)).unwrap();
+        assert!(client.env().api_key.is_empty());
+        assert_eq!(
+            client.endpoint(),
+            "http://127.0.0.1:8080/v1/chat/completions"
+        );
+        // The existing main-server constructor still requires the key path.
+        assert!(OpenAiClient::from_env(&config(), None).is_err());
     }
 
     #[test]

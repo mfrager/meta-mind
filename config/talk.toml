@@ -1,0 +1,31 @@
+[server]
+bind = "127.0.0.1"
+port = 8901
+
+[llm]
+model = "ternary-bonsai-2-4b-mlx"
+max_tokens = 192
+temperature = 0.7
+idle_timeout_seconds = 60
+
+[llm.openai]
+host = "http://zincbook.local:8000"
+api_key_env = ""
+
+[agent]
+max_steps = 6
+max_tool_calls = 8
+max_history_messages = 12
+max_history_chars = 6000
+turn_timeout_seconds = 90
+tool_output_bytes = 8192
+
+[prompt]
+path = "talk/prompts/system.md"
+
+[plugins]
+harness = "talk"
+pack = "talk-core"
+
+[storage]
+graph_path = "data/talk/graph"

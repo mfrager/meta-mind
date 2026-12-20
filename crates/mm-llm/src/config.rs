@@ -345,6 +345,23 @@ impl ProviderEnv {
         Some(ProviderEnv { base_url, api_key })
     }
 
+    /// A provider with a host and an optional API key.
+    ///
+    /// The default `from_pairs` keeps the main-server key requirement. This
+    /// variant is for local OpenAI-compatible hosts that need no bearer token:
+    /// an absent or blank key becomes an empty key, and the transport sends no
+    /// `Authorization` header for it.
+    pub fn from_pairs_optional_key(
+        base_url: Option<String>,
+        api_key: Option<String>,
+    ) -> Option<Self> {
+        let base_url = base_url.filter(|v| !v.trim().is_empty())?;
+        let api_key = api_key
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_default();
+        Some(ProviderEnv { base_url, api_key })
+    }
+
     /// A rendering safe to log: the host only, the key never.
     pub fn redacted(&self) -> String {
         let host = self
@@ -533,6 +550,29 @@ complexity_ceiling = "high"
         assert!(!rendered.contains("secret-key"), "{rendered}");
         assert!(rendered.contains("host=127.0.0.1:9"), "{rendered}");
         assert!(rendered.contains("<redacted>"), "{rendered}");
+    }
+
+    #[test]
+    fn optional_key_env_allows_a_host_without_a_key() {
+        assert!(ProviderEnv::from_pairs_optional_key(None, None).is_none());
+        let env = ProviderEnv::from_pairs_optional_key(
+            Some("http://127.0.0.1:9/v1".into()),
+            None,
+        )
+        .unwrap();
+        assert!(env.api_key.is_empty());
+        let env = ProviderEnv::from_pairs_optional_key(
+            Some("http://127.0.0.1:9/v1".into()),
+            Some("  ".into()),
+        )
+        .unwrap();
+        assert!(env.api_key.is_empty());
+        let env = ProviderEnv::from_pairs_optional_key(
+            Some("http://127.0.0.1:9/v1".into()),
+            Some("secret-key".into()),
+        )
+        .unwrap();
+        assert_eq!(env.api_key, "secret-key");
     }
 
     #[test]

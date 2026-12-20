@@ -1,0 +1,38 @@
+# Template for the isolated Chabeau config used by `talk-cli`.
+# `talk-cli` copies this file to `data/talk/chabeau/config.toml` when missing.
+# It forces environment mode, so no provider or API key is stored here.
+
+markdown = true
+syntax = true
+theme = "talk-robot"
+builtin_presets = false
+
+# Robot-like teal accent, dark background, readable text.
+[[custom_themes]]
+id = "talk-robot"
+display_name = "Talk Robot"
+background = "#0b1020"
+cursor_color = "#22d3ee"
+user_prefix = "#22d3ee,bold"
+user_text = "#67e8f9"
+assistant_text = "#e2e8f0"
+system_text = "#94a3b8"
+app_info_prefix = "i  "
+app_info_prefix_style = "#22d3ee"
+app_info_text = "#a5f3fc"
+app_warning_prefix = "!  "
+app_warning_prefix_style = "#facc15"
+app_warning_text = "#fde68a"
+app_error_prefix = "x  "
+app_error_prefix_style = "#f87171"
+app_error_text = "#fca5a5"
+app_log_prefix = ">  "
+app_log_prefix_style = "#94a3b8"
+app_log_text = "#cbd5e1"
+title = "#22d3ee"
+streaming_indicator = "#22d3ee"
+selection_highlight = "bg:#164e63"
+input_border = "#0891b2"
+input_title = "#22d3ee"
+input_text = "#e2e8f0"
+input_cursor_modifiers = "reversed"

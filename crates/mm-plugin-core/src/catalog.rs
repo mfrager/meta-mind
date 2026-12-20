@@ -35,9 +35,24 @@ pub const ALL_EVENTS: &[&str] = &[
 ];
 
 /// True when `id` is a known resource contract id.
+///
+/// The fixed catalog IDs stay exact. VFS providers and layers also accept
+/// `vfs.provider.<name>` and `vfs.layer.<name>`, where `<name>` is non-empty
+/// and uses only lowercase letters, digits, and hyphens.
 #[must_use]
 pub fn is_known_resource(id: &str) -> bool {
-    ALL_RESOURCES.contains(&id)
+    if ALL_RESOURCES.contains(&id) {
+        return true;
+    }
+    for prefix in ["vfs.provider.", "vfs.layer."] {
+        if let Some(name) = id.strip_prefix(prefix) {
+            return !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-');
+        }
+    }
+    false
 }
 
 /// True when `id` is a known broadcast event id.
@@ -60,5 +75,26 @@ mod tests {
         assert!(is_known_event("data.changed"));
         assert!(!is_known_resource("memory.service"));
         assert!(!is_known_event("memory.stored"));
+    }
+
+    #[test]
+    fn vfs_provider_and_layer_names_accept_talk_ids() {
+        assert!(is_known_resource("vfs.provider.rdf"));
+        assert!(is_known_resource("vfs.layer.talk"));
+        assert!(is_known_resource("vfs.provider.my-store-2"));
+    }
+
+    #[test]
+    fn vfs_provider_and_layer_names_reject_bad_ids() {
+        for bad in [
+            "vfs.provider.",
+            "vfs.layer.",
+            "vfs.layer.Bad",
+            "vfs.provider.bad_name",
+            "vfs.provider.rdf/extra",
+            "vfs.other.talk",
+        ] {
+            assert!(!is_known_resource(bad), "{bad}");
+        }
     }
 }
