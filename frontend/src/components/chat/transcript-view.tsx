@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { ProcessVisualizer } from "@/components/primitive/process-visualizer.tsx";
+import { MissingBindingsNote } from "@/components/primitive/missing-bindings-note.tsx";
+import { useBindings } from "@/hooks/use-bindings.ts";
 import type { PassView, TranscriptItem } from "@/lib/transcript/reducer.ts";
 import { itemKey } from "@/lib/transcript/reducer.ts";
 
@@ -23,11 +25,19 @@ const ReplyMarkdown = lazy(
 export function TranscriptView({
   items,
   pending = [],
+  heeloLive,
 }: {
   items: TranscriptItem[];
   pending?: { key: number; text: string }[];
+  /** Test hook: `true` mounts the visualizer, `false` mounts the plain note. Absent = read live bindings. */
+  heeloLive?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  // Core parts mount always. The visualizer set mounts only when the
+  // `heelo` bindings are live. Until bindings load, show the old view so
+  // the pane never flashes. Saved views with missing data show a note.
+  const live = useBindings(heeloLive === undefined);
+  const showPrimitive = heeloLive ?? (live.loaded ? live.hasPrimitive : true);
 
   useEffect(() => {
     const element = scroller.current;
@@ -50,7 +60,7 @@ export function TranscriptView({
       ) : null}
       <div className="space-y-3">
         {items.map((item) => (
-          <Item key={itemKey(item)} item={item} />
+          <Item key={itemKey(item)} item={item} showPrimitive={showPrimitive} />
         ))}
         {pending.map((entry) => (
           <div key={`pending:${entry.key}`} className="flex justify-end">
@@ -67,7 +77,7 @@ export function TranscriptView({
   );
 }
 
-function Item({ item }: { item: TranscriptItem }) {
+function Item({ item, showPrimitive }: { item: TranscriptItem; showPrimitive: boolean }) {
   if (item.kind === "user") {
     return (
       <div className="flex justify-end">
@@ -93,6 +103,7 @@ function Item({ item }: { item: TranscriptItem }) {
     );
   }
   if (item.kind === "primitive-process") {
+    if (!showPrimitive) return <MissingBindingsNote />;
     return <ProcessVisualizer turnId={item.id} graphId={item.graphId} />;
   }
   if (item.kind === "assistant") {

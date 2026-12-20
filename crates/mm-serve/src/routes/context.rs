@@ -37,6 +37,10 @@ pub async fn assemble(
     State(state): State<Arc<AppState>>,
     Json(body): Json<AssembleBody>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    // Phase 3: operator reads resolve faces first. Fail loud, never stale.
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     let mut request = mm_context::AssembleRequest::new(
         body.area.clone(),
         body.operation.clone(),
@@ -64,6 +68,9 @@ pub async fn assemble(
 pub async fn topic(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     Ok(Json(serde_json::json!({
         "topic": state.graph.topic_label()?,
     })))

@@ -12,6 +12,7 @@ pub mod error;
 pub mod metrics;
 pub mod middleware;
 pub mod playbook;
+pub mod plugin_adapter;
 pub mod primitive_catalog;
 pub mod primitive_cli;
 pub mod primitive_policy;

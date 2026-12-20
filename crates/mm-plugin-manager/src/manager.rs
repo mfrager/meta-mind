@@ -441,7 +441,7 @@ mod tests {
 
     fn manager_with_core() -> Manager {
         let mut m = Manager::new();
-        m.grant_all(&["environment.files:read"]);
+        m.grant_all(&["environment.files:read", "graph.query:read", "graph.mutate:write"]);
         m.discover_all(core_pack()).unwrap();
         m.discover_all(heelo_pack()).unwrap();
         m.apply_config(&core_config()).unwrap();

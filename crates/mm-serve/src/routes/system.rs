@@ -18,11 +18,12 @@ pub async fn status(
     let plugins = state.plugins.read().await;
     let modules = plugins.list();
     drop(plugins);
-    let active = modules
+    let active_count = modules
         .iter()
         .filter(|module| module.state == "active")
         .count();
     let sessions = state.store.sessions().map(|list| list.len()).unwrap_or(0);
+    let bindings = state.active_bindings().await;
     Ok(Json(serde_json::json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
@@ -31,11 +32,12 @@ pub async fn status(
         "graph_seeded": state.graph.is_seeded(),
         "sessions": sessions,
         "plugins": {
-            "active": active,
+            "active": active_count,
             "known": modules.len(),
             "abi_version": mm_plugin_abi::ABI_VERSION,
         },
         "plugin_ops": state.metrics.plugin_ops_count(),
+        "active_bindings": bindings.bindings,
         "turns": {
             "started": state.metrics.started(),
             "completed": state.metrics.completed(),

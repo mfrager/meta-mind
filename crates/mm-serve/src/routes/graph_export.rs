@@ -56,6 +56,10 @@ fn now_ms() -> u64 {
 /// `graph = Some(iri)` renders that graph only as plain triples;
 /// `None` renders the default union (reified `mm:Statement` blocks).
 pub fn project_export(state: &Arc<AppState>, graph: Option<&str>) -> Result<GraphExport, AppError> {
+    // Phase 3: export resolves faces first. Fail loud, never stale.
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     let rev = state.graph.graph_revision();
     let at = now_ms();
     if let Some(iri) = graph.filter(|iri| !iri.trim().is_empty()) {
@@ -102,6 +106,9 @@ pub fn project_export(state: &Arc<AppState>, graph: Option<&str>) -> Result<Grap
 pub async fn list(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<crate::dto::GraphList>, AppError> {
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     let entries = mm_graph::export::list_graphs(state.graph.store())
         .into_iter()
         .map(|(graph, quads)| crate::dto::GraphListEntry { graph, quads })

@@ -200,4 +200,9 @@ turnId: string,
 /**
  * The next event sequence the client should read.
  */
-seq: number, };
+seq: number, 
+/**
+ * Live binding set at accept time. The frontend mounts linked parts
+ * from this set. Empty in old clients is fine.
+ */
+activeBindings: Array<string>, };

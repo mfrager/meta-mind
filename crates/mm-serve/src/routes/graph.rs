@@ -27,6 +27,11 @@ pub async fn query(
     State(state): State<Arc<AppState>>,
     Json(body): Json<GraphQueryBody>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    // Phase 3: operator reads resolve faces first. A bad face set fails
+    // loud here instead of serving stale graph bytes.
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     if !mm_graph::names::is_known_graph(&body.graph) {
         return Err(AppError::BadRequest(format!(
             "unknown graph `{}`",

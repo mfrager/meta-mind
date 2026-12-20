@@ -41,6 +41,10 @@ pub async fn project_status(
             "session not found: {session_id}"
         )));
     }
+    // Phase 3: status resolves faces first. Fail loud, never stale.
+    let _ = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
     let graph_rev = state.graph.graph_revision();
     let topic = state.graph.topic_label().ok().flatten();
     let last_seq = state.store.last_seq(session_id).unwrap_or(0);

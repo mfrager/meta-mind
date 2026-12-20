@@ -10,19 +10,18 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 
-use mm_agent::{AgentLoopRegistry, AgentModelStream, ArtifactStore, ContextService, PolicyGate};
-use mm_agent_runtime::resolve::EnvironmentRegistry;
-use mm_agent_runtime::RunCoordinator;
-use mm_agent_yoagent::YoagentLoop;
 use mm_agentstream::{EventStore, LlmGateway};
 use mm_core::Config;
 use mm_llm::{LlmClient, LlmConfig, MockClient, OpenAiClient, ScriptedResponse};
-use mm_runtime_bashkit::{BashkitEnvironment, BashkitManager};
 
 use crate::error::AppError;
 use crate::metrics::Metrics;
 use crate::middleware::{RateLimiter, RATE_LIMIT_PER_MINUTE};
 
+/// Phase 3: the turn path builds through the adapter only. `state.rs`
+/// resolves faces and harness bindings, never constructs loops,
+/// environments, routers, backends, or registries direct.
+///
 /// Default LLM configuration.
 pub const DEFAULT_LLM_CONFIG: &str = "config/llm.toml";
 
@@ -78,8 +77,9 @@ pub struct AppState {
     pub cfg: Config,
     /// The only durable event log.
     pub store: Arc<EventStore>,
-    /// The one run coordinator.
-    pub coordinator: Arc<RunCoordinator>,
+    /// The one run coordinator. Built once in the adapter, resolved
+    /// per turn through registry faces.
+    pub coordinator: Arc<mm_agent_runtime::RunCoordinator>,
     /// The model gateway (every primitive LLM call journals through it).
     pub gateway: Arc<LlmGateway>,
     /// Resolved turn model (also the primitive model).
@@ -93,8 +93,22 @@ pub struct AppState {
     pub primitive: Option<std::sync::Arc<crate::primitive_run::PrimitiveRunDeps>>,
     /// Minimal counters.
     pub metrics: Metrics,
-    /// Live plugin lifecycle (shares the registry the loop dispatches through).
+    /// Live operator `.so` lifecycle. The turn path never touches it:
+    /// turns resolve the new plugin manager plus registry faces only.
     pub plugins: std::sync::Arc<tokio::sync::RwLock<mm_substrate::PluginManager>>,
+    /// Phase 1 cutover: new plugin manager with `core_pack` applied.
+    /// Prod turns resolve loop + backend through its faces.
+    pub plugin_manager: std::sync::Arc<tokio::sync::RwLock<mm_plugin_manager::Manager>>,
+    /// Phase 1 cutover: typed faces for each live object, keyed by contract.
+    pub face_registry: std::sync::Arc<std::sync::Mutex<mm_resource_registry::Registry>>,
+    /// Phase 2 cutover: true when the harness serves `heelo` (from
+    /// `primitive.enabled`). The frontend mounts visualizer parts only then.
+    pub heelo_on: bool,
+    /// Phase 2 cutover: harness graph revision at boot. Turns use this snapshot.
+    pub harness_rev: u64,
+    /// Phase 2 cutover: live VFS bindings from plugins. VFS paths resolve
+    /// from these bindings only. Rights gate their use.
+    pub vfs_bindings: Vec<String>,
     /// Fixed-window gate for the management routes.
     pub limiter: RateLimiter,
     _lock: ServerLock,
@@ -179,34 +193,16 @@ impl AppState {
         );
         // The concrete gateway feeds the yoagent loop. One journal, one consumer.
         let gateway = Arc::new(LlmGateway::new(client, store.clone()));
-        // Phase 5 substrate: best-effort module load (empty registry when
-        // nothing is built yet) + substrate router on the same graph/store.
-        let registry = std::sync::Arc::new(std::sync::Mutex::new(mm_sharedlib::Registry::new()));
-        // Phase 6: boot also picks up operator installs from
-        // `<data_dir>/plugins/`; build artifacts resolve through
-        // `debug/`/`release/` subdirectories (see PluginManager).
-        let install_dir = cfg.data_dir.join("plugins");
-        let warnings = registry
-            .lock()
-            .map(|mut guard| {
-                mm_substrate::load_all_dirs(
-                    &mut guard,
-                    &cfg.plugins.dir,
-                    &cfg.plugins.build_dir,
-                    Some(&install_dir),
-                )
-            })
-            .unwrap_or_default();
-        for warning in warnings {
-            tracing::warn!("{warning}");
-        }
-        let modules: std::sync::Arc<dyn mm_substrate::ModuleBackend> = std::sync::Arc::new(
-            mm_substrate::RegistryBackend::new(std::sync::Arc::clone(&registry)),
-        );
-        // Primitive deps first: the playbook tool backend reads the serving
-        // registry, and the router needs it attached at build. Built only
-        // when `[primitive]` enabled.
-        // The gateway (journaled) client serves COMPOSE/resident calls.
+        // Phase 3: the turn coordinator comes from the adapter only.
+        // No substrate router rides along: the model spec is `bash`-only.
+        let coordinator =
+            Arc::new(crate::plugin_adapter::build_turn_coordinator(&gateway, &cfg.data_dir));
+        // Operator `.so` plane boots behind the adapter too. The turn
+        // path never touches this handle; turns resolve the harness
+        // manager plus registry faces only.
+        let plugins = crate::plugin_adapter::boot_operator_plugins(&cfg, &store);
+        // Primitive deps: the playbook tool backend reads the serving
+        // registry. Built only when `[primitive]` enabled.
         let primitive_model = model.clone();
         let primitive = if cfg.primitive.enabled {
             Some(Arc::new(
@@ -219,35 +215,70 @@ impl AppState {
         } else {
             None
         };
-        let mut router = mm_substrate::ToolRouter::new(
-            Arc::clone(&graph),
-            Arc::clone(&store),
-            gateway.clone(),
-            modules,
-            &cfg.being.being_name,
-            &cfg.being.user_name,
-            cfg.graph.max_fragment_bytes,
-            cfg.graph.tail_messages,
+        // Phase 3: boot reads the harness, not hand-made registries.
+        // Every name the turn needs comes from the harness snapshot below.
+        let mut plugin_manager = mm_plugin_manager::Manager::new();
+        plugin_manager.grant_all(&crate::plugin_adapter::rights_for(cfg.primitive.enabled));
+        crate::plugin_adapter::discover_all_packs(&mut plugin_manager)
+            .map_err(|e| AppError::Internal(format!("pack discover failed: {e}")))?;
+        let default_tree = crate::plugin_adapter::file_config_from_server(&cfg);
+        let persistent = crate::plugin_adapter::load_persistent_tweaks(&cfg.data_dir)
+            .map_err(AppError::Internal)?;
+        let wish = crate::plugin_adapter::merged_for_session(
+            &default_tree,
+            &persistent,
+            &crate::plugin_adapter::empty_layer(),
         );
-        if let Some(deps) = primitive.clone() {
-            router = router.with_playbook(Arc::new(crate::playbook::Playbook::new(
-                Arc::clone(&deps.registry),
-                gateway.clone() as Arc<dyn LlmClient>,
-                primitive_model.clone(),
-            )));
-        }
-        let router = std::sync::Arc::new(router);
-        // The manager shares the registry handle the loop dispatches
-        // through: enable/disable is visible to the next `invoke`.
-        let plugins = Arc::new(tokio::sync::RwLock::new(mm_substrate::PluginManager::new(
-            Arc::clone(&registry),
-            Arc::clone(&store),
-            cfg.plugins.dir.clone(),
-            cfg.plugins.build_dir.clone(),
-            install_dir,
-            cfg.plugins.allow_rebuild_via_api,
-        )));
-        let coordinator = Arc::new(coordinator_for(&gateway, &cfg.data_dir).with_substrate(router));
+        plugin_manager
+            .apply_config(&wish)
+            .map_err(|e| AppError::Internal(format!("harness apply failed: {e}")))?;
+        let harness_rev = plugin_manager.active_graph().revision();
+        let heelo_on = plugin_manager
+            .active_bindings()
+            .events
+            .iter()
+            .any(|e| e.starts_with("primitive."));
+        let plugin_manager = Arc::new(tokio::sync::RwLock::new(plugin_manager));
+        // Turn faces come from the harness wish values, never hard-coded here.
+        let loop_id = wish
+            .plugins
+            .iter()
+            .find(|p| p.id == "agent")
+            .and_then(|p| p.config.get("loop_id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&cfg.agent.default_loop)
+            .to_owned();
+        let backend = wish
+            .plugins
+            .iter()
+            .find(|p| p.id == "env")
+            .and_then(|p| p.config.get("backend"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&cfg.runtime_environment.default)
+            .to_owned();
+        let mut faces = mm_resource_registry::Registry::new();
+        crate::plugin_adapter::register_live_faces(
+            &mut faces,
+            &loop_id,
+            &backend,
+            &primitive_model,
+            graph.is_seeded(),
+        );
+        let face_registry = Arc::new(std::sync::Mutex::new(faces));
+        // VFS bindings come from plugins. The owner graph tracks each one.
+        // Rights gate VFS use: the provider needs file rights, layers need
+        // graph rights. A rights cut drops the binding from the live set.
+        let vfs_graph = crate::plugin_adapter::boot_vfs_bindings();
+        let vfs_gate = {
+            let mut gate = vfs_plugin::VfsGate::new();
+            gate.grant("turn", "environment.files");
+            if heelo_on {
+                gate.grant("turn", "graph.query");
+                gate.grant("turn", "graph.mutate");
+            }
+            gate
+        };
+        let vfs_bindings = crate::plugin_adapter::visible_vfs_bindings(&vfs_graph, &vfs_gate);
         Ok(Self {
             cfg,
             store,
@@ -259,9 +290,29 @@ impl AppState {
             primitive,
             metrics: Metrics::default(),
             plugins,
+            plugin_manager,
+            face_registry,
+            heelo_on,
+            harness_rev,
+            vfs_bindings,
             limiter: RateLimiter::new(rate_limit),
             _lock: lock,
         })
+    }
+
+    /// Live binding set for one session. Same set for all sessions in Phase 1.
+    /// The frontend mounts linked parts from this set.
+    pub async fn active_bindings(&self) -> mm_plugin_manager::ActiveBindings {
+        self.plugin_manager.read().await.active_bindings()
+    }
+
+    /// Turn faces from the registry only. Prod routes call this, never old
+    /// objects direct. Fails loud when a face is missing.
+    pub fn turn_faces(
+        &self,
+    ) -> Result<(String, String), mm_resource_registry::RegistryError> {
+        let guard = self.face_registry.lock().expect("faces lock");
+        crate::plugin_adapter::resolve_turn_faces(&guard)
     }
 }
 
@@ -288,57 +339,6 @@ fn guard_retired_config(
         ));
     }
     Ok(())
-}
-
-/// Build the single-serving coordinator: yoagent loop, bashkit + container
-/// environments, serve-owned Meta-Mind services. Backends arrive only as
-/// trait objects — adding one touches this registry and the spec builder,
-/// never the loop or coordinator core.
-fn coordinator_for(gateway: &Arc<LlmGateway>, data_dir: &std::path::Path) -> RunCoordinator {
-    use crate::services::{InMemoryArtifacts, ServeContext, UnsupportedModel};
-
-    let mut loops = AgentLoopRegistry::new();
-    loops.register(Arc::new(YoagentLoop::new(Arc::clone(gateway))) as Arc<dyn mm_agent::AgentLoop>);
-    let mut envs = EnvironmentRegistry::new();
-    envs.register(
-        "bashkit",
-        Arc::new(BashkitManager::new(
-            Arc::new(BashkitEnvironment::new()),
-            "local",
-            "default",
-        )),
-    );
-    // The container backend is always registered; without a daemon its
-    // first `start` fails loudly, so mere registration changes nothing.
-    let mut container_config = mm_runtime_container::ContainerConfig::from_env();
-    // Default the workspace root under the server data dir; an explicit
-    // MM_CONTAINER_WORKSPACE_ROOT still wins (parsed in `from_env`).
-    if std::env::var_os("MM_CONTAINER_WORKSPACE_ROOT").is_none() {
-        container_config.workspace_root = data_dir.join("container-workspaces");
-    }
-    let workspace_root = container_config.workspace_root.clone();
-    let container_client: Arc<dyn mm_runtime_container::ContainerRuntime> = Arc::new(
-        mm_runtime_container::DockerCliRuntime::new(container_config.clone()),
-    );
-    envs.register(
-        "container",
-        Arc::new(mm_runtime_container::ContainerManager::new(
-            Arc::new(mm_runtime_container::ContainerEnvironment::new(
-                container_client,
-                container_config.image.clone(),
-                workspace_root,
-            )),
-            "local",
-            "default",
-        )),
-    );
-    let model: Arc<dyn AgentModelStream> = Arc::new(UnsupportedModel);
-    // Phase 5: default-deny on graph writes, agent creation, and system
-    // lifecycle (confirm-gated); reads and derivations stay allowed.
-    let policy: Arc<dyn PolicyGate> = Arc::new(mm_substrate::SubstratePolicy);
-    let context: Arc<dyn ContextService> = Arc::new(ServeContext);
-    let artifacts: Arc<dyn ArtifactStore> = Arc::new(InMemoryArtifacts::default());
-    RunCoordinator::new(loops, envs, model, policy, context, artifacts)
 }
 
 #[cfg(test)]

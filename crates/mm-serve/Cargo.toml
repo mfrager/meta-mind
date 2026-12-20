@@ -29,6 +29,13 @@ mm-graph = { workspace = true }
 mm-prompt = { workspace = true }
 mm-context = { workspace = true }
 mm-substrate = { workspace = true }
+mm-plugin-core = { workspace = true }
+mm-plugin-manager = { workspace = true }
+mm-resource-registry = { workspace = true }
+mm-harness-config = { workspace = true }
+mm-harness-graph = { workspace = true }
+mm-harness-resolver = { workspace = true }
+vfs-plugin = { workspace = true }
 mm-plugin-abi = { workspace = true }
 mm-sharedlib = { workspace = true }
 mm-runtime-environment = { workspace = true }

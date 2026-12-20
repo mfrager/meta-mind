@@ -2300,14 +2300,20 @@ dependencies = [
  "mm-context",
  "mm-core",
  "mm-graph",
+ "mm-harness-config",
+ "mm-harness-graph",
+ "mm-harness-resolver",
  "mm-llm",
  "mm-plugin-abi",
+ "mm-plugin-core",
+ "mm-plugin-manager",
  "mm-primitive-core",
  "mm-primitive-discovery",
  "mm-primitive-messaging",
  "mm-primitive-registry",
  "mm-primitive-runtime",
  "mm-prompt",
+ "mm-resource-registry",
  "mm-runtime-bashkit",
  "mm-runtime-container",
  "mm-runtime-environment",
@@ -2323,6 +2329,7 @@ dependencies = [
  "tower",
  "tracing",
  "ts-rs",
+ "vfs-plugin",
 ]
 
 [[package]]

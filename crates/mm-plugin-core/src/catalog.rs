@@ -1,6 +1,7 @@
 //! Small coordinated catalog IDs only (design §3.6).
 
-/// 18 resource IDs fixed by the plan.
+/// 20 resource IDs: the 18 core faces plus the 2 VFS bindings.
+/// VFS providers and layers register as `vfs.provider.*` and `vfs.layer.*`.
 pub const ALL_RESOURCES: &[&str] = &[
     "runtime.context",
     "runtime.scheduler",
@@ -20,6 +21,8 @@ pub const ALL_RESOURCES: &[&str] = &[
     "capabilities.resolve",
     "environment.files",
     "environment.exec",
+    "vfs.provider.memory",
+    "vfs.layer.crm",
 ];
 
 /// 5 broadcast events fixed by the plan.
@@ -48,10 +51,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_has_18_plus_5() {
-        assert_eq!(ALL_RESOURCES.len(), 18);
+    fn catalog_has_20_plus_5() {
+        assert_eq!(ALL_RESOURCES.len(), 20);
         assert_eq!(ALL_EVENTS.len(), 5);
         assert!(is_known_resource("memory.recall"));
+        assert!(is_known_resource("vfs.provider.memory"));
+        assert!(is_known_resource("vfs.layer.crm"));
         assert!(is_known_event("data.changed"));
         assert!(!is_known_resource("memory.service"));
         assert!(!is_known_event("memory.stored"));

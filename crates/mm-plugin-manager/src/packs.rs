@@ -195,6 +195,11 @@ impl Plugin for HeeloPlugin {
             &["primitive.*"],
         );
         m.subscribes = vec![mm_plugin_core::EventId("data.changed".into())];
+        // VFS use needs graph rights. Revoking either right drops `heelo` at once.
+        m.permissions = vec![
+            Permission("graph.query:read".into()),
+            Permission("graph.mutate:write".into()),
+        ];
         m
     }
 
@@ -208,6 +213,68 @@ impl Plugin for HeeloPlugin {
                 contract("memory.recall", "MemoryRecall", vec![AccessMode::Read, AccessMode::Invoke], MergeMode::Aggregator, Scope::Session),
                 contract("tools.execute", "ToolsExecuteHeelo", vec![AccessMode::Invoke], MergeMode::Pipeline, Scope::Session),
             ],
+        ))
+    }
+}
+
+/// Memory VFS provider. Serves `vfs.provider.memory` bytes.
+#[derive(Debug)]
+pub struct VfsMemoryPlugin;
+
+impl Plugin for VfsMemoryPlugin {
+    fn manifest(&self) -> PluginManifest {
+        manifest(
+            "vfs-memory",
+            "vfs",
+            &["vfs.provider.memory"],
+            &[],
+            &[],
+            &["components/chat/chat-pane.tsx"],
+            &[],
+        )
+    }
+
+    fn apply(&self, _ctx: &PluginContext, _section: &SectionContext) -> Result<PluginHandle, PluginError> {
+        Ok(PluginHandle::new(
+            PluginId("vfs-memory".into()),
+            vec![contract(
+                "vfs.provider.memory",
+                "VfsProviderMemory",
+                vec![AccessMode::Read, AccessMode::Write],
+                MergeMode::Exclusive,
+                Scope::Session,
+            )],
+        ))
+    }
+}
+
+/// CRM VFS layer. Needs the memory provider. Serves one subtree.
+#[derive(Debug)]
+pub struct VfsLayerCrmPlugin;
+
+impl Plugin for VfsLayerCrmPlugin {
+    fn manifest(&self) -> PluginManifest {
+        manifest(
+            "vfs-crm",
+            "vfs",
+            &["vfs.layer.crm"],
+            &["vfs.provider.memory"],
+            &[],
+            &["components/chat/chat-pane.tsx"],
+            &["data.changed"],
+        )
+    }
+
+    fn apply(&self, _ctx: &PluginContext, _section: &SectionContext) -> Result<PluginHandle, PluginError> {
+        Ok(PluginHandle::new(
+            PluginId("vfs-crm".into()),
+            vec![contract(
+                "vfs.layer.crm",
+                "VfsLayerCrm",
+                vec![AccessMode::Read, AccessMode::Write],
+                MergeMode::Exclusive,
+                Scope::Session,
+            )],
         ))
     }
 }
@@ -237,6 +304,12 @@ pub fn heelo_pack() -> Vec<Arc<dyn Plugin>> {
     vec![Arc::new(HeeloPlugin)]
 }
 
+/// VFS pack. Memory provider plus one layer. Needs `core`.
+#[must_use]
+pub fn vfs_pack() -> Vec<Arc<dyn Plugin>> {
+    vec![Arc::new(VfsMemoryPlugin), Arc::new(VfsLayerCrmPlugin)]
+}
+
 /// Empty config hook so unused import stays live for later phases.
 #[allow(dead_code)]
 pub fn pack_config(_ctx: &PluginConfig) -> bool {
@@ -264,5 +337,20 @@ mod tests {
         assert!(m.requires.iter().any(|r| r.id.0 == "prompt.assemble"));
         assert!(m.frontend.events.iter().any(|e| e == "primitive.*"));
         assert!(m.frontend.components.iter().any(|c| c.contains("process-visualizer")));
+        // VFS use needs graph rights. Revoking either right drops `heelo`.
+        assert!(m.permissions.iter().any(|p| p.0 == "graph.query:read"));
+        assert!(m.permissions.iter().any(|p| p.0 == "graph.mutate:write"));
+    }
+
+    #[test]
+    fn vfs_pack_holds_memory_provider_plus_one_layer() {
+        let pack = vfs_pack();
+        assert_eq!(pack.len(), 2);
+        for p in &pack {
+            validate_manifest(&p.manifest()).unwrap();
+        }
+        let layer = VfsLayerCrmPlugin.manifest();
+        assert!(layer.requires.iter().any(|r| r.id.0 == "vfs.provider.memory"));
+        assert!(layer.provides.iter().any(|r| r.id.0 == "vfs.layer.crm"));
     }
 }

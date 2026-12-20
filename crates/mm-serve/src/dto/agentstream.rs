@@ -38,6 +38,10 @@ pub struct TurnAccepted {
     pub turn_id: String,
     /// The next event sequence the client should read.
     pub seq: u64,
+    /// Live binding set at accept time. The frontend mounts linked parts
+    /// from this set. Empty in old clients is fine.
+    #[serde(default)]
+    pub active_bindings: Vec<String>,
 }
 
 /// A page of persisted events.

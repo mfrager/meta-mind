@@ -16,6 +16,7 @@ use crate::state::AppState;
 
 pub mod agentstream;
 pub mod being;
+pub mod bindings;
 pub mod context;
 pub mod graph;
 pub mod graph_export;
@@ -62,6 +63,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/health", get(health::get))
         .route("/api/turns", post(turns::start))
         .route("/api/turns/{turn_id}", delete(turns::cancel))
+        .route("/api/bindings", get(bindings::get))
         .route(
             "/api/primitive/candidates",
             post(primitive::propose_candidate),

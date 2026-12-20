@@ -42,6 +42,12 @@ pub async fn start(
     state.store.ensure_session(&session_id, &user_id, None)?;
     let turn_id = TurnId::generate().to_string();
     let seq = state.store.last_seq(&session_id)?.saturating_add(1);
+    // Phase 1 cutover: prod turns resolve loop + backend through registry
+    // faces only. Loud fail here keeps a bad face set out of the run.
+    let (loop_id, backend) = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
+    let bindings = state.active_bindings().await.bindings;
 
     // Phase 2 cutover: every turn is the regular loop. The model spec is
     // `bash`-only; multi-step work is model-side composition
@@ -55,7 +61,7 @@ pub async fn start(
         .insert(turn_id.clone(), cancel.clone());
     // The background task appends the turn boundary first so `turn.started`
     // sorts before the run, then runs the loop.
-    tracing::debug!(turn_id = %turn_id, "loop turn selected (bash-only)");
+    tracing::debug!(turn_id = %turn_id, loop_id = %loop_id, backend = %backend, "plugin-face turn");
     // The 202 returns immediately; the transcript renders the user bubble first.
     {
         let state = Arc::clone(&state);
@@ -73,6 +79,7 @@ pub async fn start(
             session_id,
             turn_id,
             seq,
+            active_bindings: bindings,
         }),
     ))
 }
@@ -129,6 +136,23 @@ fn direct_spec(
     )
 }
 
+/// Phase 3: the executed spec takes loop + backend from registry faces.
+/// Faces win over config: a bad face set fails loud before the run.
+fn registry_spec(
+    state: &AppState,
+    text: &str,
+    session_id: &str,
+    turn_id: &str,
+) -> Result<mm_agent_runtime::RunSpec, AppError> {
+    let mut direct = direct_spec(state, text, session_id, turn_id)?;
+    let (loop_id, backend) = state.turn_faces().map_err(|error| {
+        AppError::Internal(format!("turn faces missing: {error}"))
+    })?;
+    direct.loop_sel.loop_id = loop_id;
+    direct.env_sel.backend = backend;
+    Ok(direct)
+}
+
 /// Background branch: already past the 202, so build + spawn.
 async fn dispatch_direct(
     state: Arc<AppState>,
@@ -137,7 +161,7 @@ async fn dispatch_direct(
     turn_id: String,
     cancel: CancellationToken,
 ) {
-    match direct_spec(&state, &text, &session_id, &turn_id) {
+    match registry_spec(&state, &text, &session_id, &turn_id) {
         Ok(spec) => {
             run_and_record(state, spec, session_id, turn_id, cancel).await;
         }
