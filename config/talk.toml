@@ -11,6 +11,7 @@ idle_timeout_seconds = 60
 [llm.openai]
 host = "http://zincbook.local:8000"
 api_key_env = ""
+cache_ip = true
 
 [agent]
 max_steps = 6

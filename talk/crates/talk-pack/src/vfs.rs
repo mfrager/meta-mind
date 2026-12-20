@@ -17,6 +17,9 @@ const SESSIONS_TEMPLATE: &str = "session";
 const TRANSCRIPT_NODE_PREFIX: &str = "urn:vfs:node:dyn:rdf:session:";
 const TRANSCRIPT_FILE: &str = "transcript.ttl";
 
+/// Prefix shown when the user name file is read.
+pub(crate) const NAME_LABEL: &str = "The user's name is: ";
+
 /// RDF provider for `/user/name.txt`, `/user/profile.ttl`, and session transcripts.
 struct RdfVfsProvider {
     identity: Arc<dyn IdentityService>,
@@ -83,7 +86,10 @@ impl Provider for RdfVfsProvider {
     fn read(&self, node: &NodeId, range: Option<(u64, u64)>) -> Result<Vec<u8>, VfsError> {
         let all = if node == &self.name_node {
             let name = self.identity.read_name().map_err(identity_error)?;
-            name.unwrap_or_default().into_bytes()
+            match name {
+                Some(name) => format!("{NAME_LABEL}{name}").into_bytes(),
+                None => Vec::new(),
+            }
         } else if node == &self.profile_node {
             self.identity
                 .profile_turtle()
@@ -304,7 +310,10 @@ mod tests {
             "unexpected error: {error:?}"
         );
         assert_eq!(store.read_name().unwrap().as_deref(), Some("Ada"));
-        assert_eq!(files.read("/user/name.txt").unwrap(), b"Ada");
+        assert_eq!(
+            files.read("/user/name.txt").unwrap(),
+            b"The user's name is: Ada"
+        );
     }
 
     #[test]
@@ -321,14 +330,17 @@ mod tests {
     fn name_write_maps_to_rdf_and_profile_updates() {
         let (store, files) = files();
         files.write("/user/name.txt", b"Ada").unwrap();
-        assert_eq!(files.read("/user/name.txt").unwrap(), b"Ada");
+        assert_eq!(
+            files.read("/user/name.txt").unwrap(),
+            b"The user's name is: Ada"
+        );
         assert_eq!(store.read_name().unwrap().as_deref(), Some("Ada"));
         let profile = String::from_utf8(files.read("/user/profile.ttl").unwrap()).unwrap();
         assert!(
             profile.contains("<urn:mm:person:user> <urn:mm:name> \"Ada\" ."),
             "{profile}"
         );
-        assert_eq!(files.stat("/user/name.txt").unwrap().size, 3);
+        assert_eq!(files.stat("/user/name.txt").unwrap().size, 23);
     }
 
     #[test]

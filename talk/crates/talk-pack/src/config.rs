@@ -1,6 +1,6 @@
 //! Talk instance configuration.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -47,6 +47,9 @@ pub struct OpenAiSection {
     pub host: String,
     #[serde(default = "default_api_key_env")]
     pub api_key_env: String,
+    /// Resolve the host once at server start and use its IP for requests.
+    #[serde(default)]
+    pub cache_ip: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -189,6 +192,91 @@ impl TalkConfig {
     pub fn display_host(&self) -> String {
         self.llm.openai.host.trim().trim_end_matches('/').to_string()
     }
+
+    /// Resolve the OpenAI host name to an IP address and return the rewritten
+    /// host URL. The port and path stay the same. Only `http://` is supported.
+    pub fn resolved_openai_host(&self) -> Result<String, TalkError> {
+        rewrite_host_with_ip(&self.llm.openai.host)
+    }
+}
+
+fn rewrite_host_with_ip(host: &str) -> Result<String, TalkError> {
+    let trimmed = host.trim().trim_end_matches('/');
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return Err(TalkError::Config(
+            "llm.openai.host must be an http URL".into(),
+        ));
+    };
+    if !scheme.eq_ignore_ascii_case("http") {
+        return Err(TalkError::Config(format!(
+            "llm.openai.cache_ip supports only http URLs; cannot cache the IP for `{scheme}://`"
+        )));
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(index) => rest.split_at(index),
+        None => (rest, ""),
+    };
+    let (hostname, port_suffix, port) = parse_authority(authority, host)?;
+    let ip = if let Ok(ip) = hostname.parse::<IpAddr>() {
+        ip
+    } else {
+        let mut addresses = (hostname.as_str(), port).to_socket_addrs().map_err(|error| {
+            TalkError::Config(format!(
+                "cannot resolve llm.openai.host `{hostname}`: {error}"
+            ))
+        })?;
+        addresses
+            .next()
+            .map(|address| address.ip())
+            .ok_or_else(|| {
+                TalkError::Config(format!(
+                    "cannot resolve llm.openai.host `{hostname}`: no addresses"
+                ))
+            })?
+    };
+    let ip_text = match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => format!("[{ip}]"),
+    };
+    Ok(format!("{scheme}://{ip_text}{port_suffix}{path}"))
+}
+
+fn parse_authority(authority: &str, host: &str) -> Result<(String, String, u16), TalkError> {
+    if authority.is_empty() {
+        return Err(TalkError::Config(format!(
+            "llm.openai.host `{host}` has no host name"
+        )));
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let Some((hostname, after)) = rest.split_once(']') else {
+            return Err(TalkError::Config(format!(
+                "llm.openai.host `{host}` has an invalid IPv6 address"
+            )));
+        };
+        if after.is_empty() {
+            return Ok((hostname.to_string(), String::new(), 80));
+        }
+        let Some(port_text) = after.strip_prefix(':') else {
+            return Err(TalkError::Config(format!(
+                "llm.openai.host `{host}` has an invalid port"
+            )));
+        };
+        let port = parse_port(port_text, host)?;
+        return Ok((hostname.to_string(), format!(":{port_text}"), port));
+    }
+    if let Some((hostname, port_text)) = authority.rsplit_once(':') {
+        let port = parse_port(port_text, host)?;
+        return Ok((hostname.to_string(), format!(":{port_text}"), port));
+    }
+    Ok((authority.to_string(), String::new(), 80))
+}
+
+fn parse_port(port_text: &str, host: &str) -> Result<u16, TalkError> {
+    port_text.parse::<u16>().map_err(|_| {
+        TalkError::Config(format!(
+            "llm.openai.host `{host}` has an invalid port `{port_text}`"
+        ))
+    })
 }
 
 /// Resolve the config path: explicit flag, then `TALK_CONFIG`, then default.
@@ -220,8 +308,34 @@ mod tests {
         let cfg = parse(&sample()).unwrap();
         assert_eq!(cfg.llm.model, "ternary-bonsai-2-4b-mlx");
         assert_eq!(cfg.api_base(), "http://zincbook.local:8000/v1");
+        assert!(cfg.llm.openai.cache_ip);
         assert_eq!(cfg.storage.graph_path, PathBuf::from("data/talk/graph"));
         assert_eq!(cfg.plugins.pack, "talk-core");
+    }
+
+    #[test]
+    fn cache_ip_defaults_to_false_when_omitted() {
+        let raw = sample().replace("cache_ip = true\n", "");
+        let cfg = parse(&raw).unwrap();
+        assert!(!cfg.llm.openai.cache_ip);
+    }
+
+    #[test]
+    fn cached_host_uses_ip_with_the_same_port_and_path() {
+        let resolved = rewrite_host_with_ip("http://localhost:8123/v1").unwrap();
+        assert!(resolved.starts_with("http://"), "{resolved}");
+        assert!(resolved.ends_with(":8123/v1"), "{resolved}");
+        assert!(!resolved.contains("localhost"), "{resolved}");
+        assert_eq!(
+            rewrite_host_with_ip("http://127.0.0.1:8000/v1").unwrap(),
+            "http://127.0.0.1:8000/v1"
+        );
+    }
+
+    #[test]
+    fn cached_host_rejects_https() {
+        let error = rewrite_host_with_ip("https://example.test:8443/v1").unwrap_err();
+        assert!(error.to_string().contains("only http"), "{error}");
     }
 
     #[test]

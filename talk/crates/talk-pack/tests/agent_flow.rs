@@ -319,7 +319,7 @@ async fn bash_write_persists_name_transcript_and_later_turn_reads_it() {
             ok: true,
             output: Some(output),
             ..
-        } if output == "Ada"
+        } if output == "The user's name is: Ada"
     )));
     assert_eq!(final_text(&second).as_deref(), Some("Your name is Ada."));
     let transcript = runtime.history.recent_messages(&session, 20).unwrap();

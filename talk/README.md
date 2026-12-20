@@ -59,6 +59,7 @@ Use `TALK_CONFIG=/path/to/config.toml` to select another Talk config.
 | `llm.idle_timeout_seconds` | Idle timeout for an upstream model call. Must be above zero. |
 | `llm.openai.host` | OpenAI-compatible base URL. Must include `http://` or `https://`. |
 | `llm.openai.api_key_env` | Optional environment variable name for the key. Empty means no `Authorization` header. |
+| `llm.openai.cache_ip` | Optional. When `true`, resolve the host once at server start and use its IP with the same port. Defaults to `false`. Only `http://` is supported. |
 | `agent.max_steps` | Maximum model steps in one turn. Must be above zero. |
 | `agent.max_tool_calls` | Maximum tool calls in one turn. Must be above zero. |
 | `agent.max_history_messages` | Maximum recent messages sent as prompt history. Must be above zero. |
@@ -135,7 +136,7 @@ The Talk VFS is in memory over the RDF graph. It is not the host filesystem.
 
 | Path | Access | Content |
 |---|---|---|
-| `/user/name.txt` | Read and write | User name. A write replaces the name and updates `profile.ttl`. Invalid or blank names fail. |
+| `/user/name.txt` | Read and write | User name. A read returns `The user's name is: <NAME>` (empty when unset). A write replaces the name and updates `profile.ttl`. Invalid or blank names fail. |
 | `/user/profile.ttl` | Read only | Turtle profile from the RDF graph. |
 | `/sessions` | Read only | Directory of session IDs. |
 | `/sessions/{session_id}/transcript.ttl` | Read only | Turtle transcript for the session. |

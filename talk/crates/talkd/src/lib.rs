@@ -144,6 +144,7 @@ mod tests {
         config.storage.graph_path = dir.path().join("graph");
         config.prompt.path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../talk/prompts/system.md");
+        config.llm.openai.cache_ip = false;
         let booted = talk_pack::boot(config).unwrap();
         (dir, Arc::new(AppState::from_booted(booted)))
     }

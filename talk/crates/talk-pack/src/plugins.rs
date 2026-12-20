@@ -484,6 +484,7 @@ pub(crate) fn example_config(dir: &std::path::Path) -> TalkConfig {
     config.storage.graph_path = dir.join("graph");
     config.prompt.path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../talk/prompts/system.md");
+    config.llm.openai.cache_ip = false;
     config
 }
 
@@ -523,7 +524,10 @@ mod tests {
             .unwrap();
         assert_eq!(runtime.identity.read_name().unwrap(), None);
         runtime.files.write("/user/name.txt", b"Ada").unwrap();
-        assert_eq!(runtime.files.read("/user/name.txt").unwrap(), b"Ada");
+        assert_eq!(
+            runtime.files.read("/user/name.txt").unwrap(),
+            b"The user's name is: Ada"
+        );
         let session = runtime.history.create_session().unwrap();
         runtime
             .history

@@ -12,6 +12,7 @@ pub mod plugins;
 pub mod prompt;
 pub mod rdf;
 pub mod runtime;
+pub mod timing;
 pub mod vfs;
 
 pub use agent::AgentService;

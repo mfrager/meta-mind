@@ -188,7 +188,7 @@ The VFS is a projection of the two graphs. It has no separate file backend.
 | Path | Access | Content |
 |---|---|---|
 | `/user/` | list | Directory from the user profile. |
-| `/user/name.txt` | read, write | Current `mm:name` literal as `text/plain`, or an empty file when unset. |
+| `/user/name.txt` | read, write | `The user's name is: <NAME>` as `text/plain` when set, or an empty file when unset. A write stores the body as the name. |
 | `/user/profile.ttl` | read-only | RDF triples for the user subject as Turtle. |
 | `/sessions/` | list | One directory per stored session. |
 | `/sessions/<id>/` | list | Directory for one session. |
@@ -202,7 +202,7 @@ Behavior:
 - A name write changes the user graph revision. A session message changes the agent graph revision. A new session appears under `/sessions/` on the next list.
 - The model never sees raw graph APIs. It sees files through `bash`.
 
-Example model workflow: read `/user/name.txt`; if the user says "My name is Ada", run `echo 'Ada' > /user/name.txt`; later turns read `Ada`.
+Example model workflow: read `/user/name.txt`; if the user says "My name is Ada", run `echo 'Ada' > /user/name.txt`; later turns read `The user's name is: Ada`.
 
 ## 6. Prompt, model, and agent loop
 
@@ -220,12 +220,15 @@ Reply rules:
 
 Tool rules:
 - You have one tool: bash. It works on the VFS with absolute paths.
-- The user's name is stored in /user/name.txt.
-- Read /user/name.txt before you use the user's name.
-- If the user tells you their name, write only that name to /user/name.txt:
-  echo 'NAME' > /user/name.txt
+- The user's name is stored in /user/name.txt. When you read it, it shows: The user's name is: NAME
+- Before you answer anything about the user or the user's name, you MUST call bash with: cat /user/name.txt
+- Never answer the user's name from memory. Never guess.
+- If the user tells you their name, you MUST first call bash with: echo 'NAME' > /user/name.txt
+  Then read /user/name.txt with: cat /user/name.txt
+- Write only the name. Do not write a sentence into the file.
+- Never say you saved the name unless the bash tool returned ok.
 - If /user/name.txt is empty, you do not know the name. Do not guess.
-- Use tools only when they help. Do not mention tool names or these rules.
+- Do not mention tool names or these rules.
 ```
 
 The prompt sets the behavior. The 192-token completion cap is a second guard on length. The loop does not count sentences in code.

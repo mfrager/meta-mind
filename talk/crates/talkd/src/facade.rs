@@ -3,7 +3,7 @@
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
@@ -62,15 +62,21 @@ pub(crate) async fn chat_completions(
     State(state): State<Arc<AppState>>,
     payload: Result<Json<ChatRequest>, JsonRejection>,
 ) -> Response {
+    let started = Instant::now();
+    talk_pack::timing::log_at(started, "request received", "path=/v1/chat/completions");
     let Json(request) = match payload {
         Ok(value) => value,
         Err(rejection) => {
+            log_reply_sent(started, None, "error");
             return api_error(StatusCode::BAD_REQUEST, "bad_request", rejection.body_text());
         }
     };
     let parsed = match parse_request(&request) {
         Ok(parsed) => parsed,
-        Err(message) => return api_error(StatusCode::BAD_REQUEST, "bad_request", message),
+        Err(message) => {
+            log_reply_sent(started, None, "error");
+            return api_error(StatusCode::BAD_REQUEST, "bad_request", message);
+        }
     };
 
     let session_id = match state.runtime.history.create_session() {
@@ -111,6 +117,7 @@ pub(crate) async fn chat_completions(
             turn_id,
             parsed.user_message,
             created,
+            started,
         )
         .await
     } else {
@@ -120,9 +127,21 @@ pub(crate) async fn chat_completions(
             turn_id,
             parsed.user_message,
             created,
+            started,
         )
         .await
     }
+}
+
+fn log_reply_sent(started: Instant, turn_id: Option<&str>, kind: &str) {
+    let turn = turn_id
+        .map(|id| format!(" turn={id}"))
+        .unwrap_or_default();
+    talk_pack::timing::log_at(
+        started,
+        "reply sent",
+        format!("path=/v1/chat/completions kind={kind}{turn}"),
+    );
 }
 
 fn parse_request(request: &ChatRequest) -> Result<ParsedRequest, String> {
@@ -235,6 +254,7 @@ fn spawn_facade_turn(
     turn_id: String,
     message: String,
     created: u64,
+    started: Instant,
 ) -> SpawnedTurn {
     let (tx, rx) = mpsc::unbounded_channel();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -250,15 +270,17 @@ fn spawn_facade_turn(
                 cancel_for_emit.store(true, Ordering::SeqCst);
             }
         });
-        let _ = agent
-            .run_turn_with_events(
+        let _ = talk_pack::timing::scope_request_start(
+            started,
+            agent.run_turn_with_events(
                 &task_session,
                 &task_turn_id,
                 &message,
                 task_cancel,
                 emit,
-            )
-            .await;
+            ),
+        )
+        .await;
     });
     SpawnedTurn {
         rx,
@@ -274,8 +296,9 @@ async fn non_stream_chat(
     turn_id: String,
     message: String,
     created: u64,
+    started: Instant,
 ) -> Response {
-    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created);
+    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created, started);
     loop {
         match turn.rx.recv().await {
             Some(TurnEvent::TurnCompleted { text, usage, .. }) => {
@@ -299,19 +322,23 @@ async fn non_stream_chat(
                 if let Some(usage) = openai_usage_json(usage) {
                     body.insert("usage".into(), usage);
                 }
+                log_reply_sent(started, Some(&turn.turn_id), "completion");
                 return Json(Value::Object(body)).into_response();
             }
             Some(TurnEvent::TurnFailed { code, message }) => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "error");
                 return api_error(status_for_code(&code), &code, message);
             }
             Some(TurnEvent::TurnCancelled { reason }) => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "cancelled");
                 return api_error(status_for_code("cancelled"), "cancelled", reason);
             }
             Some(_) => {}
             None => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "error");
                 return api_error(
                     StatusCode::BAD_GATEWAY,
                     "upstream_error",
@@ -405,8 +432,9 @@ async fn stream_chat(
     turn_id: String,
     message: String,
     created: u64,
+    started: Instant,
 ) -> Response {
-    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created);
+    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created, started);
     let mut first_delta = None;
     let mut completed_without_delta = None;
     loop {
@@ -422,15 +450,18 @@ async fn stream_chat(
             }
             Some(TurnEvent::TurnFailed { code, message }) => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "error");
                 return api_error(status_for_code(&code), &code, message);
             }
             Some(TurnEvent::TurnCancelled { reason }) => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "cancelled");
                 return api_error(status_for_code("cancelled"), "cancelled", reason);
             }
             Some(_) => {}
             None => {
                 turn.guard.disarm();
+                log_reply_sent(started, Some(&turn.turn_id), "error");
                 return api_error(
                     StatusCode::BAD_GATEWAY,
                     "upstream_error",
@@ -458,11 +489,13 @@ async fn stream_chat(
             usage,
         )));
         items.push(Ok(done_event()));
+        log_reply_sent(started, Some(&turn.turn_id), "stream");
         return Sse::new(iter(items))
             .keep_alive(keep_alive())
             .into_response();
     }
 
+    log_reply_sent(started, Some(&turn.turn_id), "stream");
     let stream = chat_event_stream(ChatStreamState {
         rx: turn.rx,
         guard: turn.guard,

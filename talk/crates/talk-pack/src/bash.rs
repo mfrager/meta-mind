@@ -9,6 +9,7 @@ use vfs_bashkit::Shell;
 use vfs_projection::VfsError;
 
 use crate::runtime::{EnvironmentExec, EnvironmentFiles, ToolResult, ToolsExecute};
+use crate::vfs::NAME_LABEL;
 
 pub const COMMAND_LIMIT: usize = 512;
 const TRUNCATION_MARKER: &str = "\n[output truncated]";
@@ -86,9 +87,14 @@ impl BashTools {
                             .write_truncate(&redirect.target, data.as_bytes())
                             .map_err(|error| error.to_string())?;
                     }
-                    let bytes = shell
+                    let mut bytes = shell
                         .cat(&redirect.target)
                         .map_err(|error| error.to_string())?;
+                    if redirect.target == "/user/name.txt" {
+                        if let Some(rest) = bytes.strip_prefix(NAME_LABEL.as_bytes()) {
+                            bytes = rest.to_vec();
+                        }
+                    }
                     self.files
                         .write(&redirect.target, &bytes)
                         .map_err(|error| error.to_string())?;
@@ -534,7 +540,7 @@ mod tests {
         assert_eq!(store.read_name().unwrap().as_deref(), Some("Ada"));
         let read = bash(&tool, "cat /user/name.txt");
         assert!(read.ok, "{}", read.error);
-        assert_eq!(read.stdout, "Ada");
+        assert_eq!(read.stdout, "The user's name is: Ada");
         let list = bash(&tool, "ls /user");
         assert!(list.ok, "{}", list.error);
         assert_eq!(list.stdout, "name.txt\nprofile.ttl\n");

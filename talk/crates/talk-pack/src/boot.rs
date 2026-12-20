@@ -20,8 +20,11 @@ pub struct BootedTalk {
 
 /// Boot the Talk instance through the plugin manager. Any error leaves no
 /// partial runtime for the caller to serve.
-pub fn boot(config: TalkConfig) -> Result<BootedTalk, TalkError> {
+pub fn boot(mut config: TalkConfig) -> Result<BootedTalk, TalkError> {
     config.validate()?;
+    if config.llm.openai.cache_ip {
+        config.llm.openai.host = config.resolved_openai_host()?;
+    }
     let builder = TalkRuntimeBuilder::new();
     let plugins = talk_core_pack(&config, builder.clone())?;
 
@@ -85,6 +88,29 @@ mod tests {
                 "talk-vfs"
             ]
         );
+    }
+
+    #[test]
+    fn boot_caches_openai_host_ip_and_keeps_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.llm.openai.host = "http://localhost:8123/v1".into();
+        config.llm.openai.cache_ip = true;
+        let booted = boot(config).unwrap();
+        let host = booted.runtime.health().host;
+        assert!(host.starts_with("http://"), "{host}");
+        assert!(host.ends_with(":8123/v1"), "{host}");
+        assert!(!host.contains("localhost"), "{host}");
+    }
+
+    #[test]
+    fn boot_rejects_https_when_cache_ip_is_active() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = test_config(dir.path());
+        config.llm.openai.host = "https://example.test:8443/v1".into();
+        config.llm.openai.cache_ip = true;
+        let error = boot(config).err().expect("boot must fail");
+        assert!(error.to_string().contains("only http"), "{error}");
     }
 
     #[test]

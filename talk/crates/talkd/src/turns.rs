@@ -194,6 +194,12 @@ pub(crate) async fn start_turn(
     Path(session_id): Path<String>,
     payload: Result<Json<TurnRequest>, JsonRejection>,
 ) -> Response {
+    let started = Instant::now();
+    talk_pack::timing::log_at(
+        started,
+        "request received",
+        format!("path=/v1/sessions/{session_id}/turns"),
+    );
     let Json(request) = match payload {
         Ok(value) => value,
         Err(rejection) => {
@@ -261,6 +267,7 @@ pub(crate) async fn start_turn(
     let weak_state = Arc::downgrade(&state);
     let weak_for_emit = Arc::downgrade(&state);
     let runtime = state.runtime.clone();
+    let turn_id_log = turn_id.clone();
     let session_for_task = session_id.clone();
     let session_for_emit = session_id.clone();
     let turn_for_emit = turn.clone();
@@ -277,16 +284,17 @@ pub(crate) async fn start_turn(
             }
             turn_for_emit.push(event);
         });
-        let _ = runtime
-            .agent
-            .run_turn_with_events(
+        let _ = talk_pack::timing::scope_request_start(
+            started,
+            runtime.agent.run_turn_with_events(
                 &session_for_task,
                 &turn_id_for_task,
                 &message,
                 cancel,
                 emit,
-            )
-            .await;
+            ),
+        )
+        .await;
         drop(runtime);
         if let Some(state) = weak_state.upgrade() {
             state.finish_turn(&session_for_task, &turn_id_for_task);
@@ -299,6 +307,11 @@ pub(crate) async fn start_turn(
         }
     });
 
+    talk_pack::timing::log_at(
+        started,
+        "reply sent",
+        format!("path=/v1/sessions/{session_id}/turns kind=accepted turn={turn_id_log}"),
+    );
     (
         StatusCode::ACCEPTED,
         Json(json!({

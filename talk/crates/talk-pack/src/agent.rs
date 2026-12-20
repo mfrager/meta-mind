@@ -15,6 +15,7 @@ use crate::runtime::{
     AgentManage, ConversationHistory, LlmComplete, PromptAssemble, ToolsExecute, TurnEvent,
     TurnEventFn,
 };
+use crate::timing;
 
 pub struct AgentService {
     prompt: Arc<dyn PromptAssemble>,
@@ -92,7 +93,7 @@ impl AgentService {
 
         push!(TurnEvent::TurnStarted {
             session_id: session_id.to_string(),
-            turn_id,
+            turn_id: turn_id.clone(),
         });
 
         if is_cancelled(&cancel) {
@@ -154,6 +155,10 @@ impl AgentService {
             request.temperature = self.temperature;
 
             let mut interrupted = None;
+            timing::log_current(
+                "start LLM",
+                format!("turn={turn_id} step={step} messages={}", messages.len()),
+            );
             let call_result = {
                 let mut sink = EventSink {
                     events: &mut events,
@@ -168,6 +173,9 @@ impl AgentService {
                     }
                 }
             };
+            if call_result.is_some() {
+                timing::log_current("LLM done", format!("turn={turn_id} step={step}"));
+            }
             if let Some(reason) = interrupted {
                 push!(match reason {
                     Interrupt::Cancel => TurnEvent::TurnCancelled {
