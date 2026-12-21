@@ -205,6 +205,59 @@ async fn facade_failure_after_first_delta_sends_error_frame_and_closes() {
 }
 
 #[tokio::test]
+async fn facade_maps_finish_reasons_and_usage() {
+    let fake = start_fake(vec![
+        FakeStep::TextFinish {
+            parts: vec!["Cut short.".into()],
+            finish_reason: "length".into(),
+        },
+        FakeStep::TextFinish {
+            parts: vec!["Cut short.".into()],
+            finish_reason: "length".into(),
+        },
+    ])
+    .await;
+    let (_dir, state) = test_state(&fake.url);
+    let app = router(state);
+    let (status, body) = post_json(
+        &app,
+        "/v1/chat/completions",
+        json!({
+            "model": "talk",
+            "stream": false,
+            "messages": [{"role": "user", "content": "Hello."}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["choices"][0]["finish_reason"], "length");
+    assert_eq!(body["choices"][0]["message"]["content"], "Cut short.");
+    assert_eq!(body["usage"]["prompt_tokens"], 13);
+    assert_eq!(body["usage"]["completion_tokens"], 6);
+    assert_eq!(body["usage"]["total_tokens"], 19);
+
+    let (status, bytes) = post_stream(
+        &app,
+        json!({
+            "model": "talk",
+            "stream": true,
+            "messages": [{"role": "user", "content": "Hello."}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let payloads = sse_data_payloads(&bytes);
+    assert_eq!(payloads.last().unwrap(), "[DONE]");
+    let stop: Value = serde_json::from_str(&payloads[payloads.len() - 2]).unwrap();
+    assert_eq!(stop["choices"][0]["finish_reason"], "length");
+    assert!(stop["choices"][0]["delta"]["role"].is_null());
+    assert_eq!(stop["usage"]["prompt_tokens"], 13);
+    assert_eq!(stop["usage"]["completion_tokens"], 6);
+    assert_eq!(stop["usage"]["total_tokens"], 19);
+    fake.shutdown();
+}
+
+#[tokio::test]
 async fn facade_validation_rejects_bad_messages() {
     let fake = start_fake(vec![]).await;
     let (_dir, state) = test_state(&fake.url);

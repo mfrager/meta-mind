@@ -94,6 +94,7 @@ pub enum TurnEvent {
     },
     TurnCompleted {
         text: String,
+        finish_reason: String,
         steps: usize,
         usage: Option<Usage>,
     },
@@ -133,6 +134,32 @@ pub fn openai_usage_json(usage: Option<Usage>) -> Option<serde_json::Value> {
     })
 }
 
+/// One message supplied by a client for prompt assembly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptMessage {
+    pub role: String,
+    pub content: String,
+}
+
+/// One turn input for the agent loop.
+#[derive(Debug, Clone, Default)]
+pub struct AgentTurnInput {
+    pub message: String,
+    pub history: Option<Vec<PromptMessage>>,
+    pub max_tokens: Option<u32>,
+    pub temperature: Option<f32>,
+}
+
+impl AgentTurnInput {
+    #[must_use]
+    pub fn message(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+}
+
 /// User profile face.
 pub trait IdentityService: Send + Sync {
     fn read_name(&self) -> Result<Option<String>, TalkError>;
@@ -144,6 +171,7 @@ pub trait IdentityService: Send + Sync {
 /// Session and message history face.
 pub trait ConversationHistory: Send + Sync {
     fn create_session(&self) -> Result<String, TalkError>;
+    fn ensure_session(&self, session_id: &str) -> Result<(), TalkError>;
     fn append_message(
         &self,
         session_id: &str,
@@ -186,6 +214,11 @@ pub trait ToolsExecute: Send + Sync {
 /// Prompt assembly face.
 pub trait PromptAssemble: Send + Sync {
     fn assemble(&self, session_id: &str, user_message: &str) -> Result<Vec<Message>, TalkError>;
+    fn assemble_history(
+        &self,
+        history: &[PromptMessage],
+        user_message: &str,
+    ) -> Vec<Message>;
 }
 
 /// LLM streaming face.
@@ -218,6 +251,16 @@ pub trait AgentManage: Send + Sync {
         session_id: &str,
         turn_id: &str,
         message: &str,
+        cancel: Arc<AtomicBool>,
+        emit: TurnEventFn,
+    ) -> Vec<TurnEvent>;
+
+    /// Run one turn with optional client history and generation options.
+    async fn run_turn_with_input(
+        &self,
+        session_id: &str,
+        turn_id: &str,
+        input: AgentTurnInput,
         cancel: Arc<AtomicBool>,
         emit: TurnEventFn,
     ) -> Vec<TurnEvent>;

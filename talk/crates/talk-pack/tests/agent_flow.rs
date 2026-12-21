@@ -22,6 +22,7 @@ enum FakeStep {
     ToolCall { id: String, command: String },
     ToolCalls { calls: Vec<(String, String)> },
     Text { parts: Vec<String> },
+    TextAndToolCall { text: String, id: String, command: String },
     ReasoningThenText { reasoning: String, text: String },
     Delayed { delay: Duration, text: String },
 }
@@ -108,6 +109,29 @@ fn sse_for(step: &FakeStep) -> String {
             out
         }
         FakeStep::Text { parts } => text_sse(parts),
+        FakeStep::TextAndToolCall { text, id, command } => {
+            let mut out = sse_frame(json!({
+                "choices": [{
+                    "delta": {"content": text},
+                    "finish_reason": null
+                }]
+            }));
+            out.push_str(&sse_frame(json!({
+                "choices": [{
+                    "delta": {"tool_calls": [tool_call_delta(0, id, command)]},
+                    "finish_reason": null
+                }]
+            })));
+            out.push_str(&sse_frame(json!({
+                "choices": [{
+                    "delta": {},
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 5}
+            })));
+            out.push_str("data: [DONE]\n\n");
+            out
+        }
         FakeStep::ReasoningThenText { reasoning, text } => {
             let mut out = sse_frame(json!({
                 "choices": [{
@@ -335,6 +359,67 @@ async fn bash_write_persists_name_transcript_and_later_turn_reads_it() {
 }
 
 #[tokio::test]
+async fn text_before_tool_call_is_in_final_text_and_matches_deltas() {
+    let fake = start_fake(vec![
+        FakeStep::TextAndToolCall {
+            text: "Checking. ".into(),
+            id: "call-read".into(),
+            command: "cat /user/name.txt".into(),
+        },
+        FakeStep::Text {
+            parts: vec!["No name yet.".into()],
+        },
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let booted = boot(test_config(dir.path(), &fake.url)).unwrap();
+    let session = booted.runtime.history.create_session().unwrap();
+    let events = booted.runtime.agent.run_turn(&session, "Do you know me?").await;
+    let deltas: String = events
+        .iter()
+        .filter_map(|event| match event {
+            TurnEvent::TextDelta { delta } => Some(delta.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deltas, "Checking. No name yet.");
+    assert_eq!(final_text(&events).as_deref(), Some(deltas.as_str()));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        TurnEvent::TurnCompleted { finish_reason, .. } if finish_reason == "stop"
+    )));
+    fake.shutdown();
+}
+
+#[tokio::test]
+async fn failed_tool_result_does_not_fail_the_turn() {
+    let fake = start_fake(vec![
+        FakeStep::ToolCall {
+            id: "call-bad".into(),
+            command: "not-a-command".into(),
+        },
+        FakeStep::Text {
+            parts: vec!["That command failed.".into()],
+        },
+    ])
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let booted = boot(test_config(dir.path(), &fake.url)).unwrap();
+    let session = booted.runtime.history.create_session().unwrap();
+    let events = booted.runtime.agent.run_turn(&session, "Run a bad command.").await;
+    assert!(events.iter().any(|event| matches!(
+        event,
+        TurnEvent::ToolFinished { ok: false, error: Some(_), .. }
+    )));
+    assert_eq!(
+        final_text(&events).as_deref(),
+        Some("That command failed.")
+    );
+    assert!(events.iter().any(|event| matches!(event, TurnEvent::TurnCompleted { .. })));
+    fake.shutdown();
+}
+
+#[tokio::test]
 async fn reasoning_text_is_not_forwarded_to_events() {
     let fake = start_fake(vec![FakeStep::ReasoningThenText {
         reasoning: "secret reasoning tokens".into(),
@@ -466,6 +551,10 @@ struct FailingHistory {
 impl ConversationHistory for FailingHistory {
     fn create_session(&self) -> Result<String, TalkError> {
         self.inner.create_session()
+    }
+
+    fn ensure_session(&self, session_id: &str) -> Result<(), TalkError> {
+        self.inner.ensure_session(session_id)
     }
 
     fn append_message(

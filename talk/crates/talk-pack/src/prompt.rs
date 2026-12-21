@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mm_llm::Message;
 
 use crate::error::TalkError;
-use crate::runtime::{ConversationHistory, PromptAssemble, StoredMessage};
+use crate::runtime::{ConversationHistory, PromptAssemble, PromptMessage};
 
 /// Builds model messages for one turn.
 pub struct PromptService {
@@ -32,16 +32,19 @@ impl PromptService {
     }
 }
 
-fn keep_in_history(message: &StoredMessage) -> bool {
+fn keep_in_history(message: &PromptMessage) -> bool {
     matches!(message.role.as_str(), "user" | "assistant") && !message.content.trim().is_empty()
 }
 
-impl PromptAssemble for PromptService {
-    fn assemble(&self, session_id: &str, user_message: &str) -> Result<Vec<Message>, TalkError> {
-        let mut recent = self
-            .history
-            .recent_messages(session_id, self.max_history_messages)?;
-        recent.retain(keep_in_history);
+impl PromptService {
+    fn assemble_messages(&self, recent: Vec<PromptMessage>, user_message: &str) -> Vec<Message> {
+        let mut recent: Vec<PromptMessage> = recent
+            .into_iter()
+            .filter(|message| keep_in_history(message))
+            .collect();
+        if recent.len() > self.max_history_messages {
+            recent = recent.split_off(recent.len() - self.max_history_messages);
+        }
 
         let mut total_chars: usize = recent
             .iter()
@@ -62,7 +65,33 @@ impl PromptAssemble for PromptService {
             }
         }
         messages.push(Message::user(user_message));
-        Ok(messages)
+        messages
+    }
+}
+
+impl PromptAssemble for PromptService {
+    fn assemble(&self, session_id: &str, user_message: &str) -> Result<Vec<Message>, TalkError> {
+        let recent = self
+            .history
+            .recent_messages(session_id, self.max_history_messages)?;
+        Ok(self.assemble_messages(
+            recent
+                .into_iter()
+                .map(|message| PromptMessage {
+                    role: message.role,
+                    content: message.content,
+                })
+                .collect(),
+            user_message,
+        ))
+    }
+
+    fn assemble_history(
+        &self,
+        history: &[PromptMessage],
+        user_message: &str,
+    ) -> Vec<Message> {
+        self.assemble_messages(history.to_vec(), user_message)
     }
 }
 

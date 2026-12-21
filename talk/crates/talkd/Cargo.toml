@@ -19,11 +19,13 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
+chrono = { version = "0.4", features = ["clock"] }
 clap = { workspace = true, features = ["derive"] }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 talk-pack = { path = "../talk-pack" }
+talk-protocol = { path = "../talk-protocol" }
 tokio = { workspace = true }
 ulid = { workspace = true }
 

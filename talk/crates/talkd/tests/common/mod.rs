@@ -29,6 +29,10 @@ pub enum FakeStep {
     Text {
         parts: Vec<String>,
     },
+    TextFinish {
+        parts: Vec<String>,
+        finish_reason: String,
+    },
     TextAndToolCall {
         text: String,
         id: String,
@@ -87,7 +91,7 @@ fn tool_call_delta(index: usize, id: &str, command: &str) -> Value {
     })
 }
 
-fn text_sse(parts: &[String]) -> String {
+fn text_sse(parts: &[String], finish_reason: &str) -> String {
     let mut out = String::new();
     for part in parts {
         out.push_str(&sse_frame(json!({
@@ -100,7 +104,7 @@ fn text_sse(parts: &[String]) -> String {
     out.push_str(&sse_frame(json!({
         "choices": [{
             "delta": {},
-            "finish_reason": "stop"
+            "finish_reason": finish_reason
         }],
         "usage": {"prompt_tokens": 13, "completion_tokens": 6}
     })));
@@ -146,7 +150,11 @@ fn sse_for(step: &FakeStep) -> String {
             tool_sse(None, &[(id.clone(), command.clone())])
         }
         FakeStep::ToolCalls { calls } => tool_sse(None, calls),
-        FakeStep::Text { parts } => text_sse(parts),
+        FakeStep::Text { parts } => text_sse(parts, "stop"),
+        FakeStep::TextFinish {
+            parts,
+            finish_reason,
+        } => text_sse(parts, finish_reason),
         FakeStep::TextAndToolCall { text, id, command } => {
             tool_sse(Some(text), &[(id.clone(), command.clone())])
         }
@@ -160,7 +168,7 @@ fn sse_for(step: &FakeStep) -> String {
             out.push_str("data: {not json}\n\n");
             out
         }
-        FakeStep::Delayed { text, .. } => text_sse(&[text.clone()]),
+        FakeStep::Delayed { text, .. } => text_sse(&[text.clone()], "stop"),
     }
 }
 

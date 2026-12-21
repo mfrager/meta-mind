@@ -68,9 +68,6 @@ async fn run(cli: Cli) -> Result<(), String> {
         .bind
         .parse()
         .map_err(|error| format!("invalid bind address: {error}"))?;
-    if !bind.is_loopback() {
-        return Err(format!("refusing to bind {bind}: Talk listens on loopback only"));
-    }
     let addr = SocketAddr::from((bind, booted.config.server.port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await

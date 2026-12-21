@@ -2,13 +2,16 @@
 
 #![forbid(unsafe_code)]
 
+pub mod canonical;
 pub mod facade;
 pub mod turns;
+pub mod vchp;
 
 use std::sync::{Arc, Mutex};
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -74,7 +77,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/models", get(facade::models))
-        .route("/v1/chat/completions", post(facade::chat_completions))
+        .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/sessions", post(turns::create_session))
         .route("/v1/sessions/{session_id}/turns", post(turns::start_turn))
         .route(
@@ -85,7 +88,35 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/sessions/{session_id}/turns/{turn_id}",
             delete(turns::cancel_turn),
         )
+        .route(
+            "/v1/requests/{request_id}/cancel",
+            post(canonical::cancel_request),
+        )
         .with_state(state)
+}
+
+async fn chat_completions(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    payload: Result<Json<Value>, JsonRejection>,
+) -> Response {
+    let talk_protocol = headers.get("x-talk-protocol").cloned();
+    let voice_protocol = headers.get("x-voice-protocol").cloned();
+    if talk_protocol.is_some() && voice_protocol.is_some() {
+        return canonical::error_response(
+            400,
+            "invalid_request",
+            "send only one protocol profile header",
+            None,
+        );
+    }
+    if let Some(version) = talk_protocol {
+        return canonical::chat_completions(State(state), &version, headers, payload).await;
+    }
+    if let Some(version) = voice_protocol {
+        return vchp::chat_completions(State(state), &version, headers, payload).await;
+    }
+    facade::chat_completions(State(state), payload).await
 }
 
 async fn healthz(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -101,12 +132,14 @@ async fn healthz(State(state): State<Arc<AppState>>) -> Json<Value> {
 }
 
 pub(crate) fn api_error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
+    let retryable = talk_protocol::default_retryable(code);
     (
         status,
         Json(json!({
             "error": {
                 "code": code,
                 "message": message.into(),
+                "retryable": retryable,
             }
         })),
     )

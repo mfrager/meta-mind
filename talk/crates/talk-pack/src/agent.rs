@@ -12,8 +12,8 @@ use ulid::Ulid;
 use crate::bash::bash_tool_schema;
 use crate::error::TalkError;
 use crate::runtime::{
-    AgentManage, ConversationHistory, LlmComplete, PromptAssemble, ToolsExecute, TurnEvent,
-    TurnEventFn,
+    AgentManage, AgentTurnInput, ConversationHistory, LlmComplete, PromptAssemble, ToolsExecute,
+    TurnEvent, TurnEventFn,
 };
 use crate::timing;
 
@@ -76,12 +76,16 @@ impl AgentService {
         &self,
         session_id: &str,
         turn_id: Option<String>,
-        message: &str,
+        input: &AgentTurnInput,
         cancel: Option<Arc<AtomicBool>>,
         emit: &mut (dyn FnMut(TurnEvent) + Send),
     ) -> Vec<TurnEvent> {
         let turn_id = turn_id.unwrap_or_else(|| self.next_id());
         let deadline = Instant::now() + self.turn_timeout;
+        let message = input.message.as_str();
+        let max_tokens = input.max_tokens.unwrap_or(self.max_tokens);
+        let temperature = input.temperature.unwrap_or(self.temperature);
+        let mut visible_text = String::new();
         let mut events = Vec::new();
         macro_rules! push {
             ($event:expr) => {{
@@ -103,20 +107,23 @@ impl AgentService {
             return events;
         }
 
-        let mut messages = match self.prompt.assemble(session_id, message) {
-            Ok(messages) => messages,
-            Err(error) => {
-                let code = if matches!(error, TalkError::NotFound(_)) {
-                    "not_found"
-                } else {
-                    "turn_failed"
-                };
-                push!(TurnEvent::TurnFailed {
-                    code: code.into(),
-                    message: error.to_string(),
-                });
-                return events;
-            }
+        let mut messages = match &input.history {
+            Some(history) => self.prompt.assemble_history(history, message),
+            None => match self.prompt.assemble(session_id, message) {
+                Ok(messages) => messages,
+                Err(error) => {
+                    let code = if matches!(error, TalkError::NotFound(_)) {
+                        "not_found"
+                    } else {
+                        "turn_failed"
+                    };
+                    push!(TurnEvent::TurnFailed {
+                        code: code.into(),
+                        message: error.to_string(),
+                    });
+                    return events;
+                }
+            },
         };
 
         if let Err(error) =
@@ -150,19 +157,21 @@ impl AgentService {
             let mut request = LlmRequest::new(Purpose::Converse, messages.clone())
                 .with_model(self.model.clone())
                 .with_cache(CacheMode::Bypass)
-                .with_max_tokens(self.max_tokens)
+                .with_max_tokens(max_tokens)
                 .with_tools(vec![bash_tool_schema()]);
-            request.temperature = self.temperature;
+            request.temperature = temperature;
 
             let mut interrupted = None;
             timing::log_current(
                 "start LLM",
                 format!("turn={turn_id} step={step} messages={}", messages.len()),
             );
+            let before_text_len = visible_text.len();
             let call_result = {
                 let mut sink = EventSink {
                     events: &mut events,
                     emit,
+                    visible_text: &mut visible_text,
                 };
                 tokio::select! {
                     biased;
@@ -202,6 +211,13 @@ impl AgentService {
                     return events;
                 }
             };
+            if visible_text.len() == before_text_len && !response.text.is_empty() {
+                let delta = response.text.clone();
+                push!(TurnEvent::TextDelta {
+                    delta: delta.clone(),
+                });
+                visible_text.push_str(&delta);
+            }
             if response.tool_calls.is_empty() {
                 let usage = response.usage;
                 if let Err(error) = self.history.append_message(
@@ -218,7 +234,8 @@ impl AgentService {
                     return events;
                 }
                 push!(TurnEvent::TurnCompleted {
-                    text: response.text,
+                    text: visible_text.clone(),
+                    finish_reason: finish_reason(response.finish_reason.as_deref()),
                     steps: step,
                     usage: Some(usage),
                 });
@@ -321,7 +338,8 @@ impl AgentService {
 #[async_trait]
 impl AgentManage for AgentService {
     async fn run_turn(&self, session_id: &str, message: &str) -> Vec<TurnEvent> {
-        self.run_inner(session_id, None, message, None, &mut |_| {})
+        let input = AgentTurnInput::message(message);
+        self.run_inner(session_id, None, &input, None, &mut |_| {})
             .await
     }
 
@@ -331,7 +349,8 @@ impl AgentManage for AgentService {
         message: &str,
         cancel: Arc<AtomicBool>,
     ) -> Vec<TurnEvent> {
-        self.run_inner(session_id, None, message, Some(cancel), &mut |_| {})
+        let input = AgentTurnInput::message(message);
+        self.run_inner(session_id, None, &input, Some(cancel), &mut |_| {})
             .await
     }
 
@@ -343,11 +362,31 @@ impl AgentManage for AgentService {
         cancel: Arc<AtomicBool>,
         emit: TurnEventFn,
     ) -> Vec<TurnEvent> {
+        let input = AgentTurnInput::message(message);
         let mut callback = |event| emit(event);
         self.run_inner(
             session_id,
             Some(turn_id.to_string()),
-            message,
+            &input,
+            Some(cancel),
+            &mut callback,
+        )
+        .await
+    }
+
+    async fn run_turn_with_input(
+        &self,
+        session_id: &str,
+        turn_id: &str,
+        input: AgentTurnInput,
+        cancel: Arc<AtomicBool>,
+        emit: TurnEventFn,
+    ) -> Vec<TurnEvent> {
+        let mut callback = |event| emit(event);
+        self.run_inner(
+            session_id,
+            Some(turn_id.to_string()),
+            &input,
             Some(cancel),
             &mut callback,
         )
@@ -358,6 +397,7 @@ impl AgentManage for AgentService {
 struct EventSink<'a> {
     events: &'a mut Vec<TurnEvent>,
     emit: &'a mut (dyn FnMut(TurnEvent) + Send),
+    visible_text: &'a mut String,
 }
 
 impl DeltaSink for EventSink<'_> {
@@ -367,6 +407,7 @@ impl DeltaSink for EventSink<'_> {
         };
         (self.emit)(event.clone());
         self.events.push(event);
+        self.visible_text.push_str(delta);
     }
 }
 
@@ -410,6 +451,14 @@ fn llm_failure(error: LlmError) -> (String, String) {
         _ => "upstream_error",
     };
     (code.into(), error.to_string())
+}
+
+fn finish_reason(reason: Option<&str>) -> String {
+    match reason {
+        Some("length") => "length".into(),
+        Some("content_filter") => "content_filter".into(),
+        _ => "stop".into(),
+    }
 }
 
 fn command_from_arguments(arguments: &str) -> String {

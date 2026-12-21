@@ -97,16 +97,10 @@ impl TalkConfig {
 
     /// Validate static rules that do not need a network call.
     pub fn validate(&self) -> Result<(), TalkError> {
-        let bind: IpAddr = self
-            .server
+        self.server
             .bind
-            .parse()
+            .parse::<IpAddr>()
             .map_err(|error| TalkError::Config(format!("invalid bind address: {error}")))?;
-        if !bind.is_loopback() {
-            return Err(TalkError::Config(format!(
-                "refusing to bind {bind}: Talk listens on loopback only"
-            )));
-        }
         if self.server.port == 0 {
             return Err(TalkError::Config("server.port must not be zero".into()));
         }
@@ -355,10 +349,16 @@ mod tests {
     }
 
     #[test]
-    fn non_loopback_bind_is_rejected() {
-        let raw = sample().replace("bind = \"127.0.0.1\"", "bind = \"0.0.0.0\"");
+    fn wildcard_bind_is_accepted() {
+        let cfg = parse(&sample()).unwrap();
+        assert_eq!(cfg.server.bind, "0.0.0.0");
+    }
+
+    #[test]
+    fn invalid_bind_is_rejected() {
+        let raw = sample().replace("bind = \"0.0.0.0\"", "bind = \"not-an-ip\"");
         let error = parse(&raw).unwrap_err();
-        assert!(error.to_string().contains("loopback"), "{error}");
+        assert!(error.to_string().contains("invalid bind address"), "{error}");
     }
 
     #[test]

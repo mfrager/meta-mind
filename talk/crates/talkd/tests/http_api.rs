@@ -124,13 +124,26 @@ async fn native_turn_streams_events_replays_and_transcript_is_in_vfs() {
     assert_contiguous_ids(&events);
     assert_eq!(events[0].data["session_id"], session_id);
     assert_eq!(events[0].data["turn_id"], turn_id);
+    assert!(events[0].data["request_id"].as_str().is_some());
+    assert_eq!(events[0].data["model"], "ternary-bonsai-2-4b-mlx");
+    assert!(events[0].data["created_at"].as_str().is_some());
     assert_eq!(events[1].data["command"], "echo 'Ada' > /user/name.txt");
     assert_eq!(events[2].data["ok"], true);
+    assert_eq!(events[3].data["seq"], 0);
     assert_eq!(events[3].data["delta"], "Saved. ");
+    assert_eq!(events[4].data["seq"], 1);
     assert_eq!(events[4].data["delta"], "Ada is set.");
+    assert_eq!(events[5].data["request_id"], events[0].data["request_id"]);
+    assert_eq!(events[5].data["session_id"], session_id);
+    assert_eq!(events[5].data["turn_id"], turn_id);
+    assert_eq!(events[5].data["model"], "ternary-bonsai-2-4b-mlx");
     assert_eq!(events[5].data["text"], "Saved. Ada is set.");
+    assert_eq!(events[5].data["finish_reason"], "stop");
+    assert_eq!(events[5].data["delta_count"], 2);
     assert_eq!(events[5].data["steps"], 2);
-    assert!(events[5].data["usage"].is_object());
+    assert_eq!(events[5].data["usage"]["input_tokens"], 13);
+    assert_eq!(events[5].data["usage"]["output_tokens"], 6);
+    assert_eq!(events[5].data["usage"]["total_tokens"], 19);
 
     assert_eq!(
         state.runtime.identity.read_name().unwrap().as_deref(),
@@ -168,6 +181,61 @@ async fn native_turn_streams_events_replays_and_transcript_is_in_vfs() {
     assert!(seen.iter().all(|request| request.auth.is_none()));
     assert_eq!(seen[0].body["model"], "ternary-bonsai-2-4b-mlx");
     assert_eq!(seen[0].body["tools"][0]["function"]["name"], "bash");
+    fake.shutdown();
+}
+
+#[tokio::test]
+async fn native_messages_input_uses_client_history_and_generation() {
+    let fake = start_fake(vec![FakeStep::Text {
+        parts: vec!["Ada.".into()],
+    }])
+    .await;
+    let (_dir, state) = test_state(&fake.url);
+    let app = router(state.clone());
+    let (_, created) = request_json(&app, "POST", "/v1/sessions", None).await;
+    let session_id = created["session_id"].as_str().unwrap().to_string();
+
+    let (status, started) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/sessions/{session_id}/turns"),
+        Some(json!({
+            "messages": [
+                {"role": "system", "content": "Be brief."},
+                {"role": "user", "content": "My name is Ada."},
+                {"role": "assistant", "content": "Noted."},
+                {"role": "user", "content": "What is my name?"}
+            ],
+            "generation": {"max_tokens": 900, "temperature": 1.0}
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let events_url = started["events_url"].as_str().unwrap().to_string();
+    let (_, _, events) = get_events(&app, &events_url, None).await;
+    assert_eq!(events.last().unwrap().name, "turn.completed");
+    assert_eq!(events.last().unwrap().data["text"], "Ada.");
+    let seen = fake.requests();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].body["max_tokens"], 192);
+    assert_eq!(seen[0].body["temperature"], 1.0);
+    let prompt = seen[0].body.to_string();
+    assert!(prompt.contains("My name is Ada."), "{prompt}");
+    assert!(prompt.contains("What is my name?"), "{prompt}");
+    let messages = state.runtime.history.recent_messages(&session_id, 10).unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[0].content, "What is my name?");
+    assert_eq!(messages[1].content, "Ada.");
+
+    let (status, error) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/sessions/{session_id}/turns"),
+        Some(json!({"message": "x", "messages": [{"role": "user", "content": "y"}]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"]["code"], "bad_request");
     fake.shutdown();
 }
 

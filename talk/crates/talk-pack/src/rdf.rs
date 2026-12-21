@@ -280,6 +280,19 @@ impl ConversationHistory for RdfStore {
         Ok(id)
     }
 
+    fn ensure_session(&self, session_id: &str) -> Result<(), TalkError> {
+        let _guard = self.lock()?;
+        if self.session_exists(session_id)? {
+            return Ok(());
+        }
+        let session = session_iri(session_id)?;
+        let quads = [
+            make_quad(&session, RDF_TYPE, Term::Iri(iri(TALK_SESSION_TYPE)?), graphs::AGENT)?,
+        ];
+        self.engine.insert_into(graphs::AGENT, &quads)?;
+        Ok(())
+    }
+
     fn session_exists(&self, session_id: &str) -> Result<bool, TalkError> {
         let session_iri = session_iri(session_id)?;
         let quads = self.read_graph(graphs::AGENT)?;

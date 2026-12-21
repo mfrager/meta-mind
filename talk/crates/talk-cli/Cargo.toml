@@ -9,15 +9,28 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[lib]
+name = "talk_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "talk-cli"
 path = "src/main.rs"
 
 [dependencies]
+axum = "0.8"
+bytes = "1"
 chabeau = { git = "https://github.com/permacommons/chabeau", rev = "54f7c711cf378b88703a6156448159e40cda1d28" }
+chrono = { version = "0.4", features = ["clock"] }
 clap = { workspace = true, features = ["derive"] }
+futures = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
 talk-pack = { path = "../talk-pack" }
+talk-protocol = { path = "../talk-protocol" }
 tokio = { workspace = true }
+ulid = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

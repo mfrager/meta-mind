@@ -20,11 +20,13 @@ pub use bash::{bash_tool_schema, BashTools};
 pub use boot::{boot, BootedTalk};
 pub use config::{resolve_config_path, TalkConfig, DEFAULT_CONFIG_PATH};
 pub use error::TalkError;
+pub use mm_llm::Usage;
 pub use plugins::{talk_core_pack, CORE_BINDINGS};
 pub use rdf::RdfStore;
 pub use runtime::{
-    AgentManage, ConversationHistory, EnvironmentExec, EnvironmentFiles, FileStat,
-    openai_usage_json, IdentityService, LlmComplete, PromptAssemble, RuntimeHealth, StoredMessage,
-    TalkRuntime, TalkRuntimeBuilder, ToolResult, ToolsExecute, TurnEvent, TurnEventFn,
+    openai_usage_json, AgentManage, AgentTurnInput, ConversationHistory, EnvironmentExec,
+    EnvironmentFiles, FileStat, IdentityService, LlmComplete, PromptAssemble, PromptMessage,
+    RuntimeHealth, StoredMessage, TalkRuntime, TalkRuntimeBuilder, ToolResult, ToolsExecute,
+    TurnEvent, TurnEventFn,
 };
 pub use vfs::VfsFiles;

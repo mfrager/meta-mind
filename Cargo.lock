@@ -5074,12 +5074,21 @@ dependencies = [
 name = "talk-cli"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "bytes",
  "chabeau",
+ "chrono",
  "clap",
+ "futures",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
  "talk-pack",
+ "talk-protocol",
  "tempfile",
  "tokio",
  "toml 0.8.23",
+ "ulid 2.0.1",
 ]
 
 [[package]]
@@ -5112,17 +5121,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "talk-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ulid 2.0.1",
+]
+
+[[package]]
 name = "talkd"
 version = "0.1.0"
 dependencies = [
  "axum",
  "chabeau",
+ "chrono",
  "clap",
  "futures",
  "http-body-util",
  "serde",
  "serde_json",
  "talk-pack",
+ "talk-protocol",
  "tempfile",
  "tokio",
  "toml 0.8.23",

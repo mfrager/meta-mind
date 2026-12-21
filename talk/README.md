@@ -51,7 +51,7 @@ Use `TALK_CONFIG=/path/to/config.toml` to select another Talk config.
 
 | Key | Meaning |
 |---|---|
-| `server.bind` | Loopback IP address for `talkd`. Non-loopback values are rejected. |
+| `server.bind` | IP address for `talkd`. Use `127.0.0.1` for local access or `0.0.0.0` for all interfaces. |
 | `server.port` | TCP port for `talkd`. Must be above zero. |
 | `llm.model` | LLM model name sent by `talk-llm`. |
 | `llm.max_tokens` | Completion token limit for each model call. Must be above zero. |
@@ -74,12 +74,25 @@ Use `TALK_CONFIG=/path/to/config.toml` to select another Talk config.
 The Chabeau template is `talk/chabeau/config.toml`. On first start, `talk-cli`
 copies it to `data/talk/chabeau/config.toml`. It keeps Markdown and syntax
 highlighting on and uses the `talk-robot` theme. Chabeau config and saved
-sessions stay under `data/talk/chabeau/`. The TUI sends requests to the
-facade with model `talk`.
+sessions stay under `data/talk/chabeau/`. The TUI sends model `talk` requests
+to the loopback adapter, and the adapter sends canonical requests to `talkd`.
+See `TUI client and loopback adapter` below.
 
 ## HTTP API
 
-`talkd` listens on loopback only.
+`talkd` listens on the `server.bind` address. The default config uses `0.0.0.0`. The protocol contract is
+[`design/talk/talk-protocol.md`](../design/talk/talk-protocol.md).
+All profiles use the same turn service, event state, cancellation, and
+idempotency path. External clients connect to `talkd` directly and use any
+profile below. The TUI uses the canonical profile through the loopback
+adapter.
+
+| Profile | Selection | Use |
+|---|---|---|
+| Canonical Talk | `X-Talk-Protocol: 1` on `POST /v1/chat/completions` | Native canonical protocol with complete or SSE results and tool events. |
+| Native Talk v1 | `/v1/sessions` and `/v1/sessions/{session_id}/turns` routes | Existing detached session clients. |
+| OpenAI | No profile header on `POST /v1/chat/completions` | Stock OpenAI clients and Chabeau. |
+| VCHP v1 | `X-Voice-Protocol: 1` on `POST /v1/chat/completions` | Voice clients with VCHP fields and events. |
 
 ### Health and native turns
 
@@ -87,27 +100,32 @@ facade with model `talk`.
 |---|---|
 | `GET /healthz` | Returns `status`, `model`, `host`, `graph_path`, `graph_revision`, and `active_bindings`. |
 | `POST /v1/sessions` | Creates a session. Returns `201` with `session_id`. |
-| `POST /v1/sessions/{session_id}/turns` | Starts a turn with `{"message": "..."}`. Returns `202` with `turn_id` and `events_url`. |
-| `GET /v1/sessions/{session_id}/turns/{turn_id}/events` | Streams turn events as SSE. Supports `Last-Event-ID` replay. |
+| `POST /v1/sessions/{session_id}/turns` | Starts a turn with `{"message": "..."}` or additive canonical `messages` input. Returns `202` with `turn_id` and `events_url`. |
+| `GET /v1/sessions/{session_id}/turns/{turn_id}/events` | Streams turn events as SSE. Supports `Last-Event-ID` replay. A disconnect does not cancel the turn. |
 | `DELETE /v1/sessions/{session_id}/turns/{turn_id}` | Requests cancellation. Returns `202` with `status: "cancelling"`. |
 
 Each native SSE event has an `id`, an `event` name, and JSON `data`:
 
-- `turn.started`: `session_id`, `turn_id`.
-- `text.delta`: `delta`.
+- `turn.started`: `session_id`, `turn_id`, `request_id`, `model`, and `created_at`.
+- `text.delta`: `seq` and `delta`.
 - `tool.started`: `call_id`, `name`, `command`.
 - `tool.finished`: `call_id`, `ok`, and `output` or `error`.
-- `turn.completed`: `text`, `steps`, and optional `usage`.
-- `turn.failed`: `code`, `message`.
+- `turn.completed`: `request_id`, `session_id`, `turn_id`, `model`, `created_at`, `text`, `finish_reason`, `steps`, `delta_count`, and optional canonical `usage`.
+- `turn.failed`: `code`, `message`, and `retryable`.
 - `turn.cancelled`: `reason`.
+
+A `messages` turn uses client-owned history, like the canonical profile.
+`message` turns keep server-side stored history. Canonical `generation` limits
+apply to `messages` input and are clamped to the configured model limit.
 
 Failure codes include `bad_request`, `not_found`, `turn_in_progress`,
 `persistence`, `timeout`, `max_steps`, `max_tool_calls`,
 `upstream_timeout`, `upstream_unavailable`, `upstream_error`, `cancelled`,
-and `turn_failed`. Native HTTP errors use this shape:
+and `turn_failed`. Native and OpenAI profiles keep their legacy error aliases.
+Native HTTP errors use this shape:
 
 ```json
-{"error": {"code": "not_found", "message": "..."}}
+{"error": {"code": "not_found", "message": "...", "retryable": false}}
 ```
 
 ### OpenAI facade
@@ -124,11 +142,63 @@ roles. System and developer messages are ignored. The last message must be
 text parts.
 
 Each facade request imports its history into a new session, then runs one
-turn. For `stream: true`, the response is SSE `chat.completion.chunk` data,
-optional `usage` data, and `[DONE]`. Errors before the first stream chunk are
-typed JSON HTTP errors. Errors after the first chunk send an SSE `error` data
-frame, omit `[DONE]`, and close the stream. A client disconnect cancels the
-turn and keeps completed messages.
+turn through the shared turn service. Tool events are suppressed and only
+visible assistant text is sent. For `stream: true`, the response is SSE
+`chat.completion.chunk` data, optional `usage` data, and `[DONE]`. Errors
+before the first stream chunk are typed JSON HTTP errors. Errors after the
+first chunk send an SSE `error` data frame, omit `[DONE]`, and close the
+stream. A client disconnect cancels the turn and keeps completed messages.
+The facade keeps the old `bad_request` and `upstream_unavailable` codes.
+
+### Canonical profile
+
+Send `X-Talk-Protocol: 1` to `POST /v1/chat/completions`. The request accepts
+exactly one of `messages` or `message`, optional lowercase ULID IDs, and
+optional `generation` and `metadata`. `messages` input is client-owned;
+`message` input uses stored session history. Streams use canonical event
+names and tool events. Complete responses use the canonical result object
+with tool summaries. Errors use the common envelope with normalized codes
+and retryability. `POST /v1/requests/{request_id}/cancel` cancels by request
+ID.
+
+### VCHP profile
+
+Send `X-Voice-Protocol: 1` to `POST /v1/chat/completions` with required
+`protocol_version: "1"`, lowercase ULID `request_id`, `session_id`, and
+`turn_id`, `model`, boolean `stream`, and `messages`. An unknown `session_id`
+is accepted as a correlation ID for client-owned history. Tool events are
+suppressed. Streams use `response.started`, `response.text.delta`,
+`response.completed`, and `response.failed`. A cancelled stream ends with
+`response.failed` and code `cancelled`. A complete request cancelled before
+it finishes returns the VCHP completion object with `finish_reason:
+"cancelled"`. HTTP errors use the common envelope with top-level `request_id`
+and normalized codes.
+
+### TUI client and loopback adapter
+
+`talk-cli` uses the canonical Talk profile. It has a canonical HTTP client
+that sends `X-Talk-Protocol: 1`, generated lowercase ULIDs, and canonical
+`messages` input. The client parses SSE across byte boundaries, ignores
+comments, and checks event IDs, order, delta sequence, `delta_count`, tool
+pairs, and the one-terminal-event rule. An early close without a terminal
+event is an incomplete error, not a finished turn. It decodes the common
+error envelope, keeps unknown codes, and applies the retry rules from
+`talk-protocol.md` Section 8.
+
+Chabeau still speaks OpenAI Chat Completions. `talk-cli` starts a loopback
+adapter on `127.0.0.1:0` and sets `OPENAI_BASE_URL` to its ephemeral port.
+The adapter serves `/v1/models` and `/v1/chat/completions`, sends one
+canonical `messages` turn for each Chabeau request, suppresses tool events,
+and returns OpenAI chunks, one completion, or OpenAI error responses. Errors
+before the first delta become HTTP errors. Errors after the first delta
+become SSE error frames without `[DONE]`. When Chabeau closes a request or
+`talk-cli` exits, the adapter cancels active canonical turns by request ID.
+The adapter binds loopback only, does not print its URL, and stops on exit.
+
+Run `cargo test -p talk-cli` for client and adapter tests. Run
+`python3 talk/test_protocol.py` after `cargo build -p talkd` for the raw-HTTP
+profile smoke test. `cargo test -p talkd` includes the profile and hardening
+tests.
 
 ## VFS paths
 
@@ -149,9 +219,9 @@ removals to read-only paths return errors.
 
 ## Limits
 
-- Native turn messages: at most 32 KiB. Empty messages are rejected.
-- Facade messages: each message at most 32 KiB and imported history at most
-  256 KiB.
+- Native `message` input: at most 32 KiB. Empty messages are rejected.
+- OpenAI, canonical, and VCHP messages: each message at most 32 KiB and
+  imported history at most 256 KiB.
 - Native event replay buffer: at most 4096 events per turn. Old events are
   dropped when the buffer is full. Completed and failed turns stay replayable
   for 60 seconds.

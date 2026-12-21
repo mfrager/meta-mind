@@ -1,9 +1,8 @@
-//! OpenAI-compatible facade for the stock Chabeau TUI.
+//! OpenAI-compatible facade as a thin profile over the shared turn service.
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
@@ -12,39 +11,21 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::stream::{iter, unfold, Stream};
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use talk_pack::{openai_usage_json, TurnEvent, TurnEventFn};
-use tokio::sync::mpsc;
+use talk_pack::{AgentTurnInput, TurnEvent};
+use talk_protocol::error::default_retryable;
+use talk_protocol::openai::{chat_chunk, chat_completion, OpenAiChatRequest};
+use talk_protocol::Usage as ProtocolUsage;
+use tokio::sync::watch;
 
-use crate::turns::MAX_MESSAGE_BYTES;
+use crate::turns::{
+    create_turn, is_terminal, next_event, spawn_turn, InlineCancelGuard, LiveEvent, StartTurnError,
+    TurnState,
+};
 use crate::{api_error, status_for_code, AppState};
 
 const HEARTBEAT_SECONDS: u64 = 15;
-const MAX_HISTORY_BYTES: usize = 256 * 1024;
 const MODEL_ID: &str = "talk";
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct RawMessage {
-    role: String,
-    #[serde(default)]
-    content: Option<Value>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct ChatRequest {
-    #[serde(default)]
-    #[allow(dead_code)]
-    model: Option<String>,
-    messages: Vec<RawMessage>,
-    #[serde(default)]
-    stream: bool,
-}
-
-struct ParsedRequest {
-    history: Vec<(String, String)>,
-    user_message: String,
-}
 
 pub(crate) async fn models() -> Json<Value> {
     Json(json!({
@@ -60,28 +41,29 @@ pub(crate) async fn models() -> Json<Value> {
 
 pub(crate) async fn chat_completions(
     State(state): State<Arc<AppState>>,
-    payload: Result<Json<ChatRequest>, JsonRejection>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Response {
     let started = Instant::now();
-    talk_pack::timing::log_at(started, "request received", "path=/v1/chat/completions");
-    let Json(request) = match payload {
-        Ok(value) => value,
+    talk_pack::timing::log_at(started, "request received", "path=/v1/chat/completions profile=openai");
+    let value = match payload {
+        Ok(Json(value)) => value,
         Err(rejection) => {
             log_reply_sent(started, None, "error");
             return api_error(StatusCode::BAD_REQUEST, "bad_request", rejection.body_text());
         }
     };
-    let parsed = match parse_request(&request) {
-        Ok(parsed) => parsed,
-        Err(message) => {
+    let request = match OpenAiChatRequest::parse(&value) {
+        Ok(request) => request,
+        Err(error) => {
             log_reply_sent(started, None, "error");
-            return api_error(StatusCode::BAD_REQUEST, "bad_request", message);
+            return api_error(StatusCode::BAD_REQUEST, "bad_request", error.message);
         }
     };
 
     let session_id = match state.runtime.history.create_session() {
         Ok(session_id) => session_id,
         Err(error) => {
+            log_reply_sent(started, None, "error");
             return api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "backend_error",
@@ -89,14 +71,15 @@ pub(crate) async fn chat_completions(
             );
         }
     };
-    for (role, content) in &parsed.history {
+    for message in &request.history {
         if let Err(error) = state.runtime.history.append_message(
             &session_id,
-            role,
-            content,
+            &message.role,
+            &message.content,
             None,
             None,
         ) {
+            log_reply_sent(started, None, "error");
             return api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "backend_error",
@@ -105,31 +88,37 @@ pub(crate) async fn chat_completions(
         }
     }
 
+    let request_id = state.next_id();
     let turn_id = state.next_id();
+    let turn = match create_turn(&state, request_id, turn_id, session_id) {
+        Ok(turn) => turn,
+        Err(error) => {
+            log_reply_sent(started, None, "error");
+            return match error {
+                StartTurnError::TurnInProgress(id) => api_error(
+                    StatusCode::CONFLICT,
+                    "turn_in_progress",
+                    format!("session already runs turn {id}"),
+                ),
+                StartTurnError::RequestConflict(id) | StartTurnError::TurnConflict(id) => {
+                    api_error(
+                        StatusCode::CONFLICT,
+                        "request_conflict",
+                        format!("id {id} is already in use"),
+                    )
+                }
+            };
+        }
+    };
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or(0);
+    spawn_turn(&state, turn.clone(), AgentTurnInput::message(request.user_message));
     if request.stream {
-        stream_chat(
-            &state,
-            session_id,
-            turn_id,
-            parsed.user_message,
-            created,
-            started,
-        )
-        .await
+        stream_chat(turn, created, started).await
     } else {
-        non_stream_chat(
-            &state,
-            session_id,
-            turn_id,
-            parsed.user_message,
-            created,
-            started,
-        )
-        .await
+        non_stream_chat(turn, created, started).await
     }
 }
 
@@ -144,207 +133,49 @@ fn log_reply_sent(started: Instant, turn_id: Option<&str>, kind: &str) {
     );
 }
 
-fn parse_request(request: &ChatRequest) -> Result<ParsedRequest, String> {
-    let Some((last, history_messages)) = request.messages.split_last() else {
-        return Err("messages must not be empty".into());
-    };
-    if last.role != "user" {
-        return Err("the last message must have role user".into());
-    }
-    let user_message = content_text(&last.content, "user")?;
-    if user_message.trim().is_empty() {
-        return Err("the last user message must not be empty".into());
-    }
-    if user_message.len() > MAX_MESSAGE_BYTES {
-        return Err(format!(
-            "the last user message exceeds {MAX_MESSAGE_BYTES} bytes"
-        ));
-    }
+fn protocol_usage(usage: talk_pack::Usage) -> ProtocolUsage {
+    ProtocolUsage::from_counts(usage.tokens_in, usage.tokens_out)
+}
 
-    let mut history = Vec::new();
-    let mut history_bytes = 0usize;
-    for message in history_messages {
-        match message.role.as_str() {
-            "system" | "developer" => continue,
-            "user" | "assistant" => {
-                let text = content_text(&message.content, &message.role)?;
-                if text.len() > MAX_MESSAGE_BYTES {
-                    return Err(format!(
-                        "a {} message exceeds {MAX_MESSAGE_BYTES} bytes",
-                        message.role
-                    ));
-                }
-                history_bytes += text.len();
-                if history_bytes > MAX_HISTORY_BYTES {
-                    return Err(format!(
-                        "history exceeds {MAX_HISTORY_BYTES} bytes"
-                    ));
-                }
-                history.push((message.role.clone(), text));
-            }
-            other => return Err(format!("unsupported message role `{other}`")),
+async fn non_stream_chat(turn: Arc<TurnState>, created: u64, started: Instant) -> Response {
+    let mut guard = InlineCancelGuard::new(turn.clone(), "disconnected");
+    let events = turn.wait_terminal().await;
+    guard.disarm();
+    let terminal = events.iter().rev().find(|live| is_terminal(&live.event));
+    match terminal.map(|live| &live.event) {
+        Some(TurnEvent::TurnCompleted {
+            text,
+            finish_reason,
+            usage,
+            ..
+        }) => {
+            let usage = usage.map(protocol_usage);
+            let body = chat_completion(
+                &turn.turn_id,
+                created,
+                MODEL_ID,
+                text,
+                finish_reason,
+                usage,
+            );
+            log_reply_sent(started, Some(&turn.turn_id), "completion");
+            Json(body).into_response()
         }
-    }
-    Ok(ParsedRequest {
-        history,
-        user_message,
-    })
-}
-
-fn content_text(content: &Option<Value>, role: &str) -> Result<String, String> {
-    match content {
-        None | Some(Value::Null) => Ok(String::new()),
-        Some(Value::String(text)) => Ok(text.clone()),
-        Some(Value::Array(parts)) => {
-            let mut out = String::new();
-            for part in parts {
-                let Some(object) = part.as_object() else {
-                    return Err(format!("{role} message content parts must be objects"));
-                };
-                if object.get("type").and_then(Value::as_str) != Some("text") {
-                    return Err(format!("{role} message content parts must be text"));
-                }
-                let Some(text) = object.get("text").and_then(Value::as_str) else {
-                    return Err(format!("{role} text content parts need a text field"));
-                };
-                out.push_str(text);
-            }
-            Ok(out)
+        Some(TurnEvent::TurnFailed { code, message }) => {
+            log_reply_sent(started, Some(&turn.turn_id), "error");
+            api_error(status_for_code(code), code, message)
         }
-        Some(_) => Err(format!("{role} message content must be a string or text parts")),
-    }
-}
-
-struct CancelGuard {
-    cancel: Arc<AtomicBool>,
-    armed: bool,
-}
-
-impl CancelGuard {
-    fn new(cancel: Arc<AtomicBool>) -> Self {
-        Self {
-            cancel,
-            armed: true,
+        Some(TurnEvent::TurnCancelled { reason }) => {
+            log_reply_sent(started, Some(&turn.turn_id), "cancelled");
+            api_error(status_for_code("cancelled"), "cancelled", reason)
         }
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for CancelGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            self.cancel.store(true, Ordering::SeqCst);
-        }
-    }
-}
-
-struct SpawnedTurn {
-    rx: mpsc::UnboundedReceiver<TurnEvent>,
-    guard: CancelGuard,
-    turn_id: String,
-    created: u64,
-}
-
-fn spawn_facade_turn(
-    state: &Arc<AppState>,
-    session_id: String,
-    turn_id: String,
-    message: String,
-    created: u64,
-    started: Instant,
-) -> SpawnedTurn {
-    let (tx, rx) = mpsc::unbounded_channel();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let guard = CancelGuard::new(cancel.clone());
-    let task_cancel = cancel.clone();
-    let cancel_for_emit = cancel;
-    let agent = state.runtime.agent.clone();
-    let task_session = session_id;
-    let task_turn_id = turn_id.clone();
-    tokio::spawn(async move {
-        let emit: TurnEventFn = Arc::new(move |event| {
-            if tx.send(event).is_err() {
-                cancel_for_emit.store(true, Ordering::SeqCst);
-            }
-        });
-        let _ = talk_pack::timing::scope_request_start(
-            started,
-            agent.run_turn_with_events(
-                &task_session,
-                &task_turn_id,
-                &message,
-                task_cancel,
-                emit,
-            ),
-        )
-        .await;
-    });
-    SpawnedTurn {
-        rx,
-        guard,
-        turn_id,
-        created,
-    }
-}
-
-async fn non_stream_chat(
-    state: &Arc<AppState>,
-    session_id: String,
-    turn_id: String,
-    message: String,
-    created: u64,
-    started: Instant,
-) -> Response {
-    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created, started);
-    loop {
-        match turn.rx.recv().await {
-            Some(TurnEvent::TurnCompleted { text, usage, .. }) => {
-                turn.guard.disarm();
-                let mut body = Map::new();
-                body.insert("id".into(), json!(format!("chatcmpl-{}", turn.turn_id)));
-                body.insert("object".into(), json!("chat.completion"));
-                body.insert("created".into(), json!(turn.created));
-                body.insert("model".into(), json!(MODEL_ID));
-                body.insert(
-                    "choices".into(),
-                    json!([{
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": text,
-                        },
-                        "finish_reason": "stop",
-                    }]),
-                );
-                if let Some(usage) = openai_usage_json(usage) {
-                    body.insert("usage".into(), usage);
-                }
-                log_reply_sent(started, Some(&turn.turn_id), "completion");
-                return Json(Value::Object(body)).into_response();
-            }
-            Some(TurnEvent::TurnFailed { code, message }) => {
-                turn.guard.disarm();
-                log_reply_sent(started, Some(&turn.turn_id), "error");
-                return api_error(status_for_code(&code), &code, message);
-            }
-            Some(TurnEvent::TurnCancelled { reason }) => {
-                turn.guard.disarm();
-                log_reply_sent(started, Some(&turn.turn_id), "cancelled");
-                return api_error(status_for_code("cancelled"), "cancelled", reason);
-            }
-            Some(_) => {}
-            None => {
-                turn.guard.disarm();
-                log_reply_sent(started, Some(&turn.turn_id), "error");
-                return api_error(
-                    StatusCode::BAD_GATEWAY,
-                    "upstream_error",
-                    "turn ended without a terminal event",
-                );
-            }
+        _ => {
+            log_reply_sent(started, Some(&turn.turn_id), "error");
+            api_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                "turn ended without a terminal event",
+            )
         }
     }
 }
@@ -354,25 +185,11 @@ fn chunk_event(
     created: u64,
     delta: Value,
     finish_reason: Option<&str>,
-    usage: Option<Value>,
+    usage: Option<ProtocolUsage>,
 ) -> Event {
-    let mut body = Map::new();
-    body.insert("id".into(), json!(format!("chatcmpl-{turn_id}")));
-    body.insert("object".into(), json!("chat.completion.chunk"));
-    body.insert("created".into(), json!(created));
-    body.insert("model".into(), json!(MODEL_ID));
-    body.insert(
-        "choices".into(),
-        json!([{
-            "index": 0,
-            "delta": delta,
-            "finish_reason": finish_reason,
-        }]),
-    );
-    if let Some(usage) = usage {
-        body.insert("usage".into(), usage);
-    }
-    Event::default().data(Value::Object(body).to_string())
+    Event::default().data(
+        chat_chunk(turn_id, created, MODEL_ID, delta, finish_reason, usage).to_string(),
+    )
 }
 
 fn content_event(
@@ -394,7 +211,8 @@ fn stop_event(
     turn_id: &str,
     created: u64,
     sent_role: &mut bool,
-    usage: Option<Value>,
+    finish_reason: &str,
+    usage: Option<ProtocolUsage>,
 ) -> Event {
     let mut delta = Map::new();
     if !*sent_role {
@@ -405,7 +223,7 @@ fn stop_event(
         turn_id,
         created,
         Value::Object(delta),
-        Some("stop"),
+        Some(finish_reason),
         usage,
     )
 }
@@ -420,47 +238,52 @@ fn error_event(code: &str, message: &str) -> Event {
             "error": {
                 "code": code,
                 "message": message,
+                "retryable": default_retryable(code),
             }
         })
         .to_string(),
     )
 }
 
-async fn stream_chat(
-    state: &Arc<AppState>,
-    session_id: String,
-    turn_id: String,
-    message: String,
-    created: u64,
-    started: Instant,
-) -> Response {
-    let mut turn = spawn_facade_turn(state, session_id, turn_id.clone(), message, created, started);
+async fn stream_chat(turn: Arc<TurnState>, created: u64, started: Instant) -> Response {
+    let mut guard = InlineCancelGuard::new(turn.clone(), "disconnected");
+    let mut rx = turn.subscribe();
+    let mut cursor = 0u64;
     let mut first_delta = None;
     let mut completed_without_delta = None;
+
     loop {
-        match turn.rx.recv().await {
-            Some(TurnEvent::TextDelta { delta }) => {
-                first_delta = Some(delta);
-                break;
-            }
-            Some(TurnEvent::TurnCompleted { text, usage, .. }) => {
-                turn.guard.disarm();
-                completed_without_delta = Some((text, openai_usage_json(usage)));
-                break;
-            }
-            Some(TurnEvent::TurnFailed { code, message }) => {
-                turn.guard.disarm();
-                log_reply_sent(started, Some(&turn.turn_id), "error");
-                return api_error(status_for_code(&code), &code, message);
-            }
-            Some(TurnEvent::TurnCancelled { reason }) => {
-                turn.guard.disarm();
-                log_reply_sent(started, Some(&turn.turn_id), "cancelled");
-                return api_error(status_for_code("cancelled"), "cancelled", reason);
-            }
-            Some(_) => {}
+        match next_event(&turn, &mut rx, &mut cursor).await {
+            Some(live) => match live.event {
+                TurnEvent::TextDelta { delta } => {
+                    first_delta = Some(delta);
+                    break;
+                }
+                TurnEvent::TurnCompleted {
+                    text,
+                    finish_reason,
+                    usage,
+                    ..
+                } => {
+                    guard.disarm();
+                    completed_without_delta =
+                        Some((text, finish_reason, usage.map(protocol_usage)));
+                    break;
+                }
+                TurnEvent::TurnFailed { code, message } => {
+                    guard.disarm();
+                    log_reply_sent(started, Some(&turn.turn_id), "error");
+                    return api_error(status_for_code(&code), &code, message);
+                }
+                TurnEvent::TurnCancelled { reason } => {
+                    guard.disarm();
+                    log_reply_sent(started, Some(&turn.turn_id), "cancelled");
+                    return api_error(status_for_code("cancelled"), "cancelled", reason);
+                }
+                _ => {}
+            },
             None => {
-                turn.guard.disarm();
+                guard.disarm();
                 log_reply_sent(started, Some(&turn.turn_id), "error");
                 return api_error(
                     StatusCode::BAD_GATEWAY,
@@ -471,21 +294,22 @@ async fn stream_chat(
         }
     }
 
-    if let Some((text, usage)) = completed_without_delta {
+    if let Some((text, finish_reason, usage)) = completed_without_delta {
         let mut sent_role = false;
         let mut items: Vec<Result<Event, Infallible>> = Vec::new();
         if !text.is_empty() {
             items.push(Ok(content_event(
                 &turn.turn_id,
-                turn.created,
+                created,
                 &text,
                 &mut sent_role,
             )));
         }
         items.push(Ok(stop_event(
             &turn.turn_id,
-            turn.created,
+            created,
             &mut sent_role,
+            &finish_reason,
             usage,
         )));
         items.push(Ok(done_event()));
@@ -497,10 +321,11 @@ async fn stream_chat(
 
     log_reply_sent(started, Some(&turn.turn_id), "stream");
     let stream = chat_event_stream(ChatStreamState {
-        rx: turn.rx,
-        guard: turn.guard,
-        turn_id: turn.turn_id,
-        created: turn.created,
+        turn,
+        rx,
+        cursor,
+        guard,
+        created,
         first_delta,
         sent_role: false,
         phase: StreamPhase::Active,
@@ -510,7 +335,7 @@ async fn stream_chat(
 
 fn keep_alive() -> KeepAlive {
     KeepAlive::new()
-        .interval(Duration::from_secs(HEARTBEAT_SECONDS))
+        .interval(std::time::Duration::from_secs(HEARTBEAT_SECONDS))
         .text("heartbeat")
 }
 
@@ -522,9 +347,10 @@ enum StreamPhase {
 }
 
 struct ChatStreamState {
-    rx: mpsc::UnboundedReceiver<TurnEvent>,
-    guard: CancelGuard,
-    turn_id: String,
+    turn: Arc<TurnState>,
+    rx: watch::Receiver<u64>,
+    cursor: u64,
+    guard: InlineCancelGuard,
     created: u64,
     first_delta: Option<String>,
     sent_role: bool,
@@ -546,40 +372,58 @@ fn chat_event_stream(
             }
             if let Some(delta) = state.first_delta.take() {
                 let event = content_event(
-                    &state.turn_id,
+                    &state.turn.turn_id,
                     state.created,
                     &delta,
                     &mut state.sent_role,
                 );
                 return Some((Ok(event), state));
             }
-            match state.rx.recv().await {
-                Some(TurnEvent::TextDelta { delta }) => {
+            match next_event(&state.turn, &mut state.rx, &mut state.cursor).await {
+                Some(LiveEvent {
+                    event: TurnEvent::TextDelta { delta },
+                    ..
+                }) => {
                     let event = content_event(
-                        &state.turn_id,
+                        &state.turn.turn_id,
                         state.created,
                         &delta,
                         &mut state.sent_role,
                     );
                     return Some((Ok(event), state));
                 }
-                Some(TurnEvent::TurnCompleted { usage, .. }) => {
+                Some(LiveEvent {
+                    event:
+                        TurnEvent::TurnCompleted {
+                            finish_reason,
+                            usage,
+                            ..
+                        },
+                    ..
+                }) => {
                     state.guard.disarm();
                     let event = stop_event(
-                        &state.turn_id,
+                        &state.turn.turn_id,
                         state.created,
                         &mut state.sent_role,
-                        openai_usage_json(usage),
+                        &finish_reason,
+                        usage.map(protocol_usage),
                     );
                     state.phase = StreamPhase::EmitDone;
                     return Some((Ok(event), state));
                 }
-                Some(TurnEvent::TurnFailed { code, message }) => {
+                Some(LiveEvent {
+                    event: TurnEvent::TurnFailed { code, message },
+                    ..
+                }) => {
                     state.guard.disarm();
                     state.phase = StreamPhase::Finished;
                     return Some((Ok(error_event(&code, &message)), state));
                 }
-                Some(TurnEvent::TurnCancelled { reason }) => {
+                Some(LiveEvent {
+                    event: TurnEvent::TurnCancelled { reason },
+                    ..
+                }) => {
                     state.guard.disarm();
                     state.phase = StreamPhase::Finished;
                     return Some((Ok(error_event("cancelled", &reason)), state));

@@ -63,6 +63,7 @@ members = [
     "crates/vfs-snapshot",
     "crates/vfs-plugin",
     "crates/vfs-deferred",
+    "talk/crates/talk-protocol",
     "talk/crates/talk-pack",
     "talk/crates/talkd",
     "talk/crates/talk-cli",

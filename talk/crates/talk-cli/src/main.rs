@@ -10,6 +10,8 @@ use std::time::Duration;
 use chabeau::character::CharacterService;
 use chabeau::ui::chat_loop::{run_chat, RunChatOptions};
 use clap::Parser;
+use talk_cli::adapter::Adapter;
+use talk_cli::client::CanonicalClient;
 use talk_pack::{resolve_config_path, TalkConfig};
 
 const CHABEAU_TEMPLATE: &str = include_str!("../../../chabeau/config.toml");
@@ -57,8 +59,15 @@ async fn run(cli: Cli) -> Result<(), String> {
         .map_err(|error| format!("cannot create {}: {error}", sessions_dir.display()))?;
     std::env::set_var("CHABEAU_CONFIG_DIR", &chabeau_dir);
     std::env::set_var("CHABEAU_DATA_DIR", &sessions_dir);
-    std::env::set_var("OPENAI_BASE_URL", format!("{talk_url}/v1"));
     std::env::set_var("OPENAI_API_KEY", PLACEHOLDER_KEY);
+
+    let client = CanonicalClient::new(&talk_url).map_err(|error| error.to_string())?;
+    let adapter = Adapter::new(client);
+    let handle = adapter
+        .bind()
+        .await
+        .map_err(|error| format!("cannot start loopback adapter: {error}"))?;
+    std::env::set_var("OPENAI_BASE_URL", format!("{}/v1", handle.url));
 
     let options = RunChatOptions {
         model: MODEL.to_string(),
@@ -72,7 +81,9 @@ async fn run(cli: Cli) -> Result<(), String> {
         character_service: CharacterService::new(),
         session: None,
     };
-    run_chat(options).await.map_err(|error| error.to_string())
+    let chat_result = run_chat(options).await.map_err(|error| error.to_string());
+    handle.shutdown().await;
+    chat_result
 }
 
 fn resolve_talk_url(
