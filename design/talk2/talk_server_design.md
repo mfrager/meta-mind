@@ -1,0 +1,2000 @@
+# Talk Server Context and Tooling Design
+
+This document combines `talk_context_design1.md` through
+`talk_context_design7.md` into one design for the Talk server. It applies to
+the `talk-pack`, `talkd`, and supporting protocol code. The `data` tool uses
+the exact flat batch structure from `talk_context_design5.md`.
+
+The design keeps the model-facing surface small:
+
+- `bash` discovers and reads the semantic VFS.
+- `data` makes batch changes to persistent hierarchical data.
+- `request` delegates bounded work to another configured model.
+
+The Rust runtime owns storage, validation, prompt compilation, conversation
+compaction, task tracking, scheduling, cancellation, and limits. The outer
+model owns only the user conversation and tool selection.
+
+---
+
+## 1. Goals, Scope, and Non-Goals
+
+### 1.1 Goals
+
+- Replace the single hard-coded `bash` tool and static prompt with a compact
+  semantic runtime.
+- Keep one RDF store as the durable source of truth.
+- Map model-facing paths to RDF resources and literals. RDF identifiers stay
+  internal.
+- Compile a small stable system prompt plus a fresh dynamic context overlay
+  for each model inference.
+- Use Ogham for conversation accumulation, token accounting, compaction, and
+  reversible history.
+- Add a flat, atomic batch `data` tool with `set` and `delete` operations.
+- Add progressive VFS discovery with `lsinfo`, `cat`, and read-only RDF
+  inspection.
+- Add bounded recursive delegation through `request`.
+- Add a common Task runtime, process monitor (`ps`, `kill`), and persistent
+  scheduler (`sched`).
+- Preserve all current HTTP profiles and client behavior.
+
+### 1.2 Non-Goals
+
+- Do not add a second persistent knowledge store. RDF remains authoritative.
+- Do not expose RDF subjects, predicates, or internal namespaces to the model
+  through `data`.
+- Do not give the model host shell access, host filesystem access, arbitrary
+  process execution, or arbitrary model endpoints.
+- Do not let Ogham compacted summaries become authoritative persistent data.
+- Do not let delegated models speak directly to the user.
+- Do not break the canonical, native, OpenAI, or VCHP HTTP contracts.
+
+---
+
+## 2. Current Code Baseline
+
+The current Talk implementation has these parts:
+
+- `talk/crates/talk-pack/src/rdf.rs` stores user name, sessions, messages, and
+  transcripts in a cubecast `GraphEngine` over RDF. The `RdfStore` provides
+  `IdentityService` and `ConversationHistory`.
+- `talk/crates/talk-pack/src/vfs.rs` builds a small VFS over RDF with
+  `/user/name.txt`, `/user/profile.ttl`, and read-only session transcripts.
+- `talk/crates/talk-pack/src/bash.rs` exposes one model tool, `bash`, with a
+  limited command set. Only `/user/name.txt` is writable through `echo ... >`.
+- `talk/crates/talk-pack/src/prompt.rs` loads `talk/prompts/system.md`, takes
+  recent user/assistant messages, trims them to `max_history_messages` and
+  `max_history_chars`, and appends the current user message.
+- `talk/crates/talk-pack/src/agent.rs` runs the turn loop, sends one `bash`
+  tool schema, uses `CacheMode::Bypass`, stores messages in RDF, and emits
+  `TurnEvent` values.
+- `talk/crates/talk-pack/src/plugins.rs` wires the runtime through plugins and
+  `TalkRuntimeBuilder`. `CORE_BINDINGS` defines the required faces.
+- `talk/crates/talkd` exposes `/healthz`, canonical Talk, native sessions,
+  OpenAI-compatible chat completions, VCHP, SSE replay, cancellation, and
+  idempotency. Every request runs through the shared turn table and
+  `AgentService`.
+- `talk/crates/talk-cli` has the canonical client and a loopback OpenAI adapter
+  for Chabeau. The adapter suppresses tool events and returns only text.
+- `config/talk.toml` has `[server]`, `[llm]`, `[llm.openai]`, `[agent]`,
+  `[prompt]`, `[plugins]`, and `[storage]`. Unknown keys are rejected.
+
+### 2.1 Limits of the Current Design
+
+- There is only one model tool.
+- Persistent knowledge is limited to the user name and conversation messages.
+- The VFS does not describe resources or support progressive discovery.
+- The prompt is fixed text plus a sliding message window. It has no stable
+  prompt prefix planning, token budget, folding, or recovery of folded data.
+- The model has no way to update structured project, preference, goal, or
+  relationship data.
+- The model has no delegation tool and no task or scheduling model.
+- Every LLM request uses `CacheMode::Bypass`.
+- The tool execution face is synchronous. It cannot host asynchronous model
+  delegation or long-running shell tasks.
+
+The new design replaces these limits while keeping the plugin manager, the
+RDF backend, the shared turn table, and the HTTP protocol profiles.
+
+---
+
+## 3. Target Architecture
+
+```text
+HTTP profiles
+  canonical | native | OpenAI | VCHP
+                  |
+                  v
+              talkd
+  session/turn table, idempotency, SSE, cancellation
+                  |
+                  v
+            Turn runtime
+  Ogham context + prompt compiler + tool dispatcher
+       |              |              |
+       v              v              v
+    bash tool      data tool     request tool
+  (semantic VFS)  (batch RDF)   (delegated LLM)
+       |              |              |
+       |              +------+-------+
+       |                     |
+       v                     v
+  Task registry <------> Scheduler
+  ps / kill / sched       (periodically)
+       |                     |
+       +----------+----------+
+                  |
+                  v
+      RDF store (cubecast GraphEngine)
+      data tree, sessions, messages, schedules, process records
+                  |
+                  v
+      Ogham CCR store (persistent, local)
+      folded conversation originals
+```
+
+### 3.1 Responsibility Split
+
+| Component | Owns |
+|---|---|
+| RDF store | Persistent semantic tree, sessions, transcripts, schedule definitions, process history |
+| Data service | Path resolution, protected paths, batch validation, atomic RDF changes, revisions |
+| Prompt compiler | Stable system prompt, dynamic context overlay |
+| Ogham adapter | Conversation accumulation, token accounting, compaction, CCR recall |
+| Turn runtime | Turn orchestration, tool calls, limits, cancellation, event emission |
+| VFS | Read-only semantic view of data, sessions, process, and scheduler |
+| Task runtime | Task lifecycle, IDs, parent links, cancellation tokens |
+| Process monitor | `ps` and `kill` over the task registry |
+| Scheduler | `periodically` adapter, cron/at/in definitions, recovery |
+| `request` | Bounded delegated inference and result summarization |
+
+The plugin manager still builds the runtime. New faces are added to the
+builder: `data.store`, `context.manage`, `tasks.manage`, and `schedules.manage`.
+Existing faces remain available. `CORE_BINDINGS` includes the new required
+faces.
+
+---
+
+## 4. Hierarchical Semantic Data Model
+
+### 4.1 Model-Facing Paths
+
+The model works with one hierarchical key-value tree. The path is the model's
+identifier for data. RDF identifiers remain internal.
+
+Path rules:
+
+- Dot-separated segments, for example `conversation.topic` or
+  `project.language`.
+- A segment matches `[a-z0-9][a-z0-9_-]*`. Uppercase is rejected. The runtime
+  does not silently normalize case.
+- Minimum one segment. Maximum eight segments.
+- Maximum 256 bytes for the full path.
+- A node is either a directory or a value. It is never both.
+- A directory may have children. A value has no children.
+- `set` creates missing intermediate directories.
+- `set` on an existing value replaces it.
+- `set` on an existing non-empty directory is rejected.
+- `set` on a path whose parent is a value is rejected.
+- `delete` removes an existing value or an empty directory.
+- `delete` on a non-empty directory, an unknown path, or a protected path is
+  rejected.
+
+Initial data paths include:
+
+```text
+user.name: "Mike"
+assistant.name: "Aisling"
+
+conversation.context: "RLM Design"
+conversation.topic: "Compact RDF Runtime"
+conversation.activity: "Architecture Design"
+conversation.summary: "Designing a recursive conversational agent."
+
+personality.style: "Curious, candid, analytical, collaborative."
+
+project.language: "Rust"
+project.rdf_store: "Oxigraph"
+project.context_manager: "Ogham"
+```
+
+The root names `user`, `assistant`, `conversation`, `personality`,
+`behavior`, `relationship`, `goals`, `knowledge`, `projects`, `scripts`, and
+`requests` are pre-created as directories. Their descriptions are seeded in
+RDF. `/genome` is a read-only VFS view that exposes `personality` and
+`behavior` under one discovery root.
+
+### 4.2 Path-to-RDF Mapping
+
+Each data node is an RDF resource in a dedicated Talk data graph, for example
+`urn:talk:graph:data`. Each node has internal statements for:
+
+- `rdf:type` = `urn:talk:type:DataNode`
+- `urn:talk:kind` = `directory` or `value`
+- `urn:talk:name` = segment name
+- `urn:talk:parent` = parent node resource
+- `urn:talk:path` = canonical dotted path
+- `urn:talk:value` = literal value, for value nodes
+- `urn:talk:datatype` = literal datatype, default `xsd:string`
+- `urn:talk:description` = optional discovery description
+- `urn:talk:order` = optional display order
+- `urn:talk:updated_revision` = revision of the last change
+- `urn:talk:protected` = optional protection marker for internal nodes
+
+Node resource IRIs use `urn:talk:data:<path with segments percent-encoded>`.
+The path is unique. The store also keeps a root node resource.
+
+The runtime keeps an in-memory path index for fast reads. On boot it checks the
+index against the RDF graph revision. Any mismatch forces a rebuild from RDF.
+The RDF graph is authoritative.
+
+The compiler and VFS read this tree through one `DataStore` face. The model
+never sees node IRIs or internal triples unless it uses an explicit read-only
+RDF view that filters internal metadata.
+
+### 4.3 Revisions and Atomic Batches
+
+The store keeps one monotonically increasing revision counter in RDF. The
+current `graph_revision` remains available for `/healthz`.
+
+Every `data` call is one batch:
+
+1. Parse the complete JSON request.
+2. Validate the batch size, path syntax, allowed roots, and fields.
+3. Resolve every path against the current tree.
+4. Validate every operation in order against a working copy of the tree.
+5. Reject the whole batch if any operation is invalid.
+6. Apply all changes under the `RdfStore` write lock.
+7. Increment the revision once.
+8. Commit the RDF quads.
+9. Return the per-item results and new revision.
+
+Rollback behavior:
+
+- Read the old affected quads before writing.
+- If any RDF write fails, restore the old quads and keep the old revision.
+- Never return success if the commit fails.
+- A single `data` call never exposes a partially applied batch.
+
+The existing `RdfStore::write_lock` and `GraphEngine` remain the base. A
+generic `apply_quads_transactional` helper prevents every caller from building
+its own rollback logic.
+
+### 4.4 Protected Paths
+
+Protection is checked after path normalization and before any change.
+
+| Path root | Access through `data` |
+|---|---|
+| `user`, `assistant`, `conversation`, `personality`, `behavior`, `relationship`, `goals`, `knowledge`, `projects`, `scripts`, `requests` | Allowed, subject to per-key rules |
+| `identity.role` | Read-only |
+| `conversation.session_id`, `conversation.turn_id` | Read-only |
+| `runtime` | Read-only |
+| `process` | Read-only; use `ps` and `kill` |
+| `scheduler` | Read-only; use `sched` |
+| `conversation.history` | Read-only virtual CCR view |
+
+Additional rules:
+
+- User and assistant names must be non-empty, at most 80 characters, and must
+  not contain control characters.
+- `conversation.context`, `topic`, and `activity` values are labels, not RDF
+  URIs. The internal resource for each is owned by the server.
+- `scripts.*` and `requests.*` values are text files with the size limits in
+  Section 10.5.
+- The server may add protected subpaths later. The allowlist is explicit, not
+  a denylist.
+- A protected path error does not reveal internal RDF data.
+
+### 4.5 Bootstrap Data
+
+On first boot the store creates the root directories and fixed discovery
+descriptions. It seeds `assistant.name` from the system prompt or config
+default `Talk`. It does not invent a user name. Until `user.name` is set, the
+compiled prompt shows `User: (not set)` and the model must not guess it.
+
+Existing data from the current store is migrated once:
+
+- `/user/name.txt` becomes `user.name`.
+- Existing sessions and messages remain in the current session graph.
+- Existing `/sessions/{id}/transcript.ttl` views continue to work.
+
+### 4.6 Compatibility Views
+
+Data paths map to VFS paths by replacing dots with slashes:
+
+```text
+conversation.topic  <->  /conversation/topic
+personality.style   <->  /personality/style
+project.language    <->  /project/language
+```
+
+Compatibility aliases:
+
+- `/user/name.txt` is an alias for `/user/name` / `user.name`.
+- `/user/profile.ttl` is a generated read-only Turtle projection of the user
+  subtree and the current profile.
+- `/sessions/{session_id}/transcript.ttl` remains the read-only transcript
+  view from the RDF session graph.
+- `/scripts/<name>.sh` maps to `scripts.<name>`.
+- `/requests/<name>.txt` maps to `requests.<name>`.
+
+The VFS does not become a second filesystem. Every path resolves to a data
+node, a session view, a task view, a scheduler view, or a generated projection.
+
+---
+
+## 5. `data` Tool Contract
+
+The model-facing tool follows `talk_context_design5.md` exactly.
+
+### 5.1 Tool Definition
+
+Name: `data`
+
+Purpose: create, update, or delete persistent hierarchical information.
+
+Input JSON schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "op": {"type": "string", "enum": ["set", "delete"]},
+          "path": {"type": "string"},
+          "value": {"type": "string"}
+        },
+        "required": ["op", "path"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["items"],
+  "additionalProperties": false
+}
+```
+
+Runtime rules beyond the schema:
+
+- `items` must contain between 1 and 64 items.
+- `path` is required and follows Section 4.1.
+- `value` is required for `set`. Missing `value` is an error.
+- `value` is ignored for `delete`.
+- `value` is a string. Maximum 32 KiB per value.
+- Total serialized value text in one batch is at most 256 KiB.
+- Unknown fields are rejected.
+- `items` with one item is a valid batch.
+
+### 5.2 Operation Semantics
+
+| Operation | Behavior |
+|---|---|
+| `set` | Create a missing path or replace its existing value. Missing intermediate directories are created. |
+| `delete` | Delete an existing value or empty directory. Unknown paths and non-empty directories fail. |
+
+Batch rules:
+
+- Operations execute in order.
+- A later operation sees the result of earlier operations in the same batch.
+- Validation uses one working copy. If any item fails, no item commits.
+- Protected paths fail validation.
+- Duplicate paths in one batch are allowed only when the ordered result is
+  valid. For example, `set a.b` then `delete a.b` is valid; `delete a.b` then
+  `set a.b` is valid only if the parent remains valid.
+- The error response names the failing item index and path.
+
+### 5.3 Responses
+
+Success:
+
+```json
+{
+  "ok": true,
+  "results": [
+    {"op": "set", "path": "conversation.topic", "ok": true},
+    {"op": "set", "path": "project.language", "ok": true},
+    {"op": "delete", "path": "project.old_name", "ok": true}
+  ],
+  "revision": 142
+}
+```
+
+Failure:
+
+```json
+{
+  "ok": false,
+  "error": "Protected path",
+  "failed_index": 2,
+  "path": "runtime.system_policy"
+}
+```
+
+The failure form commits nothing. The runtime does not include a stack trace
+or internal RDF identifiers.
+
+### 5.4 Examples
+
+Set two related values atomically:
+
+```json
+{
+  "items": [
+    {"op": "set", "path": "conversation.topic", "value": "RDF Runtime Design"},
+    {"op": "set", "path": "project.language", "value": "Rust"}
+  ]
+}
+```
+
+Delete an old value:
+
+```json
+{
+  "items": [
+    {"op": "delete", "path": "project.old_name"}
+  ]
+}
+```
+
+### 5.5 Tool Events
+
+`ToolStarted` keeps the existing event shape. For `data`, the `command` field
+shows a short summary such as `data: 2 items` or the compact JSON of the
+request, clipped to the tool output limit. `ToolFinished` reports success or
+the compact error. The canonical profile may include the same summary in
+`tools`; OpenAI and VCHP suppress tool events as before.
+
+---
+
+## 6. Prompt Compilation and Context Layout
+
+### 6.1 Two Prompt Layers
+
+The prompt has two independent RDF-derived layers.
+
+**Stable system layer.** Changes only when stable source data changes:
+
+- Base instructions from `prompt.path`.
+- Assistant identity and name.
+- User identity and name.
+- Personality kernel and stable behavioral policies.
+- Tool descriptions and schemas.
+- Persistent-learning rules.
+- VFS discovery rules.
+- General response rules.
+
+**Dynamic context layer.** Prepared fresh before every model inference:
+
+- Current context, topic, and activity.
+- Active objective.
+- Short continuity summary from Ogham/Dynamic state.
+- Data revision.
+- Current protected/hot facts when the compiler selects them.
+
+The dynamic layer is never inserted into Ogham as a normal history message and
+is never folded. Old conversation text can say one topic while RDF says
+another. The latest dynamic layer always states the current truth.
+
+### 6.2 Compiler Inputs
+
+| Data path | Compiled output |
+|---|---|
+| `user.name` | User identity |
+| `assistant.name` | Assistant identity |
+| `personality.*` | Compact personality instructions |
+| `behavior.*` or stable policy paths | Core behavioral rules |
+| `conversation.context` | Current context label |
+| `conversation.topic` | Current topic label |
+| `conversation.activity` | Current activity label |
+| `conversation.summary` | Continuity summary fallback |
+| `goals.active` | Active objective |
+| Relevant `project.*`, `relationship.*`, `knowledge.*` paths selected by rules | Optional task context |
+
+Selection rules are deterministic:
+
+- The stable layer reads only allowed stable roots.
+- The dynamic layer starts from the fixed paths above.
+- Additional project, relationship, or knowledge values are included only when
+  they are small, unexpired, and relevant to the current context or objective.
+- The compiler never walks the whole graph. Large knowledge is retrieved
+  through `bash`.
+
+### 6.3 Stable System Prompt Example
+
+The prompt template is still `talk/prompts/system.md`, but it now contains
+named sections and placeholders. Conceptually:
+
+```text
+# Identity
+You are {ASSISTANT_NAME}, speaking with {USER_NAME}.
+Be natural, curious, candid, helpful, and collaborative.
+Maintain a consistent personality.
+
+# Current Instructions
+{STABLE_BEHAVIOR_RULES}
+
+# Persistent Data
+Persistent information is stored as a hierarchical key-value tree.
+Use the data tool to set or delete values.
+The data tool accepts an array named items.
+Each item has op (set or delete), path, and value for set.
+Set creates or replaces a value. Delete removes an existing value.
+Save meaningful preferences, corrections, entities, decisions, goals,
+and relationships. Do not save temporary details, speculation, or
+hypotheticals. Never claim a value was saved until the tool confirms it.
+
+# Discovering Information
+Use bash to explore the semantic filesystem.
+- lsinfo [PATH] discovers resources and descriptions.
+- cat PATH reads a value.
+- rdf query discovers structured relationships when available.
+Discover before assuming a path exists. Read only relevant resources.
+
+# Delegation
+Use request for complex reasoning, research, or specialized analysis.
+Delegated models return results to you. They do not speak to the user.
+
+# Tools
+bash: Discover and read persistent information.
+data: Batch create, update, or delete persistent information.
+request: Delegate bounded work to another model.
+```
+
+The fixed parts of this template stay byte-identical. The compiler hashes the
+stable-layer template inputs. The hash is recorded in diagnostics and does not
+appear in the prompt text.
+
+### 6.4 Dynamic Context Example
+
+The compiler inserts this as a separate system/developer message immediately
+before the current user message:
+
+```text
+CURRENT STATE (revision {N})
+Context: RLM Design
+Topic: Compact RDF Runtime
+Activity: Architecture Design
+Objective: Design the minimal RLM architecture.
+
+CONTINUITY
+Building an RDF-native RLM using Ogham, RDF, and three tools.
+
+VFS ROOTS
+/genome /conversation /relationship /goals /knowledge /projects
+/scripts /requests /process /scheduler /runtime
+```
+
+The labels come from the current data values. Missing optional values are
+omitted, except `Context`, `Topic`, and `Activity`, which show `(not set)`.
+
+### 6.5 Prefix Cache Layout
+
+Current code uses `CacheMode::Bypass`. The new design uses provider-supported
+prefix caching where the host supports it, and keeps the request layout
+cache-friendly:
+
+```text
+[1] Stable system prompt
+[2] Ogham historical conversation prefix
+[3] Dynamic context overlay
+[4] Current user message
+```
+
+Rules:
+
+- The stable system prompt is first and stays byte-identical between turns
+  unless stable RDF data, the prompt template, or tool schemas change.
+- Tool schemas have a fixed order: `bash`, `data`, `request`.
+- No timestamp, request ID, revision, or random value is placed in the stable
+  prefix.
+- The dynamic overlay goes near the end. When the topic or objective changes,
+  only the suffix after the old stable prefix needs a new cache entry.
+- Ogham messages are append-only between compactions. Compaction may change
+  the conversation prefix, so the runtime records a compact event and expects
+  a cache miss on the next inference.
+- Client-provided history is part of the conversation prefix for that turn. If
+  the client changes old history, the runtime treats it as a new prefix.
+- Outer requests use `CacheMode::Use`. A per-profile setting can force
+  `Bypass` for hosts with broken caching. Delegated `request` calls default to
+  `Bypass` because their prompts are usually one-off.
+
+This layout keeps a stable prefix for identity and instructions, and it keeps
+the changing semantic state from invalidating the whole historical prefix.
+
+---
+
+## 7. Semantic VFS and `bash`
+
+### 7.1 VFS Tree
+
+The semantic VFS exposes a read-only view over the data tree and runtime
+views:
+
+```text
+/
+├── user/
+│   ├── name
+│   ├── name.txt              (compatibility alias)
+│   └── profile.ttl           (generated)
+├── assistant/
+├── genome/                    (read-only alias view over personality and behavior)
+├── conversation/
+│   ├── context
+│   ├── topic
+│   ├── activity
+│   ├── summary
+│   └── history/
+│       └── folds/            (read-only CCR recall view)
+├── personality/
+├── relationship/
+├── goals/
+├── knowledge/
+├── projects/
+├── scripts/
+├── requests/
+├── process/
+│   ├── active/
+│   ├── completed/
+│   ├── failed/
+│   └── stats
+├── scheduler/
+│   ├── entries/
+│   ├── history/
+│   └── status
+├── sessions/
+│   └── {session_id}/transcript.ttl
+└── runtime/
+    ├── capabilities/
+    ├── policies/
+    └── diagnostics/
+```
+
+All directories are semantic. They do not need physical directories on the
+host.
+
+### 7.2 Node Metadata
+
+Each VFS node has internal metadata:
+
+| Property | Required | Purpose |
+|---|---|---|
+| `uri` | yes | Internal RDF resource |
+| `name` | yes | Path segment shown to the model |
+| `type` | yes | `directory` or `file` |
+| `description` | optional | Short discovery text for `lsinfo` |
+| `parent` | optional | Parent node |
+| `target` | optional | Backing data node or runtime view |
+| `content` | optional | Projected text, or read through the target |
+
+Descriptions answer three questions in compact form:
+
+- What is stored here?
+- When should the model inspect it?
+- Which child resources are likely relevant?
+
+Built-in descriptions are seeded in RDF. The `data` tool cannot edit
+descriptions because its schema is fixed by design5. The runtime may update
+built-in descriptions on boot using a fixed catalog.
+
+### 7.3 `lsinfo`
+
+`lsinfo` is a first-class bash command. It lists names, types, and short
+descriptions.
+
+Syntax:
+
+```text
+lsinfo
+lsinfo PATH
+lsinfo -r PATH
+lsinfo -l PATH
+lsinfo -d N PATH
+lsinfo -a PATH
+```
+
+Rules:
+
+- No path means `/`.
+- Default output gives a short description of 10 to 25 words for each entry.
+- `-l` gives a longer description of 25 to 60 words.
+- `-r` lists recursively with default depth 2 and maximum depth 4.
+- `-a` includes hidden or system nodes when permitted.
+- Output has a hard entry limit of 64 entries per listing. When more entries
+  exist, the output ends with `[listing truncated; use a narrower path]`.
+- Entries are ordered by configured `order`, then by name.
+- A node without a description still appears with its name and type.
+- `lsinfo` never reveals protected internal RDF statements.
+
+Example:
+
+```text
+$ lsinfo /
+
+user/          Identity and profile values.
+conversation/  Current context, topic, activity, continuity, and history.
+personality/   Personality kernel and communication style.
+projects/      Project facts, decisions, and requirements.
+genome/        Extended behavior and communication policies.
+process/       Active, completed, and failed task instances.
+scheduler/     Registered schedules and execution history.
+runtime/       Runtime state and diagnostics (read-only).
+```
+
+### 7.4 Read Commands
+
+`bash` supports the existing safe commands plus new discovery commands:
+
+```text
+ls [PATH]
+find PATH [DEPTH]
+cat PATH
+head PATH [LINES]
+tail PATH [LINES]
+stat PATH
+grep TEXT PATH
+rdf query QUERY
+rdf traverse PATH
+rdf explain PATH
+ps ...
+kill ...
+sched ...
+lsinfo ...
+```
+
+Rules:
+
+- All paths must be absolute.
+- No pipes, `;`, `&&`, `||`, backticks, variables, globbing, command
+  substitution, `cd`, or background jobs.
+- Maximum command length remains 512 bytes.
+- Maximum output remains `agent.tool_output_bytes` with the existing
+  truncation marker.
+- `rdf query` is a restricted read-only query over the public graph view. It
+  cannot write, construct graphs, call services, or read protected internal
+  metadata. Results are clipped and sorted.
+- `rdf traverse` follows outgoing and incoming relationships for a semantic
+  node. `rdf explain` returns a compact description of a node and its
+  connections.
+- `cat` on a directory fails with `is a directory`; use `lsinfo` or `ls`.
+
+### 7.5 Bash Is Read-Only for Persistent Data
+
+The old `echo ... > /user/name.txt`, `mkdir`, `touch`, `rm`, `mv`, and `cp`
+writes are removed from `bash`. The model changes persistent data only through
+`data`.
+
+Read-only scripts and request files live under `/scripts` and `/requests`.
+The runtime updates them only through the `data` tool or dedicated
+administration. The scheduler reads them but never writes them.
+
+This gives one write path and avoids two different update mechanisms with
+different validation and revision semantics.
+
+### 7.6 Script Execution
+
+A shell task reads the script text from the VFS and runs it through the same
+embedded interpreter:
+
+- One command per line.
+- Blank lines and lines starting with `#` are skipped.
+- Supported commands are the read-only bash commands plus
+  `lsinfo`, `cat`, and `rdf` reads.
+- `echo TEXT` writes to task stdout, not to a VFS path.
+- Redirection is rejected in scripts.
+- `data`, `request`, `sched`, and `kill --all` are not allowed inside scripts.
+- `kill` may cancel a child task owned by the same script context.
+- The interpreter does not spawn a host shell or host process.
+- Each script run has a timeout, output byte limit, and task record.
+
+### 7.7 Permissions
+
+The VFS enforces path classes:
+
+- Model-readable: all normal data roots and allowed runtime views.
+- Model-writable only through `data`: allowed data roots.
+- Runtime-only: internal RDF metadata and protection markers.
+- Read-only projections: `/user/profile.ttl`, `/sessions/.../transcript.ttl`,
+  `/conversation/history`, `/process`, `/scheduler`, `/runtime`.
+- Binary or secret data is never exposed.
+
+---
+
+## 8. Persistent Learning Policy
+
+The learning policy is part of the stable system prompt. It is short and uses
+the `data` schema from design5.
+
+### 8.1 When to Save
+
+The model saves information that should remain useful beyond the current
+conversation:
+
+- User identity and stable preferences.
+- Explicit corrections to stored values.
+- New projects, organizations, or important entities.
+- Project requirements, technical decisions, and constraints.
+- Goals, commitments, plans, and milestones.
+- Relationships and dependencies between entities.
+- Stable communication preferences.
+- Important conclusions or decisions reached in the conversation.
+
+### 8.2 When Not to Save
+
+The model does not save:
+
+- Temporary debugging details or one-off questions.
+- Hypothetical examples or speculation.
+- Repeated information that is already stored.
+- Unverified assumptions as facts.
+- Sensitive personal information or sensitive inferences.
+- Information that only matters for the immediate reply.
+
+### 8.3 Decision Procedure in the Prompt
+
+```text
+When new information appears:
+1. Is it a correction, stable preference, decision, identity detail,
+   commitment, or new persistent entity?
+2. Is it likely to matter in a future conversation?
+3. Is there enough evidence to store it?
+If all are yes, call data before finishing the response.
+
+Explicit statements are stronger evidence than inference.
+Use set to update an existing path. Use delete to remove an obsolete value.
+Use one batch for related changes.
+Never invent paths or overwrite unrelated data.
+Never claim a value was saved until data returns ok: true.
+```
+
+The model also performs a brief turn-end review: if the conversation gradually
+produced a decision or preference, it saves that value before the final reply.
+
+### 8.4 Path Selection Examples
+
+Preference:
+
+```json
+{"items": [{"op": "set", "path": "user.preferences.language", "value": "Rust"}]}
+```
+
+Correction:
+
+```json
+{"items": [{"op": "set", "path": "project.language", "value": "Rust"}]}
+```
+
+New project:
+
+```json
+{
+  "items": [
+    {"op": "set", "path": "projects.semantic_runtime.label", "value": "Semantic Runtime"},
+    {"op": "set", "path": "projects.semantic_runtime.language", "value": "Rust"},
+    {"op": "set", "path": "projects.semantic_runtime.rdf_store", "value": "Oxigraph"}
+  ]
+}
+```
+
+Remove an obsolete value:
+
+```json
+{"items": [{"op": "delete", "path": "project.old_name"}]}
+```
+
+### 8.5 Harness Safeguards
+
+- Validate every path before commit.
+- Reject protected paths.
+- Reject writes that contradict path types.
+- Keep revisions and return them on success.
+- Detect obvious duplicate writes inside one batch.
+- Return compact success or failure and never hide a failed commit.
+- Keep the data tool result in the conversation as a tool message.
+
+---
+
+## 9. `request` Tool: Bounded Delegation
+
+### 9.1 Schema
+
+Name: `request`
+
+Input:
+
+```json
+{
+  "task": "Evaluate the proposed RDF versioning architecture.",
+  "context": "The system uses RDF and immutable revisions.",
+  "output": "Concise recommendation with tradeoffs.",
+  "model": "strong"
+}
+```
+
+Fields:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `task` | yes | Objective for the delegated model |
+| `context` | no | Bounded supplied context |
+| `output` | no | Desired result shape |
+| `model` | no | Named model profile; default profile when absent |
+
+Limits:
+
+- `task` at most 8 KiB.
+- `context` at most 32 KiB.
+- `output` at most 1 KiB.
+- Total request JSON at most 48 KiB.
+- The runtime clips supplied context, tool results, and VFS excerpts.
+- Unknown model profiles fail with a clear tool error.
+
+### 9.2 Execution
+
+1. Create a child `Request` task with parent task ID and cancellation token.
+2. Resolve the model profile from config.
+3. Build a bounded prompt from the task, context, and optional selected
+   read-only semantic context.
+4. Run one model call with its own timeout and token limit.
+5. Capture a compact structured result.
+6. Summarize and store the result as a tool message.
+7. Finish the task with success, failure, cancellation, or timeout.
+
+The delegated model does not receive the user conversation unless the harness
+explicitly includes a bounded excerpt. It does not receive unrestricted VFS
+access.
+
+### 9.3 Default Delegation Policy
+
+- Delegated models have no tools by default.
+- The harness controls model selection, recursion depth, token budgets, and
+  summarization.
+- Default recursion depth is 1: a delegated request cannot call `request`
+  again.
+- If config enables deeper delegation, only the `request` tool is allowed up
+  to `request.max_depth`. Delegated models never get `data`.
+- A delegated model never sends output directly to the user.
+- The outer model reviews the result and writes the final answer.
+
+### 9.4 Returned Result
+
+The tool result is text in this shape:
+
+```text
+REQUEST: completed
+
+SUMMARY:
+Use immutable change graphs with parent revision references.
+
+FINDINGS:
+- Preserve historical revisions.
+- Validate changes before commit.
+
+RECOMMENDATION:
+Implement a small revision coordinator above the RDF store.
+
+UNCERTAINTIES:
+Merge conflict policy requires further design.
+```
+
+For failure, the result contains `REQUEST: failed`, the error code, and a short
+message. The outer model may retry only within turn limits.
+
+### 9.5 Tool Events
+
+`tool.started` uses the existing event shape. For `request`, `command` is the
+bounded task text. `tool.finished` contains the compact result or error. The
+full internal prompt is not emitted on the canonical stream. Diagnostics may
+record token usage and model profile without secrets.
+
+---
+
+## 10. Tasks, Process Monitor, and Scheduler
+
+### 10.1 Common Task Model
+
+Every unit of asynchronous work is a task with an identity, lifecycle, owner,
+and cancellation mechanism.
+
+```rust
+pub type TaskId = String;      // "T" + lowercase ULID
+pub type ScheduleId = String;  // "S" + lowercase ULID
+
+pub enum TaskKind {
+    Turn,
+    Request,
+    Shell,
+}
+
+pub enum TaskOrigin {
+    UserTurn,
+    Tool,
+    Schedule(ScheduleId),
+    System,
+}
+
+pub enum TaskState {
+    Created,
+    Queued,
+    Running,
+    Cancelling,
+    Completed,
+    Failed,
+    Cancelled,
+    TimedOut,
+    Interrupted,
+}
+
+pub struct TaskStatus {
+    pub id: TaskId,
+    pub kind: TaskKind,
+    pub origin: TaskOrigin,
+    pub name: String,
+    pub state: TaskState,
+    pub parent_id: Option<TaskId>,
+    pub session_id: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub progress: Option<f32>,
+    pub stage: Option<String>,
+    pub cancelable: bool,
+}
+```
+
+`TaskKind` and `TaskOrigin` are separate dimensions so a scheduled request
+still records both `Request` execution and `Schedule` origin. Each task has a
+`tokio_util::sync::CancellationToken` and a `TaskContext` with parent task ID,
+session ID, VFS handle, model handles, output capture limits, and deadline.
+
+### 10.2 Task Registry and Lifecycle
+
+The registry owns:
+
+- Active task map by ID.
+- Parent-to-child index for cancellation propagation.
+- Bounded completed/failed/cancelled history.
+- Per-session and per-type filtering.
+- Event hooks for `ps` and task views.
+- Graceful cancellation on server shutdown.
+
+Allowed transitions:
+
+```text
+Created -> Queued -> Running -> Completed
+                         | -> Failed
+                         | -> TimedOut
+                         | -> Cancelling -> Cancelled
+                         | -> Interrupted (after restart)
+```
+
+Rules:
+
+- A cancelled task stops at the next safe point and on its cancellation token.
+- A parent turn cancellation propagates to child tool tasks and delegated
+  requests.
+- A scheduled task instance is independent of the initiating schedule entry.
+- A running task never stays `Running` after restart. Boot marks it
+  `Interrupted`.
+- The task history is capped by count and age. Active state is in memory;
+  bounded records are also stored in RDF for `/process` and restart history.
+
+### 10.3 `ps`
+
+Syntax:
+
+```text
+ps
+ps -a
+ps -r
+ps -s
+ps -f
+ps -p TASK_ID
+ps -t KIND
+```
+
+| Flag | Meaning |
+|---|---|
+| none | Running and queued tasks for the current session scope |
+| `-a` | All visible tasks, including scheduled entries |
+| `-r` | Running tasks only |
+| `-s` | Schedule entries only |
+| `-f` | Full details |
+| `-p ID` | One task |
+| `-t KIND` | Filter by `turn`, `request`, or `shell` |
+
+Example:
+
+```text
+PID     TYPE      ORIGIN      STATE      ELAPSED
+T01J... request   tool        running    00:18
+T01J... shell     schedule    running    00:04
+T01J... request   schedule    queued     --
+```
+
+Rules:
+
+- `ps` shows the current session and its children by default.
+- `ps -a` shows visible global tasks under configured permission.
+- If progress is not measurable, show stage or `--`; do not invent a
+  percentage.
+- Detailed view includes ID, kind, origin, state, name, model profile, start,
+  elapsed, stage, parent, and whether it can be cancelled.
+- Secrets, full prompts, and internal paths are not shown.
+
+### 10.4 `kill`
+
+Syntax:
+
+```text
+kill TASK_ID
+kill TASK_ID --force
+kill TASK_ID --reason "No longer needed"
+kill --all --type shell
+```
+
+Behavior:
+
+- Default requests cooperative cancellation.
+- `--force` aborts the task future where safe. For shell tasks it stops the
+  wrapper and all child work. For requests it drops the HTTP/LLM future and
+  discards late output.
+- `--reason` is recorded on the task.
+- `--all` applies only to tasks visible in the caller's scope and matching the
+  type filter.
+- Protected runtime services, the scheduler engine, and the server task
+  cannot be killed through ordinary task IDs.
+- Killing an already terminal task returns a clear no-op result.
+- Killing an unknown task returns an error.
+
+### 10.5 Scheduler
+
+The scheduling engine is the `periodically` crate with Tokio integration and
+the cron feature. Its adapter is isolated behind the `schedules.manage` face.
+
+#### Schedule Types
+
+```rust
+pub enum ScheduleSpec {
+    Cron {
+        expression: String,
+        timezone: String,
+    },
+    At {
+        datetime: DateTime<Utc>,
+    },
+    In {
+        duration: Duration,
+    },
+}
+```
+
+- `in` resolves to an absolute due time on registration.
+- `at` parses and normalizes to UTC.
+- `cron` keeps its timezone.
+- Cron input uses the documented field convention. Internally support a
+  six-field expression with seconds. Accept five-field minute expressions and
+  map seconds to zero.
+- Timezone names come from a validated IANA timezone list.
+
+#### Command Syntax
+
+```text
+sched add cron "EXPRESSION" PATH
+sched add at "DATETIME" PATH
+sched add in DURATION PATH
+sched list
+sched list --all
+sched show SCHED_ID
+sched cancel SCHED_ID
+sched cancel SCHED_ID --running
+sched cancel --all
+```
+
+Examples:
+
+```text
+sched add cron "0 9 * * 1-5" /scripts/daily-review.sh
+sched add at "2026-12-22 14:30" /scripts/report.sh
+sched add in 15m /scripts/cleanup.sh
+sched add cron "0 8 * * 1" /requests/weekly-review.txt
+```
+
+Rules:
+
+- `sched` operations are commands inside `bash`; they call the scheduler face
+  directly and do not launch a shell.
+- Times without a timezone use the configured default timezone.
+- Relative durations accept `s`, `m`, `h`, and `d` suffixes.
+- Target path must be under `/scripts` or `/requests` and must exist.
+- Extension selects task type: `.sh` is a `ShellTask`; `.txt` is a `Request`
+  task. The executable bit is irrelevant.
+- `sched list` lists schedules, not running task instances. Use `ps` for task
+  instances.
+- `sched cancel` removes future executions. Existing running instances remain
+  unless `--running` is given.
+- Deleting the target VFS file does not delete the schedule. The next run
+  fails with a clear error and records the failure in history.
+
+#### Persistence Model
+
+Schedules are internal RDF resources under the protected scheduler namespace:
+
+```text
+urn:talk:scheduler:entry:S<ULID>
+  type: CronSchedule | AtSchedule | InSchedule
+  expression: "0 9 * * 1-5"
+  timezone: "America/New_York"
+  target: "/scripts/daily-review.sh"
+  task_kind: shell | request
+  model_profile: default
+  enabled: true
+  overlap: skip
+  next_run: ...
+  last_run: ...
+```
+
+The runtime persists:
+
+- Schedule definition and enabled state.
+- Task kind and target path.
+- Model profile for request schedules.
+- Overlap policy and retry policy.
+- Timezone and missed-execution policy.
+- Last and next execution times.
+- Bounded execution history with task IDs, status, start, end, and error code.
+
+The scheduler stores the target path, not a permanent copy of file content.
+Each execution reads a fresh snapshot. Already-running snapshot tasks are not
+changed by later file edits.
+
+#### Overlap and Recovery Policy
+
+| Policy | Behavior |
+|---|---|
+| `skip` | Skip the occurrence if the previous instance still runs |
+| `queue` | Queue the occurrence after the previous instance |
+| `allow` | Permit concurrent instances |
+| `replace` | Cancel the previous instance and start a new one |
+
+Default policy is `skip`.
+
+On boot:
+
+1. Load enabled schedules from RDF.
+2. Revalidate target paths and permissions.
+3. Recalculate next execution times.
+4. Register them with the scheduler adapter.
+5. Mark previously running task records `Interrupted`.
+6. Apply the missed-execution policy.
+
+Default missed-execution policy is `skip`: do not replay every missed cron
+occurrence. Optional `once` catch-up runs one occurrence after boot. Optional
+`all` is rejected by default because it can cause a burst.
+
+#### Request Files
+
+A `.txt` request file contains the task prompt. Optional simple front matter
+at the top controls the request:
+
+```text
+---
+model: strong
+output: report
+timeout: 10m
+---
+Review the current project goals and recent decisions.
+Return a concise report.
+```
+
+Fields are parsed only when the file starts with `---` on the first line.
+Unknown keys fail the run. Remaining text is the request prompt. Plain `.txt`
+files remain valid without front matter.
+
+Each execution creates a fresh `Request` task with a snapshot of the prompt,
+resolved model profile, timeout, and output limit. The result is recorded in
+task history. It does not automatically call `data`; if persistent knowledge
+should change, the outer conversation or a future explicit workflow must do
+it.
+
+#### Limits
+
+- Schedule target text at most 32 KiB.
+- At most `tasks.max_schedules` active schedules, default 128.
+- At most `tasks.max_active_tasks` running tasks, default 16.
+- Shell task timeout default 30 seconds, capped by `tasks.shell_timeout`.
+- Request task timeout default `requests.timeout_seconds`.
+- Output capture uses the existing `agent.tool_output_bytes` limit.
+- Completed task history retention default 1 hour and 1024 entries.
+
+---
+
+## 11. Ogham Conversation Management
+
+### 11.1 Responsibilities
+
+Ogham manages conversation history between the runtime and the outer model:
+
+- Accumulate messages as they happen.
+- Track token usage against a configurable usable budget.
+- Compact older content at thresholds.
+- Preserve protected messages and recent turns.
+- Keep folded originals in a persistent CCR store.
+- Produce an append-only message sequence for each inference.
+
+Ogham does not compile semantic context, call models, mutate RDF semantic data,
+or schedule work.
+
+### 11.2 Session Mapping
+
+- One `ContextSession` exists for each Talk session ID.
+- The session is created lazily when a turn starts.
+- System prompt and dynamic overlay are not stored as ordinary Ogham history
+  messages.
+- The stable system prompt is supplied separately by the compiler.
+- The dynamic overlay is inserted only in the outgoing prompt.
+- RDF continues to store the authoritative session transcript and messages
+  for native clients, replay, restart, and transcript views.
+- Ogham stores the active conversation context and fold ledger. Persisted
+  CCR content holds folded originals.
+- On boot, an Ogham session is rebuilt from the RDF transcript when that
+  session is next used. Fold records and CCR entries remain available. If a
+  persisted Ogham snapshot exists, it is validated against the RDF transcript
+  revision before use.
+
+### 11.3 Accumulation
+
+Accumulate in chronological order:
+
+| Message | Treatment |
+|---|---|
+| Stable system prompt | Supplied by compiler, protected |
+| Dynamic RDF overlay | Supplied per inference, not accumulated |
+| User messages | Accumulate; latest is protected |
+| Assistant replies | Accumulate |
+| Assistant tool calls | Keep structured call information |
+| Tool results | Keep recent; old successful ones may fold |
+| Tool errors | Preserve |
+| Delegated request results | Accumulate as tool results |
+| Latest user message | Protected |
+| Latest assistant response | Preserve |
+
+Structured tool calls and tool results use Ogham rich-message support when
+available. Never leave a tool result without its matching tool call in the
+outgoing message sequence. If compaction removes a call, remove its paired
+result, or replace the pair with a coherent summary.
+
+### 11.4 Thresholds
+
+Use percentages of the usable prompt budget, not the raw model window.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `compact_at` | 65% | Start compaction |
+| `compact_target` | 50% | Target usage after compaction |
+| `hard_limit` | 85% | Force budget enforcement before inference |
+| `recent_turns` | 4 | Desired number of recent turns kept verbatim |
+| `output_reserve` | 4096 | Tokens reserved for model output |
+| `safety_margin` | 0.05 | Extra budget margin |
+
+The usable budget is:
+
+```text
+min(model_context_window, configured_context_window)
+  - output_reserve
+  - safety margin
+```
+
+The stable system prompt and dynamic overlay count toward the budget.
+
+Compaction policy:
+
+- Check budget after appending a user message, assistant message, or tool
+  result.
+- Check again before every model inference.
+- At or above `compact_at`, compact toward `compact_target`.
+- At or above `hard_limit`, force compaction before inference.
+- If compaction cannot reach the hard limit, fail the turn with
+  `context_too_large`; never send an oversized prompt.
+- If compaction fails, keep the original messages and report the failure.
+- Preserve the latest user message, system instructions, tool errors,
+  unresolved work, and recent turns.
+- Fresh successful large tool results may be cleared into reversible CCR
+  references. Errors and recent results stay.
+- Record a fold ledger entry and metrics for every compaction.
+
+### 11.5 Persistent CCR Store
+
+The CCR store must survive a process restart if folded history must remain
+recoverable. Configure a local SQLite-backed CCR store at a path such as
+`data/talk/context/ccr.sqlite`, or the configured storage context path.
+
+CCR records contain:
+
+- Fold ID/reference.
+- Session ID.
+- Original message or tool result content.
+- Message index/range.
+- Creation time.
+- Content hash.
+
+The original is never deleted while a live folded reference exists. Retention
+defaults to `keep_all`. A configured retention limit may prune old folds only
+when no active reference points to them and the operator accepts the loss.
+
+### 11.6 CCR Recall Through VFS
+
+The runtime exposes read-only recall through the VFS:
+
+```text
+/conversation/history/
+  folds
+  folds/<fold_id>
+```
+
+`cat /conversation/history/folds` lists fold IDs and short summaries.
+`cat /conversation/history/folds/<id>` returns the original content clipped by
+the tool output limit. A missing or expired fold returns a clear not-found
+error. The model does not need a fourth tool for recall.
+
+CCR retrieval is not semantic memory retrieval. CCR recovers earlier
+conversation content. RDF stores accepted persistent knowledge.
+
+### 11.7 Client-History Requests
+
+For canonical `messages`, native `messages`, OpenAI, and VCHP requests, the
+client owns supplied history:
+
+- Build an ephemeral Ogham session from the supplied history for that turn.
+- Apply the same budget, protection, and compaction rules.
+- Do not write the supplied old history into the RDF transcript of an
+  existing session.
+- Store only the new user message, tool messages, and assistant reply in the
+  session transcript, matching the current protocol rule.
+- If the request has no session ID, create a session as the current facade
+  does; the new turn is stored there.
+
+For native `message` input and canonical `message` input:
+
+- Use the session's persistent Ogham conversation.
+- Build it from the RDF transcript if needed.
+- Append the new user message and reply normally.
+
+### 11.8 Interaction with the Dynamic Overlay
+
+- The dynamic overlay is compiled from the latest RDF revision for every
+  inference, including every tool step of a turn.
+- A `data` tool call can change `conversation.topic`, `conversation.activity`,
+  or `project.*`. The next tool-step inference sees the new values.
+- The overlay is not appended to Ogham, so later compaction cannot preserve a
+  stale copy as history.
+- The compiler includes the data revision in the overlay for diagnostics, not
+  in the stable prefix.
+
+---
+
+## 12. Turn Orchestration
+
+### 12.1 Detailed Flow
+
+1. `talkd` validates the HTTP profile, request, session ID, turn ID, and
+   idempotency key using the existing shared turn table.
+2. Resolve or create the session according to the profile input rules.
+3. Build `AgentTurnInput`: message, optional client history, generation
+   options.
+4. Reserve the turn, create `TurnState`, and spawn the turn task.
+5. Register the turn as a root `Turn` task in the task registry.
+6. For client history, create an ephemeral Ogham session; otherwise load the
+   persistent session's Ogham context from snapshot/RDF transcript.
+7. Append the new user message to Ogham.
+8. Persist the new user message in the RDF transcript. On persistence failure,
+   emit `turn.failed` with `persistence` and stop.
+9. Before each model step:
+   - Check cancellation and turn deadline.
+   - Check task and tool-call limits.
+   - Check Ogham token usage and compact if needed.
+   - Compile the latest dynamic RDF overlay.
+   - Assemble messages in cache-friendly order.
+   - Enforce the hard context limit.
+   - Build `LlmRequest` with model, generation options, `CacheMode::Use`,
+     and the fixed tool schema list `[bash, data, request]`.
+10. Stream model output to the existing `TurnEvent` stream and Ogham sink.
+11. If there are no tool calls:
+    - Append the assistant message to Ogham.
+    - Persist it in the RDF transcript.
+    - Emit `turn.completed` with finish reason, steps, and usage.
+12. If there are tool calls:
+    - Validate the total tool-call limit before running any call.
+    - Append the assistant tool-call message to Ogham and transcript.
+    - For each call in order, check cancellation/deadline, emit
+      `tool.started`, dispatch asynchronously, emit `tool.finished`, append
+      the tool result to Ogham and transcript, and append it to the model
+      message list.
+    - Check budget after each large tool result.
+    - Continue to the next model step.
+13. On cancel, timeout, max steps, max tool calls, model failure, or
+    persistence failure, emit exactly one terminal event.
+14. On terminal completion or failure, update RDF/Ogham state as allowed,
+    finish the task record, and release the session busy flag.
+15. Keep the turn replayable for the existing 60-second retention window.
+
+### 12.2 Asynchronous Tool Execution
+
+`ToolsExecute` becomes asynchronous and receives a `ToolContext`:
+
+```rust
+pub struct ToolContext {
+    pub session_id: String,
+    pub turn_id: String,
+    pub request_id: String,
+    pub parent_task_id: TaskId,
+    pub cancel: CancellationToken,
+    pub deadline: Option<Instant>,
+    pub output_limit: usize,
+    pub model_profile: String,
+}
+```
+
+The dispatcher owns all three tools:
+
+- `bash` runs on a blocking-safe task and returns `ToolResult`.
+- `data` calls the data service and returns compact JSON text.
+- `request` creates a child task and awaits the delegated model with
+  cancellation.
+- Errors from unknown tool names or invalid arguments become failed tool
+  results, not panics.
+- Tool calls in one model response run sequentially in order. Parallel tool
+  calls are not required and do not change protocol behavior.
+- A cancellation requested during a tool call stops the tool and prevents any
+  later tool call in that response from starting.
+
+### 12.3 Events and HTTP Compatibility
+
+The existing turn events remain:
+
+- `turn.started`
+- `text.delta`
+- `tool.started`
+- `tool.finished`
+- `turn.completed`
+- `turn.failed`
+- `turn.cancelled`
+
+Compatibility rules:
+
+- Canonical profile keeps its exact event names, IDs, ordering, terminal
+  event rule, complete response shape, and tool summaries.
+- Native session routes keep replay, `Last-Event-ID`, heartbeat, and
+  cancellation semantics.
+- OpenAI facade suppresses tool events and returns only assistant text.
+- VCHP keeps its response event names and suppresses tool events.
+- `talk-cli` adapter and client continue to validate canonical streams without
+  changes. Tool events from `data` and `request` are already valid canonical
+  tool events.
+- New failure code `context_too_large` is mapped in native and canonical
+  error normalization. It is non-retryable. Existing error aliases stay
+  valid.
+- `healthz` keeps all current fields. It may add `data_revision` and
+  `context_enabled` without removing or renaming fields.
+
+### 12.4 Failure Codes for New Features
+
+| Code | Meaning | Retryable |
+|---|---|---|
+| `context_too_large` | Prompt cannot fit after compaction | No |
+| `tool_failed` | Tool returned a structured failure when the turn cannot continue | No |
+| `data_failed` | Data batch failed; normally returned as a tool result | No |
+| `schedule_failed` | Schedule operation failed | No |
+| `request_failed` | Delegated model failed | Maybe, based on upstream error |
+
+Tool-level failures normally stay inside the turn as failed tool results. They
+become terminal turn errors only when limits, cancellation, storage, or the
+model loop require the turn to stop.
+
+---
+
+## 13. Persistence and Storage Layout
+
+### 13.1 RDF Graphs
+
+Retain the current `GraphEngine` and graph naming. Add dedicated graph names
+for new data:
+
+- Semantic data tree graph: data nodes, values, types, descriptions, paths,
+  update revisions.
+- Session graph: existing sessions, messages, tool messages, transcripts.
+- Task history graph: bounded task records, schedule entries, execution
+  history.
+- Metadata graph or statements: data revision, schema/bootstrap version.
+
+No new independent database replaces the RDF store. Cubecast already uses the
+Oxigraph engine; the design uses the existing backend rather than adding a
+second RDF library.
+
+### 13.2 Ogham CCR Path
+
+The CCR store is local persistent storage, for example
+`data/talk/context/ccr.sqlite`. It is configured under `[storage]`. It is not
+a second semantic knowledge store.
+
+### 13.3 Startup Checks
+
+Boot fails when:
+
+- The RDF store cannot open or is unreadable.
+- Required data-tree roots cannot be seeded.
+- Required plugin faces are missing.
+- The CCR store cannot open when context management is enabled.
+- Any enabled schedule has an invalid persisted definition. The error names
+  the schedule ID. The server does not silently drop a malformed schedule.
+
+Boot does not call the LLM.
+
+### 13.4 Restart Behavior
+
+- Data tree values and revisions persist.
+- Sessions and transcripts persist.
+- Ogham sessions hydrate from RDF transcript plus persisted fold state.
+- CCR originals remain available.
+- Active turns from the previous process are gone, as today.
+- Running task records become `Interrupted`.
+- Enabled schedules re-register and compute their next run from persisted
+  definitions.
+- Missed cron runs follow the configured missed-execution policy.
+
+---
+
+## 14. Configuration
+
+Keep the current sections and keys where possible. Extend
+`config/talk.toml` with new sections. All sections reject unknown keys.
+
+### 14.1 Existing Sections
+
+Retain:
+
+- `[server]`: `bind`, `port`.
+- `[llm]`: `model`, `max_tokens`, `temperature`,
+  `idle_timeout_seconds`.
+- `[llm.openai]`: `host`, `api_key_env`, `cache_ip`.
+- `[prompt]`: `path`.
+- `[plugins]`: `harness`, `pack`.
+- `[storage]`: `graph_path`.
+
+`[agent]` keeps `max_steps`, `max_tool_calls`, `turn_timeout_seconds`,
+`tool_output_bytes`. Add `max_tool_result_chars` (optional, default 8192) to
+bound what enters Ogham.
+
+`max_history_messages` and `max_history_chars` are legacy fallback settings.
+They apply only when `[context] enabled = false`. With context enabled, Ogham
+budgets govern conversation history. When disabled, the old flat trimming
+behavior remains with these two values.
+
+### 14.2 New `[context]` Section
+
+```toml
+[context]
+enabled = true
+compact_at = 65
+compact_target = 50
+hard_limit = 85
+recent_turns = 4
+output_reserve = 4096
+safety_margin = 0.05
+window_tokens = 8192
+compression = "safe_agent_default"
+reversible = true
+retention = "keep_all"
+ccr_path = "data/talk/context/ccr.sqlite"
+```
+
+Validation:
+
+- `0 < compact_target < compact_at < hard_limit <= 100`.
+- `output_reserve > 0`.
+- `0.0 <= safety_margin < 0.5`.
+- `window_tokens > 0`; the effective budget is the smaller of this value and
+  the model's known context window when configured.
+- `ccr_path` is required when `reversible = true`.
+
+### 14.3 New `[data]` Section
+
+```toml
+[data]
+max_items = 64
+max_value_bytes = 32768
+max_batch_bytes = 262144
+allowed_roots = [
+  "user", "assistant", "conversation", "personality", "behavior",
+  "relationship", "goals", "knowledge", "projects",
+  "scripts", "requests",
+]
+```
+
+Validation rejects an empty root list, unknown or overlapping roots, and
+values above hard maximums. Protected roots are always denied even if listed.
+
+### 14.4 New `[request]` Section and Model Profiles
+
+`[llm]` and `[llm.openai]` define the default outer profile. Optional named
+profiles are added under `[models.<name>]` with the same fields as the
+default model configuration. The `request` tool selects a profile by name.
+
+```toml
+[request]
+model = "default"
+max_depth = 1
+max_tokens = 1024
+temperature = 0.2
+timeout_seconds = 60
+max_context_bytes = 32768
+allow_tools = false
+```
+
+- The default profile refers to the existing `[llm]` configuration.
+- Named profiles must set model, host, token limit, and temperature.
+- `max_depth` is 0, 1, or a bounded configured maximum. Zero disables nested
+  delegation.
+- `timeout_seconds` must be above zero.
+- `model` must name an existing profile.
+
+### 14.5 New `[tasks]` Section
+
+```toml
+[tasks]
+max_active_tasks = 16
+max_schedules = 128
+shell_timeout_seconds = 30
+history_retention_seconds = 3600
+history_max_entries = 1024
+ps_scope = "session"
+```
+
+### 14.6 New `[scheduler]` Section
+
+```toml
+[scheduler]
+enabled = true
+default_timezone = "UTC"
+max_overlap = "skip"
+missed_policy = "skip"
+max_history_per_schedule = 100
+```
+
+- `max_overlap` and `missed_policy` are validated enum values.
+- `default_timezone` must be a valid timezone.
+- When `scheduler.enabled = false`, `sched` commands return a clear disabled
+  error and no schedules load.
+
+### 14.7 Prompt File
+
+`prompt.path` remains the source of the stable instruction template. Boot
+fails if the file is missing, empty, or lacks required named sections
+(`identity`, `persistent data`, `discovery`, `delegation`, `tools`). The
+compiler fills identity placeholders and inserts stable policy blocks.
+
+---
+
+## 15. Crate, Plugin, and Module Changes
+
+### 15.1 `talk-pack`
+
+Keep existing faces and add:
+
+- `DataStore`: read tree, batch apply, revision, snapshot.
+- `ContextManage`: load/save session context, push message, compact,
+  assemble messages, recall fold.
+- `TasksManage`: create/update/query/cancel tasks.
+- `SchedulesManage`: add/list/show/cancel schedules and run scheduler adapter.
+
+New modules:
+
+```text
+talk/crates/talk-pack/src/
+├── data/
+│   ├── mod.rs          # DataStore face and service
+│   ├── paths.rs        # Path syntax, normalization, protection
+│   ├── tree.rs         # Path index and working-copy validation
+│   └── rdf.rs          # RDF node mapping and atomic quad writes
+├── prompt/
+│   ├── mod.rs          # PromptAssemble implementation
+│   ├── compiler.rs     # Stable + dynamic prompt compilation
+│   ├── policy.rs       # Learning, discovery, and tool instructions
+│   └── cache.rs        # Stable hash and prompt layout
+├── context/
+│   ├── mod.rs          # ContextManage adapter
+│   ├── ogham.rs        # Ogham ContextSession integration
+│   ├── budget.rs       # Thresholds and token budget
+│   ├── ccr.rs          # Persistent CCR store and recall
+│   └── hydrate.rs      # Rebuild from RDF transcript
+├── tools/
+│   ├── mod.rs          # Tool registry and dispatcher
+│   ├── bash.rs         # Read-only semantic VFS commands
+│   ├── data.rs         # design5 `items[]` tool
+│   └── request.rs      # Delegated model tool
+├── tasks/
+│   ├── mod.rs
+│   ├── task.rs         # Task trait/types/context
+│   ├── registry.rs     # Active tasks, parent links, history
+│   ├── process.rs      # ps and kill commands
+│   └── shell.rs        # VFS script interpreter task
+├── scheduler/
+│   ├── mod.rs
+│   ├── engine.rs       # periodically adapter
+│   ├── schedule.rs     # cron/at/in parsing
+│   ├── commands.rs     # sched command handling
+│   ├── persistence.rs  # RDF schedule and history storage
+│   └── recovery.rs     # boot load and missed-run policy
+└── vfs/
+    ├── mod.rs          # VFS plugin and EnvironmentFiles
+    ├── lsinfo.rs       # Discovery and descriptions
+    ├── rdf_view.rs     # Read-only RDF query/traverse/explain
+    └── projections.rs  # user profile and session transcripts
+```
+
+The existing `prompt.rs`, `vfs.rs`, `bash.rs`, and `agent.rs` are reworked or
+replaced by these modules. Existing public faces needed by `talkd` and tests
+remain stable.
+
+### 15.2 Plugin Pack
+
+Extend `talk_core_pack` with order-correct plugins so each provider is live
+before consumers:
+
+1. `talk-rdf` provides identity, conversation history, and data storage.
+2. `talk-context` provides `context.manage` and uses history/RDF.
+3. `talk-vfs` provides files and discovery over data/history/context/tasks.
+4. `talk-tools` provides the tool dispatcher over data, VFS, request, and task
+   faces.
+5. `talk-tasks` provides task registry, process commands, and shell tasks.
+6. `talk-scheduler` provides schedule management over tasks and RDF.
+7. `talk-request` provides delegated model profiles and request execution.
+8. `talk-prompt` provides the compiler over data and context.
+9. `talk-llm` provides the outer LLM face.
+10. `talk-loop` provides the turn agent over prompt, LLM, tools, context, and
+    history.
+
+`CORE_BINDINGS` adds `data.store`, `context.manage`, `tasks.manage`, and
+`schedules.manage`. Boot still fails on any missing required face.
+
+### 15.3 `talk-protocol`
+
+Keep the protocol version and existing schemas unchanged. Add only
+`context_too_large` normalization and status mapping. Tool event names and
+event field names stay unchanged. Client-side validation in `talk-cli` stays
+valid.
+
+### 15.4 `talkd`
+
+`AppState` holds the runtime plus the task registry and scheduler handle. On
+shutdown and `Drop`, it cancels active turns, cancels active tool tasks, stops
+the scheduler adapter, and leaves persisted schedules intact for restart.
+
+The turn worker uses the new asynchronous tool dispatcher and Ogham-aware
+agent loop. The existing `TurnState`, replay buffer, SSE adapters, idempotency,
+and cancellation by request ID remain.
+
+### 15.5 Dependencies
+
+Add to the workspace/talk crates:
+
+- `ogham` with context session, rich message, compaction, and persistent CCR
+  support needed by the selected version.
+- `periodically` with Tokio and cron features.
+- `tokio-util` for `CancellationToken` (already present in the workspace).
+- A timezone data source for validating IANA timezone names, such as the
+  `chrono-tz` crate.
+- A persistent CCR backend supported by Ogham (for example SQLite support).
+
+If a backend feature is unavailable, boot fails clearly; the server does not
+silently fall back to memory when persistence was configured.
+
+---
+
+## 16. Security, Limits, and Failure Handling
+
+### 16.1 Security Rules
+
+- No host shell execution. Scripts and bash run only on the semantic VFS.
+- No network access from bash or scripts.
+- No host filesystem paths from the model.
+- No arbitrary model hosts from the `request` tool. Model profiles come only
+  from config.
+- Protected data paths and internal RDF metadata are denied.
+- Secrets are never included in prompts, public health responses, tool events,
+  task records, or diagnostics.
+- RDF queries run in a read-only public view and cannot construct graphs or
+  call services.
+- Subprocess-like behavior is not available except the internal task runtime.
+- Scheduler and request tasks respect the same scope and cancellation rules as
+  other tasks.
+
+### 16.2 Resource Limits
+
+- Message size: existing 32 KiB per message and 256 KiB client history.
+- Data item count, path size, value size, and batch size: Section 5.1.
+- Bash command: 512 bytes.
+- Tool output: `agent.tool_output_bytes`.
+- Model steps: `agent.max_steps`.
+- Tool calls per turn: `agent.max_tool_calls`.
+- Turn wall clock: `agent.turn_timeout_seconds`.
+- Active tasks: `tasks.max_active_tasks`.
+- Active schedules: `tasks.max_schedules`.
+- Context prompt: hard token limit; fail closed.
+- Script output and runtime: `tool_output_bytes` and shell timeout.
+- Delegated request input, output, tokens, and timeout: Section 9 and config.
+- Event replay: existing 4096-event buffer and 60-second retention.
+
+### 16.3 Failure Behavior
+
+- Failed `data` validation returns a tool error. No partial commit.
+- RDF write failure during commit rolls back and returns a tool error with
+  code `persistence` when the turn cannot continue.
+- Compaction or budget failure stops the turn with `context_too_large` and
+  never sends an oversized prompt.
+- Cancelled turn cancels child tasks and propagates to active delegated model
+  calls. Late results are discarded and do not write transcript messages.
+- Timed-out tasks end in `TimedOut`; their parent tool result reports timeout.
+- Failed scheduled runs record failure history and do not auto-disable the
+  schedule unless the error is a permanent configuration or target error and
+  the policy says disable after repeated failures.
+- Schedule storage corruption fails boot with the schedule ID.
+- Missing CCR entry for a live fold reference fails recall with a clear error
+  and does not corrupt the conversation.
+
+### 16.4 Invariants
+
+- There is exactly one successful write path to persistent data: `data`.
+- A batch commits all items or none.
+- Protected paths never change through the model.
+- RDF is authoritative; Ogham summaries never override RDF values.
+- The latest dynamic context always reflects the current RDF revision before
+  each inference.
+- The stable prompt prefix is byte-identical unless stable inputs change.
+- Every model tool call maps to exactly one tool result in conversation
+  structure.
+- Every turn has exactly one terminal event.
+- Every running task has an owner, scope, and cancellation token.
+- A schedule definition survives restart; a running task instance does not.
+- Host shell and host network access remain impossible from model tools.
+
+---
+
+## 17. Verification Contracts
+
+The design is satisfied when these observable contracts hold:
+
+- **Data batch contract:** `items` accepts `set` and `delete`; a bad item
+  commits nothing and returns `ok: false`, `failed_index`, and `path`.
+  Protected path writes fail. Setting a path creates intermediate directories.
+  Deleting a non-empty directory fails.
+- **Persistence contract:** data values, sessions, transcripts, schedule
+  definitions, and bounded task history survive restart. Reopening the graph
+  produces the same paths and revision.
+- **Prompt contract:** the stable part is unchanged across turns with no
+  stable-data change. A topic change changes only the dynamic overlay. No
+  timestamps or request IDs appear in the stable prefix.
+- **Context contract:** Ogham accumulates user, assistant, and tool messages;
+  compaction runs at thresholds; latest user message and tool errors survive;
+  folded originals are retrievable through `/conversation/history`; hard
+  limits fail closed.
+- **VFS contract:** `lsinfo` lists names, types, and descriptions with output
+  caps; `cat` reads values and projects files; write commands are denied;
+  session transcripts remain readable; model data changes appear in the VFS.
+- **Tool contract:** the model receives exactly `bash`, `data`, and `request`
+  in a fixed order. Bash cannot write persistent data. `data` uses only the
+  design5 structure. Request output is bounded and returned only to the outer
+  model.
+- **Task and scheduler contract:** `ps` shows active and completed tasks;
+  parent cancellation reaches children; protected tasks cannot be killed;
+  schedules persist, reload, compute next runs, and follow overlap and missed
+  policies; `.sh` and `.txt` targets execute as their task kinds.
+- **Protocol contract:** canonical, native, OpenAI, and VCHP tests pass with
+  tool events suppressed where required. Existing SSE replay, cancellation,
+  and idempotency behavior is unchanged.
+- **Security contract:** no command reaches the host shell, host filesystem,
+  or arbitrary network. Protected graphs and secrets are not exposed through
+  tools, events, health, or diagnostics.
