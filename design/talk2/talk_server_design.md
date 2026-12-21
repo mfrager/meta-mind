@@ -1,9 +1,12 @@
 # Talk Server Context and Tooling Design
 
 This document combines `talk_context_design1.md` through
-`talk_context_design7.md` into one design for the Talk server. It applies to
-the `talk-pack`, `talkd`, and supporting protocol code. The `data` tool uses
-the exact flat batch structure from `talk_context_design5.md`.
+`talk_context_design7.md` and `conversation1.md` into one design for the Talk
+server. It applies to the `talk-pack`, `talkd`, and supporting protocol code.
+The `data` tool uses the exact flat batch structure from
+`talk_context_design5.md`. The Conversational Frame Engine follows
+`conversation1.md` and gives the assistant a small, explicit goal state
+across turns.
 
 The design keeps the model-facing surface small:
 
@@ -11,9 +14,11 @@ The design keeps the model-facing surface small:
 - `data` makes batch changes to persistent hierarchical data.
 - `request` delegates bounded work to another configured model.
 
-The Rust runtime owns storage, validation, prompt compilation, conversation
-compaction, task tracking, scheduling, cancellation, and limits. The outer
-model owns only the user conversation and tool selection.
+The Rust runtime owns storage, validation, prompt compilation, frame
+management, conversation compaction, task tracking, scheduling,
+cancellation, and limits. The outer model owns the user conversation, the
+frame interpretation, and tool selection. The runtime validates and stores
+each frame transition.
 
 ---
 
@@ -28,6 +33,10 @@ model owns only the user conversation and tool selection.
   internal.
 - Compile a small stable system prompt plus a fresh dynamic context overlay
   for each model inference.
+- Maintain a Conversational Frame Engine: the current goal, known and missing
+  information, short plan, next conversational move, and suspended frames.
+- Keep frames separate from tasks and durable data. A frame is an intention.
+  A task is executable work. Durable facts belong in the data tree.
 - Use Ogham for conversation accumulation, token accounting, compaction, and
   reversible history.
 - Add a flat, atomic batch `data` tool with `set` and `delete` operations.
@@ -37,6 +46,8 @@ model owns only the user conversation and tool selection.
 - Add a common Task runtime, process monitor (`ps`, `kill`), and persistent
   scheduler (`sched`).
 - Preserve all current HTTP profiles and client behavior.
+- Prove each subsystem with deterministic, build-time tests that exercise
+  user-visible behavior and protocol contracts.
 
 ### 1.2 Non-Goals
 
@@ -47,6 +58,9 @@ model owns only the user conversation and tool selection.
   process execution, or arbitrary model endpoints.
 - Do not let Ogham compacted summaries become authoritative persistent data.
 - Do not let delegated models speak directly to the user.
+- Do not turn frames into rigid workflows, scripts, or large planning graphs.
+- Do not store temporary frame working state as durable knowledge without
+  the persistence policy in Section 7.
 - Do not break the canonical, native, OpenAI, or VCHP HTTP contracts.
 
 ---
@@ -110,7 +124,14 @@ HTTP profiles
                   |
                   v
             Turn runtime
-  Ogham context + prompt compiler + tool dispatcher
+  Ogham context + frame engine + prompt compiler + tool dispatcher
+       |              |              |
+       v              v              v
+  Conversational   prompt compiler   tool dispatcher
+  Frame Engine     (stable + frame   bash / data / request
+  goals, known,     + dynamic overlay)
+  missing, next,
+  plan, stack
        |              |              |
        v              v              v
     bash tool      data tool     request tool
@@ -126,7 +147,7 @@ HTTP profiles
                   |
                   v
       RDF store (cubecast GraphEngine)
-      data tree, sessions, messages, schedules, process records
+      data tree, frames, sessions, messages, schedules, process records
                   |
                   v
       Ogham CCR store (persistent, local)
@@ -139,7 +160,8 @@ HTTP profiles
 |---|---|
 | RDF store | Persistent semantic tree, sessions, transcripts, schedule definitions, process history |
 | Data service | Path resolution, protected paths, batch validation, atomic RDF changes, revisions |
-| Prompt compiler | Stable system prompt, dynamic context overlay |
+| Conversational Frame Engine | Active frame, suspended frame stack, frame facts, plan, next action, transitions, frame persistence policy |
+| Prompt compiler | Stable system prompt, active frame context, dynamic context overlay |
 | Ogham adapter | Conversation accumulation, token accounting, compaction, CCR recall |
 | Turn runtime | Turn orchestration, tool calls, limits, cancellation, event emission |
 | VFS | Read-only semantic view of data, sessions, process, and scheduler |
@@ -149,9 +171,9 @@ HTTP profiles
 | `request` | Bounded delegated inference and result summarization |
 
 The plugin manager still builds the runtime. New faces are added to the
-builder: `data.store`, `context.manage`, `tasks.manage`, and `schedules.manage`.
-Existing faces remain available. `CORE_BINDINGS` includes the new required
-faces.
+builder: `data.store`, `context.manage`, `frames.manage`, `tasks.manage`, and
+`schedules.manage`. Existing faces remain available. `CORE_BINDINGS` includes
+the new required faces.
 
 ---
 
@@ -273,6 +295,7 @@ Protection is checked after path normalization and before any change.
 | `process` | Read-only; use `ps` and `kill` |
 | `scheduler` | Read-only; use `sched` |
 | `conversation.history` | Read-only virtual CCR view |
+| `conversation.frames` | Read-only virtual frame view; owned by the Frame Engine |
 
 Additional rules:
 
@@ -281,7 +304,7 @@ Additional rules:
 - `conversation.context`, `topic`, and `activity` values are labels, not RDF
   URIs. The internal resource for each is owned by the server.
 - `scripts.*` and `requests.*` values are text files with the size limits in
-  Section 10.5.
+  Section 11.5.
 - The server may add protected subpaths later. The allowlist is explicit, not
   a denylist.
 - A protected path error does not reveal internal RDF data.
@@ -465,12 +488,16 @@ The prompt has two independent RDF-derived layers.
 - Personality kernel and stable behavioral policies.
 - Tool descriptions and schemas.
 - Persistent-learning rules.
+- Conversational planning rules from Section 7.
 - VFS discovery rules.
 - General response rules.
 
 **Dynamic context layer.** Prepared fresh before every model inference:
 
 - Current context, topic, and activity.
+- Active conversational frame: goal, status, known facts, missing items,
+  next objective, and plan.
+- Brief list of suspended frame goals.
 - Active objective.
 - Short continuity summary from Ogham/Dynamic state.
 - Data revision.
@@ -492,7 +519,9 @@ another. The latest dynamic layer always states the current truth.
 | `conversation.topic` | Current topic label |
 | `conversation.activity` | Current activity label |
 | `conversation.summary` | Continuity summary fallback |
-| `goals.active` | Active objective |
+| `goals.active` | Active objective fallback |
+| Active frame from the Frame Engine | Active conversational goal block |
+| Suspended frame goals | Brief suspended-goal list |
 | Relevant `project.*`, `relationship.*`, `knowledge.*` paths selected by rules | Optional task context |
 
 Selection rules are deterministic:
@@ -535,6 +564,23 @@ Use bash to explore the semantic filesystem.
 - rdf query discovers structured relationships when available.
 Discover before assuming a path exists. Read only relevant resources.
 
+# Conversational Planning
+Maintain a clear understanding of what the user is trying to accomplish.
+Represent a conversational goal as a Frame with goal, known, missing, next,
+plan, and status. When a new request arrives, identify the goal, create a
+frame if ongoing work is needed, list known and missing information, plan a
+few likely milestones, and choose the best next conversational action.
+When the user responds, update the frame, incorporate new information,
+reevaluate what is missing, revise the plan if needed, and choose the next
+useful action. Ask natural, relevant questions. Prefer one useful question at
+a time. Do not ask for known information or repeat answered questions. If
+enough information is available, proceed with the work. If the user changes
+subjects, decide whether to suspend, cancel, or retain the frame. Do not treat
+every topic change as cancellation. Resume suspended goals when the user
+returns to them. Keep planning lightweight. Plan milestones, but commit only
+to the immediate next action. Frames guide behavior; they do not dictate the
+wording of your responses.
+
 # Delegation
 Use request for complex reasoning, research, or specialized analysis.
 Delegated models return results to you. They do not speak to the user.
@@ -545,7 +591,8 @@ data: Batch create, update, or delete persistent information.
 request: Delegate bounded work to another model.
 ```
 
-The fixed parts of this template stay byte-identical. The compiler hashes the
+The fixed parts of this template stay byte-identical. The template also has a
+`conversational planning` section. The compiler hashes the
 stable-layer template inputs. The hash is recorded in diagnostics and does not
 appear in the prompt text.
 
@@ -561,6 +608,23 @@ Topic: Compact RDF Runtime
 Activity: Architecture Design
 Objective: Design the minimal RLM architecture.
 
+ACTIVE CONVERSATIONAL FRAME F102
+Goal: Design the minimal RLM architecture.
+Status: waiting
+Known:
+- RDF is the durable store
+- The runtime owns validation
+Missing:
+- Package boundaries
+Next: Ask which crate owns the frame state.
+Plan:
+- Confirm package boundaries
+- Define the data contract
+- Write the design
+
+SUSPENDED FRAMES
+- Plan a trip to Italy (waiting; read /conversation/frames/suspended for details)
+
 CONTINUITY
 Building an RDF-native RLM using Ogham, RDF, and three tools.
 
@@ -571,6 +635,9 @@ VFS ROOTS
 
 The labels come from the current data values. Missing optional values are
 omitted, except `Context`, `Topic`, and `Activity`, which show `(not set)`.
+The active frame block is omitted when no frame is active. The suspended
+list is omitted when the stack is empty. The dynamic layer is rebuilt from
+the latest frame store and RDF revision on every inference.
 
 ### 6.5 Prefix Cache Layout
 
@@ -608,9 +675,341 @@ the changing semantic state from invalidating the whole historical prefix.
 
 ---
 
-## 7. Semantic VFS and `bash`
+## 7. Conversational Frame Engine
 
-### 7.1 VFS Tree
+### 7.1 Role and Principle
+
+The Frame Engine gives the conversation a small, explicit working goal. It is
+not another language model and not a workflow engine. It is a small
+structured state object, a set of transition rules, and a compact planning
+instruction in the outer model's prompt.
+
+The LLM understands the user and plans the next conversational move. The
+runtime validates and stores the result. The assistant maintains continuity
+at three levels:
+
+| Level | Maintained by | What it maintains |
+|---|---|---|
+| Conversation | Ogham and RDF transcript | What was said and what happened |
+| Frame | Frame Engine and RDF frame graph | What the user and assistant are trying to do, and what comes next |
+| Knowledge | Data tree in RDF | What is durably known about the user, projects, and world |
+
+A frame can exist for many turns without a task. A task can fail or be
+cancelled without cancelling the frame.
+
+The Frame Engine sits between the conversation state and the prompt compiler:
+
+```text
+Outer LLM: understand intent, reason, choose next move
+                    |
+                    v
+Frame Engine: goal, known, missing, next, plan, status, stack
+                    |
+                    v
+Prompt compiler: identity + policies + active frame + dynamic RDF overlay
+                    |
+                    v
+Ogham: conversation history, compaction, recall
+                    |
+                    v
+Inference and actions: respond, ask, read VFS, data, request, schedule
+```
+
+### 7.2 Frame Model
+
+```rust
+pub type FrameId = String;      // "F" + lowercase ULID
+
+pub struct FrameFact {
+    pub key: String,
+    pub value: String,
+}
+
+pub struct ConversationFrame {
+    pub id: FrameId,
+    pub session_id: String,
+    pub goal: String,
+    pub status: FrameStatus,
+    pub known: Vec<FrameFact>,
+    pub missing: Vec<String>,
+    pub next: NextAction,
+    pub plan: Vec<String>,
+    pub task_ids: Vec<TaskId>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+pub enum FrameStatus {
+    Active,
+    Waiting,
+    Ready,
+    Executing,
+    Suspended,
+    Completed,
+    Cancelled,
+}
+
+pub enum NextAction {
+    Ask { question: String },
+    Clarify { question: String },
+    Confirm { statement: String },
+    Inform { topic: String },
+    Execute,
+    Delegate,
+    Wait,
+    Resume { frame_id: FrameId },
+    Complete,
+    Cancel,
+}
+
+pub struct FrameManager {
+    pub active: Option<ConversationFrame>,
+    pub suspended: Vec<ConversationFrame>,
+}
+```
+
+Field rules:
+
+- One session has at most one active primary frame.
+- Suspended frames are a bounded stack, default maximum 8, most recent last.
+- `goal` is at most 512 characters, `known` at most 32 facts, `missing` at
+  most 32 items, `plan` at most 8 milestones, and each milestone at most 256
+  characters.
+- `missing` describes the knowledge gap. `next` describes the best immediate
+  conversational action. A frame can have many missing items and still ask
+  one question.
+- `plan` is provisional. It lists likely milestones, not utterances. It never
+  dictates user-facing wording.
+- Empty frames are not stored. A new frame needs a non-empty `goal`.
+- Facts in `known` are current working facts for the frame. Durable facts are
+  saved to the data tree under the Section 9 policy.
+
+### 7.3 Lifecycle and Stack Rules
+
+| From | Allowed next states |
+|---|---|
+| `active` | `waiting`, `ready`, `executing`, `suspended`, `completed`, `cancelled` |
+| `waiting` | `active`, `ready`, `executing`, `suspended`, `completed`, `cancelled` |
+| `ready` | `active`, `waiting`, `executing`, `suspended`, `completed`, `cancelled` |
+| `executing` | `active`, `waiting`, `ready`, `suspended`, `completed`, `cancelled` |
+| `suspended` | `active`, `cancelled` |
+| `completed` | terminal; archive only |
+| `cancelled` | terminal; archive only if durable knowledge exists |
+
+State meanings:
+
+- `active`: the goal is the current focus; the runtime processes a turn for it.
+- `waiting`: the frame needs user information or a decision.
+- `ready`: the frame has enough information to proceed.
+- `executing`: a task, tool action, or delegated request is doing the work.
+- `suspended`: the user moved to another subject; the frame keeps its value.
+- `completed`: the goal is achieved; retain useful outcome, not the whole plan.
+- `cancelled`: the user abandoned the goal.
+
+Stack rules:
+
+- A new unrelated goal suspends the current frame when it still has value.
+- A direct correction or changed requirement updates the current frame.
+- An explicit cancellation cancels the named frame.
+- A return to a suspended goal reactivates it and pushes the current frame to
+  the suspended stack if needed.
+- Multiple independent goals use separate frames, not one merged frame.
+- Starting an unrelated frame when the stack is full fails the frame update.
+  The runtime keeps the current state and reports a diagnostic. It never
+  silently drops a suspended frame.
+- A short unrelated factual question can suspend the current frame only when
+  that frame still has value and the user does not cancel it. The runtime does
+  not treat every topic change as abandonment.
+
+### 7.4 Next-Action Vocabulary
+
+The planner uses a fixed, small action set:
+
+| Action | Meaning |
+|---|---|
+| `ask` | Request missing information. |
+| `clarify` | Resolve ambiguity or conflicting information. |
+| `confirm` | Verify an important interpretation or decision. |
+| `inform` | Explain something before continuing. |
+| `execute` | Perform the requested work in the current turn. |
+| `delegate` | Create a `Request` task and wait for its result. |
+| `wait` | Let the user decide or respond. |
+| `resume` | Reactivate a suspended frame. |
+| `complete` | Finish the goal. |
+| `cancel` | Abandon the goal. |
+
+A natural conversation can move through actions in any useful order, for
+example `ask -> clarify -> inform -> confirm -> execute -> complete`. The
+runtime does not force a fixed sequence.
+
+Question selection for `ask` and `clarify`:
+
+1. Resolve a genuine blocker to progress.
+2. Have a clear, answerable question.
+3. Avoid asking for facts already in the frame, the data tree, or recent
+   conversation history.
+4. Minimize user effort.
+5. Fit the current conversation naturally.
+
+Prefer one high-value question at a time. Ask several only when the answers
+are closely related and easy to give together.
+
+### 7.5 Frame Planning Output and Modes
+
+The model returns a compact frame update as an internal structured control
+output. The runtime presents it as a hidden control Tool named `frame`. It is
+not one of the three action tools in Section 3 and Section 18, is never
+shown as a public tool event, and is never stored as an ordinary conversation
+tool message. The runtime validates the update and applies it to the frame
+store.
+
+Compact model input example:
+
+```json
+{
+  "mode": "continue_frame",
+  "frame_id": "F102",
+  "goal": "Plan a trip to Italy",
+  "status": "waiting",
+  "known": ["destination=Italy"],
+  "missing": ["dates", "departure"],
+  "next": "ask:travel_dates",
+  "plan": ["dates", "departure", "preferences", "itinerary"]
+}
+```
+
+The runtime accepts both the compact string form and the expanded object form
+from Section 7.2 for `next` and `known`. It resolves `ask:travel_dates` into
+an `Ask` action with the matching missing item. A free-form question for
+`ask` or `clarify` can also be supplied as `ask:"When are you thinking of
+traveling?"`. Free-form text must respect the frame field limits.
+
+Modes:
+
+| Mode | When used | Runtime behavior |
+|---|---|---|
+| `new_frame` | New goal or materially changed objective | Create a frame, set the short plan, choose the next action |
+| `continue_frame` | User answers or advances the current goal | Update facts, missing items, plan, status, and next action |
+| `interrupt_frame` | User changes subject, cancels, or returns to a suspended frame | Apply suspend, resume, or cancel rules |
+
+The mode is an internal runtime classification, not a user-facing tool or
+workflow step. The model selects it inside the frame update.
+
+Rules:
+
+- One frame update is accepted per model step. The runtime applies the last
+  valid update in a step and discards earlier duplicates.
+- The frame control call does not count toward `agent.max_tool_calls`.
+- The update payload is limited to 4 KiB. Oversized or malformed updates are
+  rejected without changing frame state.
+- An invalid transition is rejected. The previous frame state stays valid.
+- A rejected frame update does not fail the user turn by default. The runtime
+  records a compact diagnostic and lets the normal response continue.
+- The assistant must not expose the frame plan as a questionnaire or script.
+  It writes normal conversational text.
+- On a tool-only step with no new user information, the model may omit the
+  frame update. The runtime keeps the current frame unchanged.
+- The frame engine never creates a frame for trivial one-turn requests unless
+  the request has an ongoing goal or the user defers it.
+
+### 7.6 Frame Persistence Policy
+
+Temporary frame state and durable project knowledge are different.
+
+Temporary frame state, owned by the Frame Engine:
+
+- Current missing information, next question, provisional plan, status, and
+  suspended stack.
+
+Durable knowledge, owned by the data tree through `data`:
+
+- User decisions, hardware constraints, selected technologies, requirements,
+  and important conclusions.
+
+Persistence rules:
+
+- A meaningful project or multi-step goal saves a resumable frame in RDF.
+- A small temporary request stays in session state only and is not saved as
+  a long-lived goal.
+- An explicitly deferred request saves a resumable frame.
+- A cancelled frame is archived only when it contains durable decisions.
+- A completed frame keeps its useful outcome and task references, not its
+  full working plan.
+- The data tree never stores temporary frame facts through automatic
+  mirroring. The model saves durable facts with `data` under Section 9.
+
+Each frame record in RDF keeps the frame fields, session ID, task IDs, and a
+bounded reference to the conversation range in Ogham or the CCR fold IDs that
+hold its original context. Resume rebuilds only the relevant context; it does
+not replay the whole original conversation.
+
+### 7.7 Context Compilation and Invalidation
+
+The active frame is compiled into the dynamic context layer from Section 6.
+The compiler includes:
+
+- The active frame's goal, status, known facts, missing items, next objective,
+  and short plan.
+- A brief goal list of suspended frames, bounded to a few short lines. Full
+  suspended frames are read through the VFS.
+
+The compiler does not inject every historical frame. Completed and cancelled
+frames stay out of the prompt unless the model reads them through the VFS.
+
+The frame overlay is rebuilt independently of Ogham compaction whenever:
+
+- A new goal is established.
+- A required fact is collected or a question is answered.
+- A frame is suspended or resumed.
+- A goal is completed or cancelled.
+- The plan changes in a meaningful way.
+- A task linked to the frame changes state.
+
+The latest frame context always states the current truth. Ogham keeps what
+was said. A stale frame update inside old history never overrides the current
+frame overlay.
+
+### 7.8 Relationship to Tasks and the Scheduler
+
+A frame is an intention. A task is executable work.
+
+- A frame may stay `waiting` for several turns without a task.
+- When enough information exists, the frame moves to `ready` or `executing`
+  and may create a `Request`, `Shell`, or scheduled task through the existing
+  Task runtime.
+- Every task ID created from a frame is recorded in `frame.task_ids`.
+- A frame can own several tasks. Cancelling one task does not cancel the
+  frame or its other tasks.
+- The `delegate` next action creates a bounded `Request` task as in Section
+  10 and sets the frame to `executing`. When the task finishes, the runtime
+  records the outcome and sets the frame to `active`, `ready`, `completed`,
+  or `waiting` as the subsequent frame update decides.
+- A failed task does not automatically fail the frame. The model can choose a
+  different plan or ask the user.
+- A scheduled task can reference a frame ID as its origin context, but the
+  scheduler never edits a frame directly. Only the normal frame update path
+  changes a frame.
+
+### 7.9 Events, Diagnostics, and Failure Handling
+
+- Public turn events keep the existing shape. Frame updates and rejected
+  frame transitions do not add new public event types.
+- `/runtime/diagnostics` may show frame counts, active frame ID, and the
+  last validation result. It never shows full private prompts or secrets.
+- A frame store write failure during a user turn returns `turn.failed` with
+  `persistence` when the frame update is required for correctness. If the
+  frame update is optional and the model response is complete, the runtime
+  may finish the turn and report the failure in diagnostics. The design
+  prefers the strict fail when persistence was explicitly configured as
+  required by `[frames] strict = true`.
+- A missing or unreadable frame on resume returns a clear tool error through
+  the VFS and never invents a frame.
+
+---
+
+## 8. Semantic VFS and `bash`
+
+### 8.1 VFS Tree
 
 The semantic VFS exposes a read-only view over the data tree and runtime
 views:
@@ -628,6 +1027,11 @@ views:
 │   ├── topic
 │   ├── activity
 │   ├── summary
+│   ├── frames/                (read-only Frame Engine view)
+│   │   ├── active
+│   │   ├── suspended
+│   │   ├── completed
+│   │   └── {frame_id}
 │   └── history/
 │       └── folds/            (read-only CCR recall view)
 ├── personality/
@@ -657,7 +1061,7 @@ views:
 All directories are semantic. They do not need physical directories on the
 host.
 
-### 7.2 Node Metadata
+### 8.2 Node Metadata
 
 Each VFS node has internal metadata:
 
@@ -681,7 +1085,7 @@ Built-in descriptions are seeded in RDF. The `data` tool cannot edit
 descriptions because its schema is fixed by design5. The runtime may update
 built-in descriptions on boot using a fixed catalog.
 
-### 7.3 `lsinfo`
+### 8.3 `lsinfo`
 
 `lsinfo` is a first-class bash command. It lists names, types, and short
 descriptions.
@@ -725,7 +1129,7 @@ scheduler/     Registered schedules and execution history.
 runtime/       Runtime state and diagnostics (read-only).
 ```
 
-### 7.4 Read Commands
+### 8.4 Read Commands
 
 `bash` supports the existing safe commands plus new discovery commands:
 
@@ -762,7 +1166,7 @@ Rules:
   connections.
 - `cat` on a directory fails with `is a directory`; use `lsinfo` or `ls`.
 
-### 7.5 Bash Is Read-Only for Persistent Data
+### 8.5 Bash Is Read-Only for Persistent Data
 
 The old `echo ... > /user/name.txt`, `mkdir`, `touch`, `rm`, `mv`, and `cp`
 writes are removed from `bash`. The model changes persistent data only through
@@ -775,7 +1179,7 @@ administration. The scheduler reads them but never writes them.
 This gives one write path and avoids two different update mechanisms with
 different validation and revision semantics.
 
-### 7.6 Script Execution
+### 8.6 Script Execution
 
 A shell task reads the script text from the VFS and runs it through the same
 embedded interpreter:
@@ -791,7 +1195,7 @@ embedded interpreter:
 - The interpreter does not spawn a host shell or host process.
 - Each script run has a timeout, output byte limit, and task record.
 
-### 7.7 Permissions
+### 8.7 Permissions
 
 The VFS enforces path classes:
 
@@ -804,12 +1208,12 @@ The VFS enforces path classes:
 
 ---
 
-## 8. Persistent Learning Policy
+## 9. Persistent Learning Policy
 
 The learning policy is part of the stable system prompt. It is short and uses
 the `data` schema from design5.
 
-### 8.1 When to Save
+### 9.1 When to Save
 
 The model saves information that should remain useful beyond the current
 conversation:
@@ -823,7 +1227,7 @@ conversation:
 - Stable communication preferences.
 - Important conclusions or decisions reached in the conversation.
 
-### 8.2 When Not to Save
+### 9.2 When Not to Save
 
 The model does not save:
 
@@ -833,8 +1237,10 @@ The model does not save:
 - Unverified assumptions as facts.
 - Sensitive personal information or sensitive inferences.
 - Information that only matters for the immediate reply.
+- Temporary frame state such as missing items, the next question, or a
+  provisional plan. The Frame Engine owns that state; see Section 7.6.
 
-### 8.3 Decision Procedure in the Prompt
+### 9.3 Decision Procedure in the Prompt
 
 ```text
 When new information appears:
@@ -854,7 +1260,7 @@ Never claim a value was saved until data returns ok: true.
 The model also performs a brief turn-end review: if the conversation gradually
 produced a decision or preference, it saves that value before the final reply.
 
-### 8.4 Path Selection Examples
+### 9.4 Path Selection Examples
 
 Preference:
 
@@ -886,7 +1292,7 @@ Remove an obsolete value:
 {"items": [{"op": "delete", "path": "project.old_name"}]}
 ```
 
-### 8.5 Harness Safeguards
+### 9.5 Harness Safeguards
 
 - Validate every path before commit.
 - Reject protected paths.
@@ -898,9 +1304,9 @@ Remove an obsolete value:
 
 ---
 
-## 9. `request` Tool: Bounded Delegation
+## 10. `request` Tool: Bounded Delegation
 
-### 9.1 Schema
+### 10.1 Schema
 
 Name: `request`
 
@@ -933,7 +1339,7 @@ Limits:
 - The runtime clips supplied context, tool results, and VFS excerpts.
 - Unknown model profiles fail with a clear tool error.
 
-### 9.2 Execution
+### 10.2 Execution
 
 1. Create a child `Request` task with parent task ID and cancellation token.
 2. Resolve the model profile from config.
@@ -948,9 +1354,10 @@ The delegated model does not receive the user conversation unless the harness
 explicitly includes a bounded excerpt. It does not receive unrestricted VFS
 access.
 
-### 9.3 Default Delegation Policy
+### 10.3 Default Delegation Policy
 
-- Delegated models have no tools by default.
+- Delegated models have no tools by default and never receive the `frame`
+  control output.
 - The harness controls model selection, recursion depth, token budgets, and
   summarization.
 - Default recursion depth is 1: a delegated request cannot call `request`
@@ -960,7 +1367,7 @@ access.
 - A delegated model never sends output directly to the user.
 - The outer model reviews the result and writes the final answer.
 
-### 9.4 Returned Result
+### 10.4 Returned Result
 
 The tool result is text in this shape:
 
@@ -984,7 +1391,7 @@ Merge conflict policy requires further design.
 For failure, the result contains `REQUEST: failed`, the error code, and a short
 message. The outer model may retry only within turn limits.
 
-### 9.5 Tool Events
+### 10.5 Tool Events
 
 `tool.started` uses the existing event shape. For `request`, `command` is the
 bounded task text. `tool.finished` contains the compact result or error. The
@@ -993,9 +1400,9 @@ record token usage and model profile without secrets.
 
 ---
 
-## 10. Tasks, Process Monitor, and Scheduler
+## 11. Tasks, Process Monitor, and Scheduler
 
-### 10.1 Common Task Model
+### 11.1 Common Task Model
 
 Every unit of asynchronous work is a task with an identity, lifecycle, owner,
 and cancellation mechanism.
@@ -1050,7 +1457,7 @@ still records both `Request` execution and `Schedule` origin. Each task has a
 `tokio_util::sync::CancellationToken` and a `TaskContext` with parent task ID,
 session ID, VFS handle, model handles, output capture limits, and deadline.
 
-### 10.2 Task Registry and Lifecycle
+### 11.2 Task Registry and Lifecycle
 
 The registry owns:
 
@@ -1082,7 +1489,7 @@ Rules:
 - The task history is capped by count and age. Active state is in memory;
   bounded records are also stored in RDF for `/process` and restart history.
 
-### 10.3 `ps`
+### 11.3 `ps`
 
 Syntax:
 
@@ -1125,7 +1532,7 @@ Rules:
   elapsed, stage, parent, and whether it can be cancelled.
 - Secrets, full prompts, and internal paths are not shown.
 
-### 10.4 `kill`
+### 11.4 `kill`
 
 Syntax:
 
@@ -1150,7 +1557,7 @@ Behavior:
 - Killing an already terminal task returns a clear no-op result.
 - Killing an unknown task returns an error.
 
-### 10.5 Scheduler
+### 11.5 Scheduler
 
 The scheduling engine is the `periodically` crate with Tokio integration and
 the cron feature. Its adapter is isolated behind the `schedules.manage` face.
@@ -1312,9 +1719,9 @@ it.
 
 ---
 
-## 11. Ogham Conversation Management
+## 12. Ogham Conversation Management
 
-### 11.1 Responsibilities
+### 12.1 Responsibilities
 
 Ogham manages conversation history between the runtime and the outer model:
 
@@ -1328,7 +1735,7 @@ Ogham manages conversation history between the runtime and the outer model:
 Ogham does not compile semantic context, call models, mutate RDF semantic data,
 or schedule work.
 
-### 11.2 Session Mapping
+### 12.2 Session Mapping
 
 - One `ContextSession` exists for each Talk session ID.
 - The session is created lazily when a turn starts.
@@ -1345,7 +1752,7 @@ or schedule work.
   persisted Ogham snapshot exists, it is validated against the RDF transcript
   revision before use.
 
-### 11.3 Accumulation
+### 12.3 Accumulation
 
 Accumulate in chronological order:
 
@@ -1367,7 +1774,7 @@ available. Never leave a tool result without its matching tool call in the
 outgoing message sequence. If compaction removes a call, remove its paired
 result, or replace the pair with a coherent summary.
 
-### 11.4 Thresholds
+### 12.4 Thresholds
 
 Use percentages of the usable prompt budget, not the raw model window.
 
@@ -1406,7 +1813,7 @@ Compaction policy:
   references. Errors and recent results stay.
 - Record a fold ledger entry and metrics for every compaction.
 
-### 11.5 Persistent CCR Store
+### 12.5 Persistent CCR Store
 
 The CCR store must survive a process restart if folded history must remain
 recoverable. Configure a local SQLite-backed CCR store at a path such as
@@ -1425,7 +1832,7 @@ The original is never deleted while a live folded reference exists. Retention
 defaults to `keep_all`. A configured retention limit may prune old folds only
 when no active reference points to them and the operator accepts the loss.
 
-### 11.6 CCR Recall Through VFS
+### 12.6 CCR Recall Through VFS
 
 The runtime exposes read-only recall through the VFS:
 
@@ -1440,10 +1847,23 @@ The runtime exposes read-only recall through the VFS:
 the tool output limit. A missing or expired fold returns a clear not-found
 error. The model does not need a fourth tool for recall.
 
+Frame views follow the same read-only pattern:
+
+```text
+/conversation/frames/active      active frame in compact text form
+/conversation/frames/suspended   suspended frame summaries and IDs
+/conversation/frames/completed   recent completed frames
+/conversation/frames/<id>       one full frame record
+```
+
+`lsinfo /conversation/frames` describes these views. `cat` returns frame
+text clipped by the tool output limit. `data` and `bash` cannot change a
+frame. Only the validated frame update path changes frames.
+
 CCR retrieval is not semantic memory retrieval. CCR recovers earlier
 conversation content. RDF stores accepted persistent knowledge.
 
-### 11.7 Client-History Requests
+### 12.7 Client-History Requests
 
 For canonical `messages`, native `messages`, OpenAI, and VCHP requests, the
 client owns supplied history:
@@ -1463,22 +1883,31 @@ For native `message` input and canonical `message` input:
 - Build it from the RDF transcript if needed.
 - Append the new user message and reply normally.
 
-### 11.8 Interaction with the Dynamic Overlay
+### 12.8 Interaction with the Dynamic Overlay
 
-- The dynamic overlay is compiled from the latest RDF revision for every
-  inference, including every tool step of a turn.
+- The dynamic overlay is compiled from the latest RDF revision and the latest
+  Frame Engine state for every inference, including every tool step of a turn.
 - A `data` tool call can change `conversation.topic`, `conversation.activity`,
   or `project.*`. The next tool-step inference sees the new values.
+- A frame update changes the active goal block for the next inference without
+  adding a history message.
 - The overlay is not appended to Ogham, so later compaction cannot preserve a
   stale copy as history.
 - The compiler includes the data revision in the overlay for diagnostics, not
   in the stable prefix.
+- Ogham compaction never deletes frame state. If a suspended frame references
+  a fold or message range, the reference remains valid under the CCR
+  retention rules.
+- On restart, the active frame and suspended stack load from the RDF frame
+  graph before the first inference. If the frame graph is missing a record,
+  the runtime starts without that frame and reports a diagnostic. It never
+  reconstructs a frame from old conversation text alone.
 
 ---
 
-## 12. Turn Orchestration
+## 13. Turn Orchestration
 
-### 12.1 Detailed Flow
+### 13.1 Detailed Flow
 
 1. `talkd` validates the HTTP profile, request, session ID, turn ID, and
    idempotency key using the existing shared turn table.
@@ -1489,6 +1918,8 @@ For native `message` input and canonical `message` input:
 5. Register the turn as a root `Turn` task in the task registry.
 6. For client history, create an ephemeral Ogham session; otherwise load the
    persistent session's Ogham context from snapshot/RDF transcript.
+6a. Load the session's active frame and suspended frame stack from the Frame
+   Engine state or RDF frame graph.
 7. Append the new user message to Ogham.
 8. Persist the new user message in the RDF transcript. On persistence failure,
    emit `turn.failed` with `persistence` and stop.
@@ -1496,17 +1927,26 @@ For native `message` input and canonical `message` input:
    - Check cancellation and turn deadline.
    - Check task and tool-call limits.
    - Check Ogham token usage and compact if needed.
-   - Compile the latest dynamic RDF overlay.
+   - Compile the latest dynamic RDF overlay, including the active frame and
+     suspended-goal summaries.
    - Assemble messages in cache-friendly order.
    - Enforce the hard context limit.
    - Build `LlmRequest` with model, generation options, `CacheMode::Use`,
-     and the fixed tool schema list `[bash, data, request]`.
+     the fixed action tool schema list `[bash, data, request]`, and the
+     internal `frame` control schema from Section 7.5.
 10. Stream model output to the existing `TurnEvent` stream and Ogham sink.
-11. If there are no tool calls:
+10a. If the model returned a `frame` control call, validate the mode and
+    transition, apply the frame update under the frame store write lock, and
+    rebuild the dynamic overlay for the next inference. Do not emit a public
+    tool event or store an ordinary tool message for the control call.
+10b. If a frame update fails validation, keep the previous frame state and
+    record a compact diagnostic. Continue the turn.
+11. If there are no task tool calls:
     - Append the assistant message to Ogham.
     - Persist it in the RDF transcript.
     - Emit `turn.completed` with finish reason, steps, and usage.
-12. If there are tool calls:
+12. If there are task tool calls (the `frame` control call is handled in
+    step 10a and does not count here):
     - Validate the total tool-call limit before running any call.
     - Append the assistant tool-call message to Ogham and transcript.
     - For each call in order, check cancellation/deadline, emit
@@ -1518,10 +1958,13 @@ For native `message` input and canonical `message` input:
 13. On cancel, timeout, max steps, max tool calls, model failure, or
     persistence failure, emit exactly one terminal event.
 14. On terminal completion or failure, update RDF/Ogham state as allowed,
-    finish the task record, and release the session busy flag.
+    persist the latest valid frame state when the frame persistence policy
+    requires it, finish the task record, and release the session busy flag.
+    A `delegate` frame action links the created `Request` task ID to the
+    frame before the task starts.
 15. Keep the turn replayable for the existing 60-second retention window.
 
-### 12.2 Asynchronous Tool Execution
+### 13.2 Asynchronous Tool Execution
 
 `ToolsExecute` becomes asynchronous and receives a `ToolContext`:
 
@@ -1544,6 +1987,11 @@ The dispatcher owns all three tools:
 - `data` calls the data service and returns compact JSON text.
 - `request` creates a child task and awaits the delegated model with
   cancellation.
+- The internal `frame` control call goes to the Frame Engine, never to a
+  task. It is suppressed from public events and from normal tool-message
+  history.
+- Tool calls in one model response are validated against the action tool
+  limit before execution. The frame control call is not part of that count.
 - Errors from unknown tool names or invalid arguments become failed tool
   results, not panics.
 - Tool calls in one model response run sequentially in order. Parallel tool
@@ -1551,7 +1999,7 @@ The dispatcher owns all three tools:
 - A cancellation requested during a tool call stops the tool and prevents any
   later tool call in that response from starting.
 
-### 12.3 Events and HTTP Compatibility
+### 13.3 Events and HTTP Compatibility
 
 The existing turn events remain:
 
@@ -1580,7 +2028,7 @@ Compatibility rules:
 - `healthz` keeps all current fields. It may add `data_revision` and
   `context_enabled` without removing or renaming fields.
 
-### 12.4 Failure Codes for New Features
+### 13.4 Failure Codes for New Features
 
 | Code | Meaning | Retryable |
 |---|---|---|
@@ -1596,15 +2044,18 @@ model loop require the turn to stop.
 
 ---
 
-## 13. Persistence and Storage Layout
+## 14. Persistence and Storage Layout
 
-### 13.1 RDF Graphs
+### 14.1 RDF Graphs
 
 Retain the current `GraphEngine` and graph naming. Add dedicated graph names
 for new data:
 
 - Semantic data tree graph: data nodes, values, types, descriptions, paths,
   update revisions.
+- Frame graph: frame records, status, known facts, missing items, next
+  action, plan, task links, session links, bounded conversation/CCR
+  references, and archive records.
 - Session graph: existing sessions, messages, tool messages, transcripts.
 - Task history graph: bounded task records, schedule entries, execution
   history.
@@ -1614,18 +2065,19 @@ No new independent database replaces the RDF store. Cubecast already uses the
 Oxigraph engine; the design uses the existing backend rather than adding a
 second RDF library.
 
-### 13.2 Ogham CCR Path
+### 14.2 Ogham CCR Path
 
 The CCR store is local persistent storage, for example
 `data/talk/context/ccr.sqlite`. It is configured under `[storage]`. It is not
 a second semantic knowledge store.
 
-### 13.3 Startup Checks
+### 14.3 Startup Checks
 
 Boot fails when:
 
 - The RDF store cannot open or is unreadable.
 - Required data-tree roots cannot be seeded.
+- The frame graph cannot open or a persisted frame record is malformed.
 - Required plugin faces are missing.
 - The CCR store cannot open when context management is enabled.
 - Any enabled schedule has an invalid persisted definition. The error names
@@ -1633,9 +2085,11 @@ Boot fails when:
 
 Boot does not call the LLM.
 
-### 13.4 Restart Behavior
+### 14.4 Restart Behavior
 
 - Data tree values and revisions persist.
+- Frame records, active frame, and suspended stack persist and load before
+  the first inference.
 - Sessions and transcripts persist.
 - Ogham sessions hydrate from RDF transcript plus persisted fold state.
 - CCR originals remain available.
@@ -1647,12 +2101,12 @@ Boot does not call the LLM.
 
 ---
 
-## 14. Configuration
+## 15. Configuration
 
 Keep the current sections and keys where possible. Extend
 `config/talk.toml` with new sections. All sections reject unknown keys.
 
-### 14.1 Existing Sections
+### 15.1 Existing Sections
 
 Retain:
 
@@ -1673,7 +2127,7 @@ They apply only when `[context] enabled = false`. With context enabled, Ogham
 budgets govern conversation history. When disabled, the old flat trimming
 behavior remains with these two values.
 
-### 14.2 New `[context]` Section
+### 15.2 New `[context]` Section
 
 ```toml
 [context]
@@ -1700,7 +2154,32 @@ Validation:
   the model's known context window when configured.
 - `ccr_path` is required when `reversible = true`.
 
-### 14.3 New `[data]` Section
+### 15.3 New `[frames]` Section
+
+```toml
+[frames]
+enabled = true
+max_suspended = 8
+max_known = 32
+max_missing = 32
+max_plan = 8
+max_goal_chars = 512
+max_update_bytes = 4096
+persist_suspended = true
+archive_completed = true
+completed_retention_seconds = 2592000
+strict = false
+```
+
+Validation:
+
+- `max_suspended` is 0 to 32. Zero disables the suspended stack.
+- `max_known`, `max_missing`, and `max_plan` are positive and bounded.
+- `max_update_bytes` is at least 256 and at most 16384.
+- `completed_retention_seconds` is above zero.
+- `strict = true` makes a required frame persistence failure fail the turn.
+
+### 15.4 New `[data]` Section
 
 ```toml
 [data]
@@ -1717,7 +2196,7 @@ allowed_roots = [
 Validation rejects an empty root list, unknown or overlapping roots, and
 values above hard maximums. Protected roots are always denied even if listed.
 
-### 14.4 New `[request]` Section and Model Profiles
+### 15.5 New `[request]` Section and Model Profiles
 
 `[llm]` and `[llm.openai]` define the default outer profile. Optional named
 profiles are added under `[models.<name>]` with the same fields as the
@@ -1741,7 +2220,7 @@ allow_tools = false
 - `timeout_seconds` must be above zero.
 - `model` must name an existing profile.
 
-### 14.5 New `[tasks]` Section
+### 15.6 New `[tasks]` Section
 
 ```toml
 [tasks]
@@ -1753,7 +2232,7 @@ history_max_entries = 1024
 ps_scope = "session"
 ```
 
-### 14.6 New `[scheduler]` Section
+### 15.7 New `[scheduler]` Section
 
 ```toml
 [scheduler]
@@ -1769,24 +2248,27 @@ max_history_per_schedule = 100
 - When `scheduler.enabled = false`, `sched` commands return a clear disabled
   error and no schedules load.
 
-### 14.7 Prompt File
+### 15.8 Prompt File
 
 `prompt.path` remains the source of the stable instruction template. Boot
 fails if the file is missing, empty, or lacks required named sections
-(`identity`, `persistent data`, `discovery`, `delegation`, `tools`). The
-compiler fills identity placeholders and inserts stable policy blocks.
+(`identity`, `conversational planning`, `persistent data`, `discovery`,
+`delegation`, `tools`). The compiler fills identity placeholders and inserts
+stable policy blocks.
 
 ---
 
-## 15. Crate, Plugin, and Module Changes
+## 16. Crate, Plugin, and Module Changes
 
-### 15.1 `talk-pack`
+### 16.1 `talk-pack`
 
 Keep existing faces and add:
 
 - `DataStore`: read tree, batch apply, revision, snapshot.
 - `ContextManage`: load/save session context, push message, compact,
   assemble messages, recall fold.
+- `FramesManage`: load/apply/validate frames, active frame, suspended stack,
+  frame persistence, frame views.
 - `TasksManage`: create/update/query/cancel tasks.
 - `SchedulesManage`: add/list/show/cancel schedules and run scheduler adapter.
 
@@ -1810,6 +2292,14 @@ talk/crates/talk-pack/src/
 │   ├── budget.rs       # Thresholds and token budget
 │   ├── ccr.rs          # Persistent CCR store and recall
 │   └── hydrate.rs      # Rebuild from RDF transcript
+├── conversation/
+│   ├── mod.rs          # FramesManage face and service
+│   ├── frame.rs        # ConversationFrame and value types
+│   ├── planner.rs      # Compact frame update parsing and planning modes
+│   ├── transitions.rs  # Lifecycle and stack transition validation
+│   ├── manager.rs      # Active frame, suspended stack, task links
+│   ├── questions.rs    # Missing items and next-action helpers
+│   └── store.rs        # RDF frame graph persistence and archive
 ├── tools/
 │   ├── mod.rs          # Tool registry and dispatcher
 │   ├── bash.rs         # Read-only semantic VFS commands
@@ -1839,35 +2329,39 @@ The existing `prompt.rs`, `vfs.rs`, `bash.rs`, and `agent.rs` are reworked or
 replaced by these modules. Existing public faces needed by `talkd` and tests
 remain stable.
 
-### 15.2 Plugin Pack
+### 16.2 Plugin Pack
 
 Extend `talk_core_pack` with order-correct plugins so each provider is live
 before consumers:
 
-1. `talk-rdf` provides identity, conversation history, and data storage.
+1. `talk-rdf` provides identity, conversation history, data storage, and
+   frame storage.
 2. `talk-context` provides `context.manage` and uses history/RDF.
-3. `talk-vfs` provides files and discovery over data/history/context/tasks.
-4. `talk-tools` provides the tool dispatcher over data, VFS, request, and task
-   faces.
-5. `talk-tasks` provides task registry, process commands, and shell tasks.
-6. `talk-scheduler` provides schedule management over tasks and RDF.
-7. `talk-request` provides delegated model profiles and request execution.
-8. `talk-prompt` provides the compiler over data and context.
-9. `talk-llm` provides the outer LLM face.
-10. `talk-loop` provides the turn agent over prompt, LLM, tools, context, and
-    history.
+3. `talk-frames` provides `frames.manage` over RDF and session state.
+4. `talk-vfs` provides files and discovery over data/history/context/frames/
+   tasks.
+5. `talk-tools` provides the tool dispatcher over data, VFS, request, frame
+   control, and task faces.
+6. `talk-tasks` provides task registry, process commands, and shell tasks.
+7. `talk-scheduler` provides schedule management over tasks and RDF.
+8. `talk-request` provides delegated model profiles and request execution.
+9. `talk-prompt` provides the compiler over data, context, and frames.
+10. `talk-llm` provides the outer LLM face.
+11. `talk-loop` provides the turn agent over prompt, LLM, tools, context,
+    frames, and history.
 
-`CORE_BINDINGS` adds `data.store`, `context.manage`, `tasks.manage`, and
-`schedules.manage`. Boot still fails on any missing required face.
+`CORE_BINDINGS` adds `data.store`, `context.manage`, `frames.manage`,
+`tasks.manage`, and `schedules.manage`. Boot still fails on any missing
+required face.
 
-### 15.3 `talk-protocol`
+### 16.3 `talk-protocol`
 
 Keep the protocol version and existing schemas unchanged. Add only
 `context_too_large` normalization and status mapping. Tool event names and
 event field names stay unchanged. Client-side validation in `talk-cli` stays
 valid.
 
-### 15.4 `talkd`
+### 16.4 `talkd`
 
 `AppState` holds the runtime plus the task registry and scheduler handle. On
 shutdown and `Drop`, it cancels active turns, cancels active tool tasks, stops
@@ -1877,7 +2371,7 @@ The turn worker uses the new asynchronous tool dispatcher and Ogham-aware
 agent loop. The existing `TurnState`, replay buffer, SSE adapters, idempotency,
 and cancellation by request ID remain.
 
-### 15.5 Dependencies
+### 16.5 Dependencies
 
 Add to the workspace/talk crates:
 
@@ -1894,9 +2388,9 @@ silently fall back to memory when persistence was configured.
 
 ---
 
-## 16. Security, Limits, and Failure Handling
+## 17. Security, Limits, and Failure Handling
 
-### 16.1 Security Rules
+### 17.1 Security Rules
 
 - No host shell execution. Scripts and bash run only on the semantic VFS.
 - No network access from bash or scripts.
@@ -1904,6 +2398,8 @@ silently fall back to memory when persistence was configured.
 - No arbitrary model hosts from the `request` tool. Model profiles come only
   from config.
 - Protected data paths and internal RDF metadata are denied.
+- Frames are protected runtime state. The model changes them only through
+  the validated frame control output, never through `data` or `bash`.
 - Secrets are never included in prompts, public health responses, tool events,
   task records, or diagnostics.
 - RDF queries run in a read-only public view and cannot construct graphs or
@@ -1912,10 +2408,12 @@ silently fall back to memory when persistence was configured.
 - Scheduler and request tasks respect the same scope and cancellation rules as
   other tasks.
 
-### 16.2 Resource Limits
+### 17.2 Resource Limits
 
 - Message size: existing 32 KiB per message and 256 KiB client history.
 - Data item count, path size, value size, and batch size: Section 5.1.
+- Frame goal, known items, missing items, plan length, stack size, update
+  bytes, and archive retention: Section 7.2 and `[frames]`.
 - Bash command: 512 bytes.
 - Tool output: `agent.tool_output_bytes`.
 - Model steps: `agent.max_steps`.
@@ -1925,10 +2423,11 @@ silently fall back to memory when persistence was configured.
 - Active schedules: `tasks.max_schedules`.
 - Context prompt: hard token limit; fail closed.
 - Script output and runtime: `tool_output_bytes` and shell timeout.
-- Delegated request input, output, tokens, and timeout: Section 9 and config.
+- Delegated request input, output, tokens, and timeout: Section 10 and config.
+- Frame update payload: 4 KiB per model step; one accepted update per step.
 - Event replay: existing 4096-event buffer and 60-second retention.
 
-### 16.3 Failure Behavior
+### 17.3 Failure Behavior
 
 - Failed `data` validation returns a tool error. No partial commit.
 - RDF write failure during commit rolls back and returns a tool error with
@@ -1944,13 +2443,25 @@ silently fall back to memory when persistence was configured.
 - Schedule storage corruption fails boot with the schedule ID.
 - Missing CCR entry for a live fold reference fails recall with a clear error
   and does not corrupt the conversation.
+- An invalid frame transition is rejected and leaves the previous frame
+  state intact. It does not create a task, write data, or corrupt history.
+- A frame store write failure follows Section 7.9: strict mode fails the turn
+  with `persistence`; non-strict mode records the failure in diagnostics.
 
-### 16.4 Invariants
+### 17.4 Invariants
 
 - There is exactly one successful write path to persistent data: `data`.
 - A batch commits all items or none.
 - Protected paths never change through the model.
 - RDF is authoritative; Ogham summaries never override RDF values.
+- One session has at most one active primary frame, and suspended frames are
+  bounded and never silently dropped.
+- A frame is an intention, not a task. A task failure never silently cancels
+  a frame, and a frame never bypasses task limits, cancellation, or scope.
+- The current frame state comes only from the validated frame store, never
+  from stale conversation text or an old frame update in history.
+- Temporary frame state is not written to the durable data tree unless the
+  model saves a durable fact through `data`.
 - The latest dynamic context always reflects the current RDF revision before
   each inference.
 - The stable prompt prefix is byte-identical unless stable inputs change.
@@ -1963,38 +2474,322 @@ silently fall back to memory when persistence was configured.
 
 ---
 
-## 17. Verification Contracts
+## 18. Verification Contracts
 
 The design is satisfied when these observable contracts hold:
 
-- **Data batch contract:** `items` accepts `set` and `delete`; a bad item
+- **C01 — Data batch contract:** `items` accepts `set` and `delete`; a bad item
   commits nothing and returns `ok: false`, `failed_index`, and `path`.
   Protected path writes fail. Setting a path creates intermediate directories.
   Deleting a non-empty directory fails.
-- **Persistence contract:** data values, sessions, transcripts, schedule
+- **C02 — Persistence contract:** data values, sessions, transcripts, schedule
   definitions, and bounded task history survive restart. Reopening the graph
   produces the same paths and revision.
-- **Prompt contract:** the stable part is unchanged across turns with no
+- **C03 — Prompt contract:** the stable part is unchanged across turns with no
   stable-data change. A topic change changes only the dynamic overlay. No
   timestamps or request IDs appear in the stable prefix.
-- **Context contract:** Ogham accumulates user, assistant, and tool messages;
+- **C04 — Context contract:** Ogham accumulates user, assistant, and tool messages;
   compaction runs at thresholds; latest user message and tool errors survive;
   folded originals are retrievable through `/conversation/history`; hard
   limits fail closed.
-- **VFS contract:** `lsinfo` lists names, types, and descriptions with output
+- **C05 — VFS contract:** `lsinfo` lists names, types, and descriptions with output
   caps; `cat` reads values and projects files; write commands are denied;
   session transcripts remain readable; model data changes appear in the VFS.
-- **Tool contract:** the model receives exactly `bash`, `data`, and `request`
-  in a fixed order. Bash cannot write persistent data. `data` uses only the
-  design5 structure. Request output is bounded and returned only to the outer
-  model.
-- **Task and scheduler contract:** `ps` shows active and completed tasks;
+- **C06 — Frame contract:** a new goal creates or updates one active frame; a user
+  answer updates known/missing/plan and chooses the next action; a topic
+  change suspends instead of cancelling when the goal still has value; resume
+  restores the suspended frame; completion and cancellation are terminal.
+  Invalid transitions leave state unchanged. The active frame appears in the
+  dynamic overlay, suspended frames appear read-only under
+  `/conversation/frames`, frames survive restart, and the frame control call
+  emits no public tool event or normal tool message.
+- **C07 — Tool contract:** the model receives the action tools `bash`, `data`, and
+  `request` in a fixed order, plus the internal `frame` control output.
+  Bash cannot write persistent data. `data` uses only the design5 structure.
+  Request output is bounded and returned only to the outer model. The frame
+  control output is not visible as a public tool event.
+- **C08 — Task and scheduler contract:** `ps` shows active and completed tasks;
   parent cancellation reaches children; protected tasks cannot be killed;
   schedules persist, reload, compute next runs, and follow overlap and missed
   policies; `.sh` and `.txt` targets execute as their task kinds.
-- **Protocol contract:** canonical, native, OpenAI, and VCHP tests pass with
+- **C09 — Protocol contract:** canonical, native, OpenAI, and VCHP tests pass with
   tool events suppressed where required. Existing SSE replay, cancellation,
   and idempotency behavior is unchanged.
-- **Security contract:** no command reaches the host shell, host filesystem,
+- **C10 — Security contract:** no command reaches the host shell, host filesystem,
   or arbitrary network. Protected graphs and secrets are not exposed through
   tools, events, health, or diagnostics.
+
+---
+
+## 19. Testing Framework
+
+### 19.1 Purpose
+
+The build must show that each subsystem works as the user would expect, not
+only that modules compile. Tests use user-visible behavior: prompts sent to a
+scripted model, tool outputs, HTTP streams, files in the semantic VFS, stored
+data after restart, and task or schedule results.
+
+A test belongs to the build gate only when it:
+
+- Runs through `cargo test` with no external network or external model.
+- Uses a temporary store and a scripted model.
+- Checks the same contract that the design promises.
+- Has strict assertions and no silent skip.
+- Fails when the promised behavior is removed.
+
+### 19.2 Build-Time Gate
+
+The required gate is:
+
+```text
+cargo test --workspace --all-targets
+cargo build -p talkd -p talk-cli
+python3 talk/test_contracts.py
+python3 talk/test_protocol.py
+```
+
+Rules:
+
+- `cargo test --workspace --all-targets` runs every unit, component, and
+  black-box test.
+- `talk/test_contracts.py` reads `talk/test-contracts.toml` and fails if any
+  required contract ID has no matching non-ignored test.
+- `talk/test_protocol.py` keeps the existing raw-HTTP smoke check over the
+  real `talkd` binary and the canonical, native, OpenAI, and VCHP profiles.
+- Required tests must not use `#[ignore]`, `#[should_panic]` without a
+  contract check, or a test that only checks a mock call count.
+- A test can use a longer timeout for restart or scheduler work, but it must
+  wait on an observable condition, not a fixed sleep.
+- The gate stops on the first failing test or script.
+- The optional interactive TUI check is not part of the build gate. A headless
+  adapter test covers its protocol path.
+
+### 19.3 Test Layers
+
+| Layer | Lives in | Uses | Proves |
+|---|---|---|---|
+| Unit | Module `#[cfg(test)]` | Pure types, parsers, state machines | Rules such as path syntax, transitions, budget math, schedule parsing |
+| Component | `talk-pack/tests/` | Real temporary RDF store, Ogham CCR, data service, prompt compiler, testkit | One subsystem behaves correctly without HTTP |
+| Black-box server | `talkd/tests/` | Real `talkd` on an ephemeral loopback port, raw HTTP, scripted model | The user sees correct streams, tool calls, errors, and persisted results |
+| Process restart | `talkd/tests/` | Start, stop, and start a second server over the same temporary storage | Data, frames, sessions, schedules, and task history survive restart |
+| Protocol smoke | `talk/test_protocol.py` | Built `talkd` binary, fake socket model server | The four existing HTTP profiles stay compatible |
+| Contract manifest | `talk/test_contracts.py` | `talk/test-contracts.toml`, `cargo test -- --list` | Every promised contract has a real build-time test |
+
+Tests stay inside these layers. A subsystem rule is first tested at its lowest
+layer. A user-facing flow gets one black-box test at the server layer. The
+same behavior does not need duplicate tests at every layer.
+
+### 19.4 Testkit and Fixtures
+
+Add `talk/crates/talk-testkit` as a test-only library crate. Other crates use
+it through `[dev-dependencies]`. It provides:
+
+```text
+talk/crates/talk-testkit/src/
+├── lib.rs
+├── server.rs       # TestServer start/stop, ephemeral port, temp storage
+├── fake_llm.rs     # Scripted model replies, tool calls, streaming chunks
+├── http.rs         # Raw canonical, native, OpenAI, and VCHP requests
+├── events.rs       # Parse SSE, collect events, assert one terminal event
+├── store.rs        # Temp RDF/CCR directories and reopen helpers
+├── clock.rs        # Controlled time for scheduler and task tests
+├── faults.rs       # Injected RDF, persistence, model, and timeout failures
+└── snapshot.rs     # Normalized golden files for prompts and events
+```
+
+Fixture rules:
+
+- **Scripted model.** The fake model is an in-process or loopback server. A
+  test gives it an ordered script of replies. A reply can contain text, one
+  or more tool calls including the internal `frame` control, stream delays,
+  an error status, a broken stream, or no response. The fake model records
+  each request: messages, tool schemas, order, cache mode, model name, and
+  limits. Tests assert on that record when the contract is about the prompt.
+- **Temporary storage.** Each test gets a fresh temporary directory for RDF
+  and CCR. No test reads or writes the project's real `data/` directory.
+- **Reopen helper.** A restart test drops the first server, keeps the temp
+  directory, starts a second server, and checks the same session, data path,
+  frame, or schedule.
+- **Controlled clock.** Scheduler tests use a clock that advances on demand.
+  A test must not wait for a real cron minute. Manual trigger and missed-run
+  checks use the same clock.
+- **Fault injection.** The testkit can fail the next RDF commit, fail CCR open,
+  return a model HTTP error, close a stream early, hold a task, or expire a
+  deadline. The server must show the documented error and must not corrupt
+  stored state.
+- **Event assertions.** Each stream is checked for event order, exactly one
+  terminal event, no tool event where the profile suppresses it, and no secret
+  content.
+- **Golden files.** Prompt and event snapshots replace IDs, timestamps, temp
+  paths, and revision values with stable placeholders before comparison.
+  Tests compare semantic sections, not unstable random values.
+- **Parallel safety.** Tests never bind a fixed port. They never share a temp
+  directory or a global mutable fixture.
+
+### 19.5 Required Behavior Scenarios
+
+Every row below is a required suite. The manifest maps each test name to its
+contract ID and behavior name so the build can verify coverage.
+
+#### Data and Learning (C01, C02, C09)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C01 data_set_creates_paths` | A valid batch sets values; later reads show the values in their paths. |
+| `C01 data_batch_is_atomic` | A batch with one bad item changes nothing and returns the failing index and path. |
+| `C01 data_protected_path_denied` | A write to `runtime.*` or `conversation.frames.*` fails and changes nothing. |
+| `C01 data_directory_rules` | `set` creates parents, replaces a value, rejects a directory, and `delete` rejects a non-empty directory. |
+| `C01 data_value_limits` | Oversized value, too many items, and unknown fields fail with a clear tool error. |
+| `C09 data_tool_event_shape` | Canonical stream shows a compact tool summary; OpenAI and VCHP streams show no tool event. |
+| `C02 data_survives_restart` | After restart, the same path has the same value and revision. |
+| `C01 learning_prompt_guides_save` | The stable prompt contains the learning rules; a scripted model saves a decision through `data` and reads it back in a later turn. |
+
+#### Prompt and Context (C03, C04)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C03 stable_prefix_unchanged` | Two turns with no stable change send a byte-identical stable prefix; a topic change changes only the dynamic overlay. |
+| `C03 dynamic_overlay_has_live_values` | After `data` changes `conversation.topic` during a turn, the next tool step sees the new topic. |
+| `C03 prompt_has_no_unstable_values` | No timestamp, request ID, or revision appears in the stable prefix. |
+| `C04 context_compaction_at_threshold` | A long scripted conversation compacts at the configured threshold, keeps the latest user message and tool errors, and continues. |
+| `C04 context_hard_limit_fails_closed` | When compaction cannot fit the prompt, the turn fails with `context_too_large` and the fake model receives no oversized request. |
+| `C04 context_recall_fold` | A folded original can be read through `/conversation/history/folds/<id>` and matches the removed content. |
+| `C04 context_tool_pair_integrity` | Compaction never leaves a tool result without its matching tool call. |
+| `C09 client_history_not_rewritten` | A client-history turn uses the supplied history for that turn but does not add old supplied messages to the stored transcript. |
+
+#### Frames (C06)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C06 frame_new_goal_sets_active` | A multi-step request creates one active frame and shows its goal, missing items, and next action in the dynamic overlay. |
+| `C06 frame_answer_advances` | A user answer updates known/missing/plan and changes the next action; no repeated question is asked. |
+| `C06 frame_topic_change_suspends` | An unrelated question suspends the old frame instead of cancelling it; the suspended goal appears through `/conversation/frames`. |
+| `C06 frame_resume_restores` | Returning to the suspended goal reactivates it with its known facts and plan intact. |
+| `C06 frame_complete_and_cancel_terminal` | Completed and cancelled frames cannot return to active; cancelled durable facts remain readable in the data tree. |
+| `C06 frame_invalid_transition_is_safe` | A skipped-status or malformed frame update leaves the previous frame intact and does not fail a valid reply. |
+| `C06 frame_control_is_hidden` | The `frame` control output causes no public tool event and no ordinary tool message in the transcript. |
+| `C06 frame_survives_restart` | The active frame and suspended stack load after restart before the first inference. |
+| `C06 frame_links_task` | A `delegate` frame action creates a `Request` task and records its task ID on the frame. |
+
+#### VFS and Tools (C05, C07)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C05 vfs_lsinfo_descriptions_and_caps` | `lsinfo` shows names, types, and descriptions; a large directory ends with the truncation marker. |
+| `C05 vfs_cat_and_projection` | `cat` reads a data value, follows the name alias, and returns the generated profile and transcript projections. |
+| `C05 vfs_writes_are_denied` | Shell redirection and write commands fail and change no data. |
+| `C05 vfs_data_changes_are_visible` | A value changed by `data` appears in the VFS at the mapped path. |
+| `C07 tool_list_is_fixed` | The fake model receives `bash`, `data`, `request` in that fixed order, plus the internal `frame` control. |
+| `C07 request_delegates_bounded` | A `request` call runs a child task against the selected model profile, returns a clipped result to the outer model only, and records success or a clear failure. |
+| `C07 request_depth_limit` | A delegated model cannot call `request` past the configured depth and never receives `data`. |
+| `C07 script_interpreter_rules` | A `.sh` task runs allowed read commands, emits task stdout, rejects redirection and forbidden commands, and records a task. |
+
+#### Tasks and Scheduler (C08)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C08 ps_and_kill` | `ps` shows active tasks; `kill` cancels a turn, a child request, and a shell task; protected tasks reject kill. |
+| `C08 parent_cancel_reaches_children` | Cancelling a turn cancels its request and shell children and discards late output. |
+| `C08 schedule_runs_on_controlled_clock` | A cron schedule fires once when the controlled clock reaches its time, creates a task with schedule origin, and records history. |
+| `C08 schedule_overlap_and_missed_policy` | Overlap and missed-run policy match config, and a missed run is recorded under the chosen policy. |
+| `C08 schedule_survives_restart` | A schedule reloads after restart and computes the next run; a malformed persisted schedule fails boot with its ID. |
+| `C08 task_restart_marks_interrupted` | A task that was running at stop becomes `Interrupted` after restart. |
+
+#### Protocol, Client, and Compatibility (C09)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C09 canonical_stream_contract` | Canonical responses emit valid ordered events with one terminal event and valid IDs. |
+| `C09 native_replay_and_cancel` | Native sessions replay after `Last-Event-ID`, send heartbeats, and cancel by request ID. |
+| `C09 openai_vchp_suppress_tools` | OpenAI and VCHP responses contain text events only in their existing shapes. |
+| `C09 idempotency_replays_once` | Repeating a turn with the same idempotency key returns the original result and does not run the model twice. |
+| `C09 talk_cli_adapter_roundtrip` | The loopback adapter and canonical client complete a turn and cancel active work on disconnect. |
+| `C09 healthz_fields` | `/healthz` keeps all existing fields and only adds new optional fields. |
+
+#### Persistence, Restart, and Recovery (C02, C04, C06, C08)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C02 full_restart_preserves_state` | Data, frames, sessions, transcripts, schedules, and bounded task history are the same after restart. |
+| `C02 ogham_hydrates_from_transcript` | With a persisted CCR store, a session rebuilds its active context and can still recall folded originals. |
+| `C02 missing_ccr_entry_is_clear_error` | Recall of a missing fold returns a clear error and does not corrupt the conversation. |
+
+#### Security and Failure Handling (C10)
+
+| Scenario | User-visible expectation |
+|---|---|
+| `C10 no_host_access` | Bash and script commands cannot reach the host shell, host files, or network; unknown commands and injection syntax fail. |
+| `C10 secrets_not_exposed` | Secrets from model config never appear in prompts, events, health, task records, or diagnostics. |
+| `C10 protected_data_not_exposed` | RDF queries, VFS reads, and errors do not reveal protected internal metadata or hidden graphs. |
+| `C10 rdf_commit_failure_rolls_back` | An injected RDF commit failure leaves old values and revision intact and returns a failure. |
+| `C10 strict_frame_failure_reports_persistence` | In strict frame mode, an injected frame write failure fails the turn with `persistence`. |
+| `C10 model_errors_and_timeouts` | Model errors, early stream close, and tool timeouts produce one clear terminal event and no partial success. |
+
+### 19.6 Contract Manifest and Traceability
+
+`talk/test-contracts.toml` lists every contract and required test filter:
+
+```toml
+[contracts.C01]
+name = "data batch contract"
+tests = ["data_set_creates_paths", "data_batch_is_atomic", "data_directory_rules"]
+
+[contracts.C06]
+name = "frame contract"
+tests = ["frame_new_goal_sets_active", "frame_topic_change_suspends", "frame_resume_restores"]
+
+[contracts.C10]
+name = "security contract"
+tests = ["no_host_access", "secrets_not_exposed", "protected_data_not_exposed"]
+```
+
+The manifest includes C01 through C10. `talk/test_contracts.py` runs
+`cargo test --workspace --all-targets -- --list --format terse`, checks that
+every listed test exists and is not ignored, and fails when any contract list
+is empty or a listed test is missing. A contract change in this design must
+update the manifest and the matching tests in the same change.
+
+Traceability rules:
+
+- Each contract ID in Section 18 appears in the manifest and in at least one
+  behavior scenario.
+- A test named for a contract checks that contract. It does not pass when the
+  feature is absent.
+- Tests use public or plugin faces where possible, so a refactor inside a
+  module does not remove the user-visible check.
+- A new subsystem or changed promise adds a scenario, a manifest entry, and a
+  contract row before it is considered complete.
+
+### 19.7 Test Data and Isolation Rules
+
+- Use small deterministic fixtures: names such as `Mike`, `Aisling`,
+  `project.topic`, and a fixed trip-planning frame.
+- Never call a real model, real clock, real scheduler service, or the public
+  network in a required test.
+- Never depend on test order or shared global state.
+- Prefer assertions on observable output and stored state over private fields.
+- Each test owns its process or server. A restart test uses the same temporary
+  storage twice and no other test shares it.
+- A failing test message names the contract ID, the input, and the observed
+  result. It does not print secrets or full private prompts.
+- The build gate treats a missing test, an ignored test, or an empty contract
+  list as a failure, not a warning.
+
+### 19.8 Build-Time Evidence
+
+At the end of the gate, the build has all of these:
+
+- Passing unit tests for path rules, frame transitions, budget math, schedule
+  parsing, and tool argument validation.
+- Passing component tests for data, VFS, prompt compilation, Ogham context,
+  frames, tasks, scheduler, and request execution.
+- Passing black-box and restart tests through the real `talkd` server for the
+  user-visible flows above.
+- Zero required tests skipped or ignored.
+- A contract report that shows C01 through C10 each covered by named tests.
+- The existing protocol smoke check passing for all four HTTP profiles.
+
+A green gate means the documented contracts hold for a user. It does not
+prove the optional TUI interaction or a real provider's cache behavior; those
+remain outside the required build gate.
