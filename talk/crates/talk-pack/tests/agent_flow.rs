@@ -20,6 +20,11 @@ use talk_pack::{
 #[derive(Debug, Clone)]
 enum FakeStep {
     ToolCall { id: String, command: String },
+    ToolCallNamed {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     ToolCalls { calls: Vec<(String, String)> },
     Text { parts: Vec<String> },
     TextAndToolCall { text: String, id: String, command: String },
@@ -56,13 +61,17 @@ fn sse_frame(value: Value) -> String {
 }
 
 fn tool_call_delta(index: usize, id: &str, command: &str) -> Value {
+    tool_call_named_delta(index, id, "bash", &json!({"command": command}).to_string())
+}
+
+fn tool_call_named_delta(index: usize, id: &str, name: &str, arguments: &str) -> Value {
     json!({
         "index": index,
         "id": id,
         "type": "function",
         "function": {
-            "name": "bash",
-            "arguments": json!({"command": command}).to_string()
+            "name": name,
+            "arguments": arguments
         }
     })
 }
@@ -73,6 +82,27 @@ fn sse_for(step: &FakeStep) -> String {
             let mut out = sse_frame(json!({
                 "choices": [{
                     "delta": {"tool_calls": [tool_call_delta(0, id, command)]},
+                    "finish_reason": null
+                }]
+            }));
+            out.push_str(&sse_frame(json!({
+                "choices": [{
+                    "delta": {},
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 7}
+            })));
+            out.push_str("data: [DONE]\n\n");
+            out
+        }
+        FakeStep::ToolCallNamed {
+            id,
+            name,
+            arguments,
+        } => {
+            let mut out = sse_frame(json!({
+                "choices": [{
+                    "delta": {"tool_calls": [tool_call_named_delta(0, id, name, arguments)]},
                     "finish_reason": null
                 }]
             }));
@@ -221,6 +251,7 @@ fn test_config(dir: &Path, host: &str) -> TalkConfig {
     .unwrap();
     let mut config: TalkConfig = toml::from_str(&raw).unwrap();
     config.storage.graph_path = dir.join("graph");
+    config.context.ccr_path = dir.join("ccr.sqlite");
     config.prompt.path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../talk/prompts/system.md");
     config.llm.openai.host = host.to_string();
@@ -249,9 +280,11 @@ fn failed_code(events: &[TurnEvent]) -> Option<String> {
 #[tokio::test]
 async fn bash_write_persists_name_transcript_and_later_turn_reads_it() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is in /user/name.txt.".into()],
@@ -304,8 +337,8 @@ async fn bash_write_persists_name_transcript_and_later_turn_reads_it() {
         tool_started,
         Some((
             "call-write".into(),
-            "bash".into(),
-            "echo 'Ada' > /user/name.txt".into()
+            "data".into(),
+            "data: 1 items".into()
         ))
     );
     assert!(events.iter().any(|event| matches!(
@@ -450,9 +483,11 @@ async fn reasoning_text_is_not_forwarded_to_events() {
 
 #[tokio::test]
 async fn max_steps_limit_ends_turn_failed() {
-    let fake = start_fake(vec![FakeStep::ToolCall {
+    let fake = start_fake(vec![FakeStep::ToolCallNamed {
         id: "call-1".into(),
-        command: "echo 'Ada' > /user/name.txt".into(),
+        name: "data".into(),
+        arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+            .to_string(),
     }])
     .await;
     let dir = tempfile::tempdir().unwrap();
@@ -473,8 +508,8 @@ async fn max_steps_limit_ends_turn_failed() {
 async fn max_tool_calls_limit_fails_before_tool_execution() {
     let fake = start_fake(vec![FakeStep::ToolCalls {
         calls: vec![
-            ("call-a".into(), "echo 'Ada' > /user/name.txt".into()),
-            ("call-b".into(), "echo 'Grace' > /user/name.txt".into()),
+            ("call-a".into(), "cat /user/name.txt".into()),
+            ("call-b".into(), "cat /user/name.txt".into()),
         ],
     }])
     .await;

@@ -18,6 +18,20 @@ pub enum TalkError {
     Runtime(String),
     #[error("invalid name: {0}")]
     InvalidName(String),
+    #[error("data: {0}")]
+    Data(String),
+    #[error("context: {0}")]
+    Context(String),
+    #[error("context too large: {0}")]
+    ContextTooLarge(String),
+    #[error("frame: {0}")]
+    Frame(String),
+    #[error("task: {0}")]
+    Task(String),
+    #[error("schedule: {0}")]
+    Schedule(String),
+    #[error("persistence: {0}")]
+    Persistence(String),
     #[error("not found: {0}")]
     NotFound(String),
 }

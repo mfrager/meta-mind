@@ -67,7 +67,13 @@ members = [
     "talk/crates/talk-pack",
     "talk/crates/talkd",
     "talk/crates/talk-cli",
+    "talk/crates/talk-testkit",
 ]
+
+# Limit memory use in dev and test builds: no debug info, smaller codegen units.
+[profile.dev]
+debug = 0
+codegen-units = 256
 
 [workspace.package]
 version = "0.1.0"
@@ -78,9 +84,14 @@ publish = false
 
 [workspace.dependencies]
 # --- shared async/runtime ---
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "net", "io-util", "io-std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "net", "io-util", "io-std", "test-util", "signal"] }
 tokio-util = { version = "0.7" }
 futures = "0.3"
+periodically = { version = "0.2", default-features = false, features = ["tokio", "cron"] }
+chrono = "0.4"
+chrono-tz = "0.10"
+cron = "0.12"
+ogham = { version = "0.4", default-features = false, features = ["ccr-sqlite"] }
 tracing = "0.1"
 
 # --- serialization / errors ---

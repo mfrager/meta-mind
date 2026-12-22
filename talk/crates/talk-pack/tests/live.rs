@@ -29,6 +29,7 @@ fn live_config(dir: &Path, host: &str) -> TalkConfig {
     .unwrap();
     let mut config: TalkConfig = toml::from_str(&raw).unwrap();
     config.storage.graph_path = dir.join("graph");
+    config.context.ccr_path = dir.join("ccr.sqlite");
     config.prompt.path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../talk/prompts/system.md");
     config.llm.openai.host = host.to_string();
@@ -65,7 +66,7 @@ async fn live_model_completes_name_write_turn_and_normal_reply() {
         .agent
         .run_turn(
             &session,
-            "My name is Ada. Save it to /user/name.txt with the bash tool.",
+            "My name is Ada. Save my name with the data tool.",
         )
         .await;
     let text = completed_text(&events).unwrap_or_else(|| panic!("turn failed: {events:?}"));

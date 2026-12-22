@@ -187,7 +187,10 @@ mod tests {
     fn talk_url_uses_config_then_env_then_cli() {
         let config = sample_config();
         let from_config = resolve_talk_url(None, None, &config);
-        assert_eq!(from_config, "http://127.0.0.1:8901");
+        assert_eq!(
+            from_config,
+            format!("http://{}:{}", config.server.bind, config.server.port)
+        );
 
         let from_env = resolve_talk_url(None, Some("http://127.0.0.1:9999/"), &config);
         assert_eq!(from_env, "http://127.0.0.1:9999");

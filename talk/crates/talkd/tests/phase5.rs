@@ -78,9 +78,11 @@ async fn wait_for_fake_request(fake: &common::FakeServer) {
 #[tokio::test]
 async fn restart_keeps_name_transcript_and_continues_session() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved Ada.".into()],

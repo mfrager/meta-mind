@@ -505,6 +505,8 @@ fn parse_native_turn(
             .map(|message| PackPromptMessage {
                 role: message.role,
                 content: message.content,
+                tool_call_id: None,
+                tool_name: None,
             })
             .collect::<Vec<_>>();
         let generation = validated.generation;

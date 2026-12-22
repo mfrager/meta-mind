@@ -79,9 +79,11 @@ fn assert_contiguous_ids(events: &[NativeEvent]) {
 #[tokio::test]
 async fn native_turn_streams_events_replays_and_transcript_is_in_vfs() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is set.".into()],
@@ -127,7 +129,7 @@ async fn native_turn_streams_events_replays_and_transcript_is_in_vfs() {
     assert!(events[0].data["request_id"].as_str().is_some());
     assert_eq!(events[0].data["model"], "ternary-bonsai-2-4b-mlx");
     assert!(events[0].data["created_at"].as_str().is_some());
-    assert_eq!(events[1].data["command"], "echo 'Ada' > /user/name.txt");
+    assert_eq!(events[1].data["command"], "data: 1 items");
     assert_eq!(events[2].data["ok"], true);
     assert_eq!(events[3].data["seq"], 0);
     assert_eq!(events[3].data["delta"], "Saved. ");

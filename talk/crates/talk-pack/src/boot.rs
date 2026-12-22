@@ -6,7 +6,7 @@ use mm_plugin_manager::Manager;
 
 use crate::config::TalkConfig;
 use crate::error::TalkError;
-use crate::plugins::{apply_pack, talk_core_pack, CORE_BINDINGS};
+use crate::plugins::{apply_pack, required_bindings, talk_core_pack};
 use crate::runtime::{TalkRuntime, TalkRuntimeBuilder};
 
 /// One booted Talk process with its frozen faces.
@@ -16,6 +16,10 @@ pub struct BootedTalk {
     pub active_bindings: Vec<String>,
     /// Keeps the live plugin handles and registry alive.
     pub manager: Manager,
+    /// Shared task registry used by the server lifecycle.
+    pub task_registry: Arc<crate::tasks::TaskRegistry>,
+    /// Concrete scheduler service for the server lifecycle driver.
+    pub scheduler: Option<Arc<crate::scheduler::SchedulerService>>,
 }
 
 /// Boot the Talk instance through the plugin manager. Any error leaves no
@@ -30,7 +34,8 @@ pub fn boot(mut config: TalkConfig) -> Result<BootedTalk, TalkError> {
 
     let mut manager = Manager::new();
     let active_bindings = apply_pack(&mut manager, &plugins, &config.plugins.harness)?;
-    for required in CORE_BINDINGS {
+    // Require the active subset of CORE_BINDINGS; pending faces are not providers yet.
+    for required in required_bindings() {
         if !active_bindings.iter().any(|id| id == required) {
             return Err(TalkError::Runtime(format!(
                 "required binding is not active: {required}"
@@ -43,6 +48,10 @@ pub fn boot(mut config: TalkConfig) -> Result<BootedTalk, TalkError> {
         }
     }
 
+    let task_registry = builder
+        .task_registry()
+        .map_err(|error| TalkError::Runtime(error.to_string()))?;
+    let scheduler = builder.scheduler_service().ok();
     let runtime = Arc::new(builder.freeze(
         config.llm.model.clone(),
         config.display_host(),
@@ -53,6 +62,8 @@ pub fn boot(mut config: TalkConfig) -> Result<BootedTalk, TalkError> {
         runtime,
         active_bindings,
         manager,
+        task_registry,
+        scheduler,
     })
 }
 
@@ -69,8 +80,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = test_config(dir.path());
         let booted = boot(config).unwrap();
-        for required in CORE_BINDINGS {
+        for required in required_bindings() {
             assert!(booted.active_bindings.iter().any(|id| id == required));
+        }
+        for pending in crate::plugins::NOT_YET_PROVIDED {
+            assert!(!booted.active_bindings.iter().any(|id| id == pending));
         }
         let health = booted.runtime.health();
         assert_eq!(health.model, "ternary-bonsai-2-4b-mlx");
@@ -80,11 +94,16 @@ mod tests {
         assert_eq!(
             booted.manager.live_plugins(),
             vec![
-                "talk-bash",
+                "talk-context",
+                "talk-frames",
                 "talk-llm",
                 "talk-loop",
                 "talk-prompt",
                 "talk-rdf",
+                "talk-request",
+                "talk-scheduler",
+                "talk-tasks",
+                "talk-tools",
                 "talk-vfs"
             ]
         );

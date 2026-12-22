@@ -16,10 +16,12 @@ cache_ip = true
 [agent]
 max_steps = 6
 max_tool_calls = 8
+# Legacy history limits apply only when [context] enabled = false.
 max_history_messages = 12
 max_history_chars = 6000
 turn_timeout_seconds = 90
 tool_output_bytes = 8192
+max_tool_result_chars = 8192
 
 [prompt]
 path = "talk/prompts/system.md"
@@ -30,3 +32,75 @@ pack = "talk-core"
 
 [storage]
 graph_path = "data/talk/graph"
+
+[context]
+enabled = true
+compact_at = 65
+compact_target = 50
+hard_limit = 85
+recent_turns = 4
+output_reserve = 4096
+safety_margin = 0.05
+window_tokens = 8192
+compression = "safe_agent_default"
+reversible = true
+retention = "keep_all"
+ccr_path = "data/talk/context/ccr.sqlite"
+
+[frames]
+enabled = true
+max_suspended = 8
+max_known = 32
+max_missing = 32
+max_plan = 8
+max_goal_chars = 512
+max_update_bytes = 4096
+persist_suspended = true
+archive_completed = true
+completed_retention_seconds = 2592000
+strict = false
+
+[data]
+max_items = 64
+max_value_bytes = 32768
+max_batch_bytes = 262144
+allowed_roots = [
+  "user", "assistant", "conversation", "personality", "behavior",
+  "relationship", "goals", "knowledge", "projects",
+  "scripts", "requests",
+]
+
+[request]
+model = "default"
+max_depth = 1
+max_tokens = 1024
+temperature = 0.2
+timeout_seconds = 60
+max_context_bytes = 32768
+allow_tools = false
+
+[tasks]
+max_active_tasks = 16
+max_schedules = 128
+shell_timeout_seconds = 30
+history_retention_seconds = 3600
+history_max_entries = 1024
+ps_scope = "session"
+
+[scheduler]
+enabled = true
+default_timezone = "UTC"
+max_overlap = "skip"
+missed_policy = "skip"
+max_history_per_schedule = 100
+
+# Named model profiles are optional. A named profile must set model, host,
+# max_tokens, and temperature. It does not reuse [llm.openai].
+# [models.strong]
+# model = "strong-model"
+# host = "http://127.0.0.1:8001"
+# max_tokens = 2048
+# temperature = 0.2
+# idle_timeout_seconds = 60
+# api_key_env = ""
+# cache_ip = false

@@ -275,6 +275,8 @@ pub(crate) async fn chat_completions(
         .map(|message: PromptMessage| PackPromptMessage {
             role: message.role,
             content: message.content,
+            tool_call_id: None,
+            tool_name: None,
         })
         .collect::<Vec<_>>();
     let generation = validated.generation;

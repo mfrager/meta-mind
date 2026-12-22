@@ -235,9 +235,11 @@ async fn vchp_validation_requires_fields_and_messages() {
 #[tokio::test]
 async fn vchp_stream_maps_events_suppresses_tools_and_uses_contiguous_ids() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is set.".into()],
@@ -296,9 +298,11 @@ async fn vchp_stream_maps_events_suppresses_tools_and_uses_contiguous_ids() {
 #[tokio::test]
 async fn vchp_complete_response_has_vchp_object_without_tools() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is set.".into()],

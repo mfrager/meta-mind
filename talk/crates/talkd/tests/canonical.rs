@@ -137,9 +137,11 @@ async fn cancel_request(
 #[tokio::test]
 async fn canonical_stream_has_tool_events_sequences_and_exact_text() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is set.".into()],
@@ -184,8 +186,8 @@ async fn canonical_stream_has_tool_events_sequences_and_exact_text() {
     let session_id = events[0].data["session_id"].as_str().unwrap().to_string();
     assert!(is_lowercase_ulid(&session_id));
     assert!(events[0].data["created_at"].as_str().is_some());
-    assert_eq!(events[1].data["name"], "bash");
-    assert_eq!(events[1].data["command"], "echo 'Ada' > /user/name.txt");
+    assert_eq!(events[1].data["name"], "data");
+    assert_eq!(events[1].data["command"], "data: 1 items");
     assert_eq!(events[2].data["ok"], true);
     assert_eq!(events[3].data["seq"], 0);
     assert_eq!(events[4].data["seq"], 1);
@@ -207,9 +209,11 @@ async fn canonical_stream_has_tool_events_sequences_and_exact_text() {
 #[tokio::test]
 async fn canonical_complete_response_includes_tools_and_creates_session() {
     let fake = start_fake(vec![
-        FakeStep::ToolCall {
+        FakeStep::ToolCallNamed {
             id: "call-write".into(),
-            command: "echo 'Ada' > /user/name.txt".into(),
+            name: "data".into(),
+            arguments: json!({"items": [{"op": "set", "path": "user.name", "value": "Ada"}]})
+                .to_string(),
         },
         FakeStep::Text {
             parts: vec!["Saved. ".into(), "Ada is set.".into()],
@@ -240,7 +244,7 @@ async fn canonical_complete_response_includes_tools_and_creates_session() {
     assert_eq!(body["steps"], 2);
     assert!(body.get("delta_count").is_none());
     assert_eq!(body["tools"][0]["call_id"], "call-write");
-    assert_eq!(body["tools"][0]["name"], "bash");
+    assert_eq!(body["tools"][0]["name"], "data");
     assert_eq!(body["tools"][0]["ok"], true);
     assert!(body["tools"][0].get("output").is_some());
     assert_eq!(body["usage"]["input_tokens"], 13);

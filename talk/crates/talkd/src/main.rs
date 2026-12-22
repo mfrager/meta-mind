@@ -6,6 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use clap::Parser;
 use talk_pack::{resolve_config_path, TalkConfig};
@@ -76,11 +77,34 @@ async fn run(cli: Cli) -> Result<(), String> {
         .local_addr()
         .map_err(|error| error.to_string())?;
     let state = Arc::new(AppState::from_booted(booted));
+    state
+        .start_scheduler(Duration::from_secs(1))
+        .map_err(|error| error.to_string())?;
     eprintln!(
         "talkd listening on http://{actual} (graph {})",
         state.runtime.graph_path.display()
     );
-    axum::serve(listener, router(state))
+    let result = axum::serve(listener, router(state.clone()))
+        .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    state.shutdown("server shutdown");
+    result
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = signal(SignalKind::terminate())
+            .expect("install SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }

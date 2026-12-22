@@ -8,6 +8,7 @@ pub mod turns;
 pub mod vchp;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
@@ -16,7 +17,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use talk_pack::{BootedTalk, TalkConfig, TalkRuntime};
+use talk_pack::{
+    BootedTalk, SchedulerService, SchedulerStopHandle, ShutdownHooks, TalkConfig, TalkRuntime,
+    TaskRegistry,
+};
 use ulid::Ulid;
 
 use crate::turns::TurnTable;
@@ -26,26 +30,68 @@ pub struct AppState {
     pub config: TalkConfig,
     pub runtime: Arc<TalkRuntime>,
     pub active_bindings: Vec<String>,
+    /// Shared task registry for turns, tool calls, requests, and schedules.
+    pub task_registry: Arc<TaskRegistry>,
+    scheduler: Option<Arc<SchedulerService>>,
+    scheduler_stop: Mutex<Option<Arc<SchedulerStopHandle>>>,
+    shutdown: ShutdownHooks,
     pub(crate) turns: Mutex<TurnTable>,
     ids: Mutex<ulid::Generator>,
 }
 
 impl Drop for AppState {
     fn drop(&mut self) {
-        self.lock_turns().cancel_all();
+        self.shutdown("server shutdown");
     }
 }
 
 impl AppState {
     #[must_use]
     pub fn from_booted(booted: BootedTalk) -> Self {
+        let shutdown = ShutdownHooks::new(booted.task_registry.clone(), None);
         Self {
             config: booted.config,
             runtime: booted.runtime,
             active_bindings: booted.active_bindings,
+            task_registry: booted.task_registry,
+            scheduler: booted.scheduler,
+            scheduler_stop: Mutex::new(None),
+            shutdown,
             turns: Mutex::new(TurnTable::default()),
             ids: Mutex::new(ulid::Generator::new()),
         }
+    }
+
+    /// Start the scheduler driver when the scheduler is enabled. Schedules
+    /// already loaded by boot recovery stay persisted across stop.
+    pub fn start_scheduler(&self, interval: Duration) -> Result<(), talk_pack::TalkError> {
+        let Some(service) = &self.scheduler else {
+            return Ok(());
+        };
+        if !service.enabled() {
+            return Ok(());
+        }
+        let handle = Arc::new(service.start_driver(interval)?);
+        self.shutdown.set_scheduler_stop(handle.clone())?;
+        let mut slot = self
+            .scheduler_stop
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *slot = Some(handle);
+        Ok(())
+    }
+
+    /// True when a started scheduler driver is stopped.
+    #[must_use]
+    pub fn scheduler_stopped(&self) -> bool {
+        self.shutdown.scheduler_stopped()
+    }
+
+    /// Cancel active turns, cancel task children, and stop the scheduler.
+    /// Persisted schedules stay in the graph for the next boot.
+    pub fn shutdown(&self, reason: &str) {
+        self.lock_turns().cancel_all();
+        let _ = self.shutdown.shutdown(reason);
     }
 
     pub(crate) fn next_id(&self) -> String {
@@ -154,6 +200,11 @@ pub(crate) fn status_for_code(code: &str) -> StatusCode {
         "upstream_timeout" | "timeout" => StatusCode::GATEWAY_TIMEOUT,
         "upstream_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
         "upstream_error" => StatusCode::BAD_GATEWAY,
+        "context_too_large" => StatusCode::PAYLOAD_TOO_LARGE,
+        "schedule_failed" | "request_failed" | "data_failed" | "tool_failed" => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        "persistence" => StatusCode::INTERNAL_SERVER_ERROR,
         "cancelled" => StatusCode::from_u16(499).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -175,6 +226,7 @@ mod tests {
         .unwrap();
         let mut config: TalkConfig = toml::from_str(&raw).unwrap();
         config.storage.graph_path = dir.path().join("graph");
+        config.context.ccr_path = dir.path().join("ccr.sqlite");
         config.prompt.path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../talk/prompts/system.md");
         config.llm.openai.cache_ip = false;
@@ -206,7 +258,7 @@ mod tests {
             .ends_with("graph"));
         assert!(body["graph_revision"].as_u64().unwrap() > 0);
         let bindings = body["active_bindings"].as_array().unwrap();
-        for required in talk_pack::CORE_BINDINGS {
+        for required in talk_pack::required_bindings() {
             assert!(bindings.iter().any(|value| value == required), "{required}");
         }
         assert!(body.get("api_key").is_none());

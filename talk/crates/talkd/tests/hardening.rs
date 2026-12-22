@@ -223,6 +223,11 @@ async fn rdf_write_failure_during_turn_returns_an_error_envelope() {
         llm: runtime.llm.clone(),
         tools: runtime.tools.clone(),
         agent: failing_agent,
+        data: runtime.data.clone(),
+        context: runtime.context.clone(),
+        frames: runtime.frames.clone(),
+        tasks: runtime.tasks.clone(),
+        schedules: runtime.schedules.clone(),
         model: runtime.model.clone(),
         host: runtime.host.clone(),
         graph_path: runtime.graph_path.clone(),
@@ -232,6 +237,8 @@ async fn rdf_write_failure_during_turn_returns_an_error_envelope() {
         runtime: Arc::new(failing),
         active_bindings: booted.active_bindings.clone(),
         manager: booted.manager,
+        task_registry: booted.task_registry,
+        scheduler: booted.scheduler,
     };
     let state = Arc::new(AppState::from_booted(booted));
     let app = router(state);

@@ -1,0 +1,123 @@
+# Contract manifest for the Talk server design (C01 through C10).
+# Each test has a contract ID and the phase where it becomes required.
+# Check with: python3 talk/test_contracts.py --through-phase N
+
+[contracts.C01]
+name = "data batch contract"
+tests = [
+  { name = "data_set_creates_paths", phase = 2 },
+  { name = "data_batch_is_atomic", phase = 2 },
+  { name = "data_protected_path_denied", phase = 2 },
+  { name = "data_directory_rules", phase = 2 },
+  { name = "data_value_limits", phase = 2 },
+  { name = "data_tool_response_shape", phase = 2 },
+  { name = "data_tool_rejects_unknown_fields", phase = 2 },
+  { name = "data_rdf_roundtrip_and_rollback", phase = 2 },
+  { name = "learning_prompt_guides_save", phase = 3 },
+]
+
+[contracts.C02]
+name = "persistence contract"
+tests = [
+  { name = "data_survives_restart", phase = 2 },
+  { name = "missing_ccr_entry_is_clear_error", phase = 4 },
+  { name = "ogham_hydrates_from_transcript", phase = 4 },
+  { name = "frame_survives_restart", phase = 5 },
+  { name = "schedule_survives_restart", phase = 6 },
+  { name = "task_restart_marks_interrupted", phase = 6 },
+  { name = "full_restart_preserves_state", phase = 7 },
+]
+
+[contracts.C03]
+name = "prompt contract"
+tests = [
+  { name = "stable_prefix_unchanged", phase = 3 },
+  { name = "dynamic_overlay_has_live_values", phase = 3 },
+  { name = "prompt_has_no_unstable_values", phase = 3 },
+  { name = "prompt_template_validation", phase = 3 },
+  { name = "frame_overlay_uses_active_frame", phase = 5 },
+]
+
+[contracts.C04]
+name = "context contract"
+tests = [
+  { name = "context_compaction_at_threshold", phase = 4 },
+  { name = "context_hard_limit_fails_closed", phase = 4 },
+  { name = "context_recall_fold", phase = 4 },
+  { name = "context_tool_pair_integrity", phase = 4 },
+  { name = "context_budget_math", phase = 4 },
+  { name = "context_legacy_fallback", phase = 4 },
+]
+
+[contracts.C05]
+name = "VFS contract"
+tests = [
+  { name = "vfs_lsinfo_descriptions_and_caps", phase = 3 },
+  { name = "vfs_cat_and_projection", phase = 3 },
+  { name = "vfs_writes_are_denied", phase = 3 },
+  { name = "vfs_data_changes_are_visible", phase = 3 },
+  { name = "bash_security_read_only", phase = 3 },
+  { name = "context_vfs_recall_view", phase = 4 },
+  { name = "frame_vfs_views", phase = 5 },
+]
+
+[contracts.C06]
+name = "frame contract"
+tests = [
+  { name = "frame_new_goal_sets_active", phase = 5 },
+  { name = "frame_answer_advances", phase = 5 },
+  { name = "frame_topic_change_suspends", phase = 5 },
+  { name = "frame_resume_restores", phase = 5 },
+  { name = "frame_complete_and_cancel_terminal", phase = 5 },
+  { name = "frame_invalid_transition_is_safe", phase = 5 },
+  { name = "frame_control_is_hidden", phase = 5 },
+  { name = "frame_survives_restart", phase = 5 },
+  { name = "frame_links_task", phase = 6 },
+]
+
+[contracts.C07]
+name = "tool contract"
+tests = [
+  { name = "request_delegates_bounded", phase = 6 },
+  { name = "request_depth_limit", phase = 6 },
+  { name = "script_interpreter_rules", phase = 6 },
+  { name = "request_result_clipped", phase = 6 },
+  { name = "tool_list_is_fixed", phase = 7 },
+]
+
+[contracts.C08]
+name = "task and scheduler contract"
+tests = [
+  { name = "ps_and_kill", phase = 6 },
+  { name = "parent_cancel_reaches_children", phase = 6 },
+  { name = "schedule_runs_on_controlled_clock", phase = 6 },
+  { name = "schedule_overlap_and_missed_policy", phase = 6 },
+  { name = "schedule_survives_restart", phase = 6 },
+  { name = "task_restart_marks_interrupted", phase = 6 },
+  { name = "shutdown_cancels_active_work", phase = 7 },
+]
+
+[contracts.C09]
+name = "protocol contract"
+tests = [
+  { name = "client_history_not_rewritten", phase = 4 },
+  { name = "data_tool_event_shape", phase = 7 },
+  { name = "canonical_stream_contract", phase = 7 },
+  { name = "native_replay_and_cancel", phase = 7 },
+  { name = "openai_vchp_suppress_tools", phase = 7 },
+  { name = "idempotency_replays_once", phase = 7 },
+  { name = "talk_cli_adapter_roundtrip", phase = 7 },
+  { name = "healthz_fields", phase = 7 },
+]
+
+[contracts.C10]
+name = "security contract"
+tests = [
+  { name = "lock_no_host_shell_or_old_path", phase = 7 },
+  { name = "no_host_access", phase = 8 },
+  { name = "secrets_not_exposed", phase = 8 },
+  { name = "protected_data_not_exposed", phase = 8 },
+  { name = "rdf_commit_failure_rolls_back", phase = 8 },
+  { name = "strict_frame_failure_reports_persistence", phase = 8 },
+  { name = "model_errors_and_timeouts", phase = 8 },
+]

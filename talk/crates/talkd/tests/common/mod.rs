@@ -23,6 +23,11 @@ pub enum FakeStep {
         id: String,
         command: String,
     },
+    ToolCallNamed {
+        id: String,
+        name: String,
+        arguments: String,
+    },
     ToolCalls {
         calls: Vec<(String, String)>,
     },
@@ -80,13 +85,17 @@ fn sse_frame(value: Value) -> String {
 }
 
 fn tool_call_delta(index: usize, id: &str, command: &str) -> Value {
+    tool_call_named_delta(index, id, "bash", &json!({"command": command}).to_string())
+}
+
+fn tool_call_named_delta(index: usize, id: &str, name: &str, arguments: &str) -> Value {
     json!({
         "index": index,
         "id": id,
         "type": "function",
         "function": {
-            "name": "bash",
-            "arguments": json!({"command": command}).to_string()
+            "name": name,
+            "arguments": arguments
         }
     })
 }
@@ -148,6 +157,27 @@ fn sse_for(step: &FakeStep) -> String {
     match step {
         FakeStep::ToolCall { id, command } => {
             tool_sse(None, &[(id.clone(), command.clone())])
+        }
+        FakeStep::ToolCallNamed {
+            id,
+            name,
+            arguments,
+        } => {
+            let mut out = sse_frame(json!({
+                "choices": [{
+                    "delta": {"tool_calls": [tool_call_named_delta(0, id, name, arguments)]},
+                    "finish_reason": null
+                }]
+            }));
+            out.push_str(&sse_frame(json!({
+                "choices": [{
+                    "delta": {},
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 7}
+            })));
+            out.push_str("data: [DONE]\n\n");
+            out
         }
         FakeStep::ToolCalls { calls } => tool_sse(None, calls),
         FakeStep::Text { parts } => text_sse(parts, "stop"),
@@ -226,6 +256,7 @@ pub fn test_config(dir: &Path, host: &str) -> TalkConfig {
     .unwrap();
     let mut config: TalkConfig = toml::from_str(&raw).unwrap();
     config.storage.graph_path = dir.join("graph");
+    config.context.ccr_path = dir.join("ccr.sqlite");
     config.prompt.path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../talk/prompts/system.md");
     config.llm.openai.host = host.to_string();

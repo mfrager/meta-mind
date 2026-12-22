@@ -774,3 +774,28 @@ async fn adapter_stream_decodes_with_chabeau() {
     adapter.shutdown().await;
     fake.shutdown();
 }
+
+#[test]
+fn talk_cli_adapter_roundtrip() {
+    let llm = talk_testkit::fake_llm::FakeLlm::with_script(vec![
+        talk_testkit::fake_llm::Reply::text("Hello from talkd."),
+    ]);
+    let server = talk_testkit::server::TestServer::start(llm.url());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let client = CanonicalClient::new(server.base_url()).unwrap();
+        let adapter = Adapter::new(client).bind().await.unwrap();
+        let response = chat_request(
+            &adapter.url,
+            false,
+            json!([{"role": "user", "content": "Hello."}]),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(body["choices"][0]["message"]["content"], "Hello from talkd.");
+        adapter.shutdown().await;
+    });
+    drop(runtime);
+    server.stop();
+}

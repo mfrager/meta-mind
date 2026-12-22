@@ -11,7 +11,13 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
+chrono = { workspace = true }
+chrono-tz = { workspace = true }
+cron = { workspace = true }
 cubecast = { workspace = true }
+futures = { workspace = true }
+ogham = { workspace = true }
+periodically = { workspace = true }
 mm-core = { workspace = true }
 mm-graph = { workspace = true }
 mm-harness-config = { workspace = true }
@@ -22,6 +28,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 toml = { workspace = true }
 ulid = { workspace = true }
 vfs-builder = { workspace = true }

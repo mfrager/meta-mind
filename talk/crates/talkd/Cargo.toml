@@ -32,6 +32,8 @@ ulid = { workspace = true }
 [dev-dependencies]
 chabeau = { git = "https://github.com/permacommons/chabeau", rev = "54f7c711cf378b88703a6156448159e40cda1d28" }
 http-body-util = "0.1"
+talk-testkit = { path = "../talk-testkit" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 tempfile = { workspace = true }
 toml = { workspace = true }
 tower = { version = "0.5", features = ["util"] }

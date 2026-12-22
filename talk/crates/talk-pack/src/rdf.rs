@@ -1,7 +1,9 @@
 //! Talk RDF store: user profile, sessions, and messages.
 
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cubecast::core::id::Id;
 use cubecast::core::model::{GraphName, Quad, QuadPattern, Term};
@@ -31,6 +33,7 @@ pub struct RdfStore {
     engine: GraphEngine,
     write_lock: Mutex<()>,
     ids: Mutex<ulid::Generator>,
+    fail_next_commit: AtomicBool,
 }
 
 impl std::fmt::Debug for RdfStore {
@@ -51,6 +54,7 @@ impl RdfStore {
             engine,
             write_lock: Mutex::new(()),
             ids: Mutex::new(ulid::Generator::new()),
+            fail_next_commit: AtomicBool::new(false),
         };
         store.bootstrap()?;
         Ok(store)
@@ -63,6 +67,7 @@ impl RdfStore {
             engine,
             write_lock: Mutex::new(()),
             ids: Mutex::new(ulid::Generator::new()),
+            fail_next_commit: AtomicBool::new(false),
         };
         store.bootstrap()?;
         Ok(store)
@@ -79,10 +84,143 @@ impl RdfStore {
         Ok(())
     }
 
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ()>, TalkError> {
+    pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, ()>, TalkError> {
         self.write_lock
             .lock()
             .map_err(|_| TalkError::Rdf("write lock is poisoned".into()))
+    }
+
+    /// Access the raw cubecast store for graphs outside the mm-graph allowlist.
+    pub(crate) fn raw_store(&self) -> &Arc<dyn cubecast::core::rdf::RdfStore> {
+        self.engine.store()
+    }
+
+    /// Arm one injected commit failure for the next transactional write.
+    pub fn fail_next_commit(&self) {
+        self.fail_next_commit.store(true, Ordering::SeqCst);
+    }
+
+    fn take_commit_failure(&self) -> bool {
+        self.fail_next_commit.swap(false, Ordering::SeqCst)
+    }
+
+    pub(crate) fn read_legacy_user_name(&self) -> Result<Option<String>, TalkError> {
+        let quads = self.read_graph(graphs::USER)?;
+        let mut names: Vec<String> = quads
+            .iter()
+            .filter(|quad| {
+                term_iri(&quad.subject).as_deref() == Some(PERSON_USER)
+                    && quad.predicate.to_string() == NAME_PRED
+            })
+            .filter_map(|quad| term_literal(&quad.object))
+            .collect();
+        names.sort();
+        names.dedup();
+        Ok(names.into_iter().next())
+    }
+
+    pub(crate) fn legacy_user_name_quads(&self) -> Result<Vec<Quad>, TalkError> {
+        let pattern = QuadPattern::new()
+            .with_subject(Term::Iri(iri(PERSON_USER)?))
+            .with_predicate(iri(NAME_PRED)?)
+            .with_graph(GraphName::Iri(iri(graphs::USER)?));
+        self.engine
+            .store()
+            .get(pattern)
+            .map_err(|error| TalkError::Rdf(error.to_string()))
+    }
+
+    pub(crate) fn legacy_user_name_quad(&self, name: &str) -> Result<Quad, TalkError> {
+        make_quad(PERSON_USER, NAME_PRED, Term::string(name), graphs::USER)
+    }
+
+    /// Apply deletes then inserts under the caller-held write lock. Old quads
+    /// for every affected subject are restored if any write fails.
+    pub(crate) fn apply_quads_transactional_locked(
+        &self,
+        deletes: &[Quad],
+        inserts: &[Quad],
+    ) -> Result<(), TalkError> {
+        if deletes.is_empty() && inserts.is_empty() {
+            return Ok(());
+        }
+        let raw = self.engine.store();
+        let mut subjects: BTreeSet<Term> = BTreeSet::new();
+        for quad in deletes.iter().chain(inserts.iter()) {
+            subjects.insert(quad.subject.clone());
+        }
+        let mut old = Vec::new();
+        for subject in &subjects {
+            let pattern = QuadPattern::new().with_subject(subject.clone());
+            old.extend(
+                raw.get(pattern)
+                    .map_err(|error| TalkError::Rdf(error.to_string()))?,
+            );
+        }
+
+        let write_result: Result<(), TalkError> = (|| {
+            if !deletes.is_empty() {
+                raw.delete(deletes)
+                    .map_err(|error| TalkError::Rdf(error.to_string()))?;
+            }
+            if inserts.is_empty() {
+                if self.take_commit_failure() {
+                    return Err(TalkError::Rdf("injected RDF commit failure".into()));
+                }
+            } else {
+                let split = inserts.len() / 2;
+                if split > 0 {
+                    raw.insert(&inserts[..split])
+                        .map_err(|error| TalkError::Rdf(error.to_string()))?;
+                }
+                if self.take_commit_failure() {
+                    return Err(TalkError::Rdf("injected RDF commit failure".into()));
+                }
+                raw.insert(&inserts[split..])
+                    .map_err(|error| TalkError::Rdf(error.to_string()))?;
+            }
+            Ok(())
+        })();
+
+        match write_result {
+            Ok(()) => {
+                self.engine.bump_revision();
+                Ok(())
+            }
+            Err(error) => {
+                let rollback: Result<(), TalkError> = (|| {
+                    let mut current = Vec::new();
+                    for subject in &subjects {
+                        let pattern = QuadPattern::new().with_subject(subject.clone());
+                        current.extend(
+                            raw.get(pattern)
+                                .map_err(|error| TalkError::Rdf(error.to_string()))?,
+                        );
+                    }
+                    if !current.is_empty() {
+                        raw.delete(&current)
+                            .map_err(|error| TalkError::Rdf(error.to_string()))?;
+                    }
+                    if !old.is_empty() {
+                        raw.insert(&old)
+                            .map_err(|error| TalkError::Rdf(error.to_string()))?;
+                    }
+                    Ok(())
+                })();
+                let _ = rollback;
+                Err(error)
+            }
+        }
+    }
+
+    /// Public transactional helper: takes the write lock, then applies quads.
+    pub fn apply_quads_transactional(
+        &self,
+        deletes: &[Quad],
+        inserts: &[Quad],
+    ) -> Result<(), TalkError> {
+        let _guard = self.lock()?;
+        self.apply_quads_transactional_locked(deletes, inserts)
     }
 
     fn next_id(&self) -> String {
@@ -189,18 +327,7 @@ impl RdfStore {
 
 impl IdentityService for RdfStore {
     fn read_name(&self) -> Result<Option<String>, TalkError> {
-        let quads = self.read_graph(graphs::USER)?;
-        let mut names: Vec<String> = quads
-            .iter()
-            .filter(|quad| {
-                term_iri(&quad.subject).as_deref() == Some(PERSON_USER)
-                    && quad.predicate.to_string() == NAME_PRED
-            })
-            .filter_map(|quad| term_literal(&quad.object))
-            .collect();
-        names.sort();
-        names.dedup();
-        Ok(names.into_iter().next())
+        self.read_legacy_user_name()
     }
 
     fn write_name(&self, name: &str) -> Result<(), TalkError> {
