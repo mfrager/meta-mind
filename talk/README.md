@@ -289,7 +289,10 @@ The model receives the public tools `bash`, `data`, and `request` in fixed
 order, plus the hidden `frame` control. The hidden control emits no public
 tool event or normal tool message.
 
-- `bash` runs one command on the semantic VFS. It supports `ls`, `cat`,
+- `bash` runs one command on the semantic VFS. The tool call must be a JSON
+  object with a string `command` field. The working directory is `/`, and
+  relative paths resolve from it for `ls`, `lsinfo`, and the other path
+  commands. It supports `ls`, `cat`,
   `head`, `tail`, `stat`, `find`, `grep`, `lsinfo`, `rdf`, `ps`, `kill`, and
   `sched`. It cannot write data, use a host shell, read host files, or use
   the network. Pipes, redirection, background jobs, subshells, and unknown

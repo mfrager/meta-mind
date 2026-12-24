@@ -46,10 +46,12 @@ pub fn discovery_policy() -> String {
     "\
 ## Discovery Policy
 
-Use lsinfo to discover resources and their descriptions before assuming a
-path exists. Use cat to read values and projections, and rdf query, rdf
-traverse, or rdf explain for structured relationships. Inspect only resources
-relevant to the current request.
+Always call bash with a JSON object that has a string `command` field.
+The bash working directory is /; relative paths resolve from it. Use lsinfo
+to discover resources and their descriptions before assuming a path exists.
+Use cat to read values and projections, and rdf query, rdf traverse, or rdf
+explain for structured relationships. Inspect only resources relevant to the
+current request.
 "
     .to_string()
 }

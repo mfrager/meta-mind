@@ -33,8 +33,11 @@ pub fn bash_tool_schema() -> ToolSchema {
     ToolSchema {
         name: "bash".into(),
         description: format!(
-            "Run one read-only command on the semantic VFS with absolute paths. \
-             Supported: {SUPPORTED}. Use the data tool to change persistent data."
+            "Run one read-only command on the semantic VFS. Always pass a JSON \
+             object with a string `command` field, for example \
+             {{\"command\":\"ls /projects\"}}. The working directory is / and \
+             relative paths resolve from it. Supported: {SUPPORTED}. Use the \
+             data tool to change persistent data."
         ),
         parameters: json!({
             "type": "object",
@@ -51,6 +54,7 @@ pub fn bash_tool_schema() -> ToolSchema {
 pub struct BashTools {
     files: Arc<dyn EnvironmentFiles>,
     output_limit: usize,
+    cwd: String,
     tasks: Option<Arc<dyn TasksManage>>,
     schedules: Option<Arc<dyn SchedulesManage>>,
 }
@@ -61,9 +65,33 @@ impl BashTools {
         Self {
             files,
             output_limit: output_limit.max(1),
+            cwd: "/".into(),
             tasks: None,
             schedules: None,
         }
+    }
+
+    /// Set the working directory for relative paths. Defaults to `/`.
+    #[must_use]
+    pub fn with_cwd(mut self, cwd: impl Into<String>) -> Self {
+        let raw = cwd.into();
+        let normalized = if raw.starts_with('/') {
+            normalize_path(&raw).unwrap_or_else(|_| "/".into())
+        } else {
+            normalize_path(&format!("/{raw}")).unwrap_or_else(|_| "/".into())
+        };
+        self.cwd = if is_known_vfs_path(&normalized) {
+            normalized
+        } else {
+            "/".into()
+        };
+        self
+    }
+
+    /// Current working directory for relative paths.
+    #[must_use]
+    pub fn cwd(&self) -> &str {
+        &self.cwd
     }
 
     /// Attach the task face for `ps` and `kill`.
@@ -143,7 +171,10 @@ impl BashTools {
         let output = match name {
             "ls" => {
                 expect_args(&words, 0, 1, "ls [path]")?;
-                let path = self.vfs_path(words.get(1).map(String::as_str).unwrap_or("/"))?;
+                let path = match words.get(1) {
+                    Some(path) => self.vfs_path(path)?,
+                    None => self.vfs_path(&self.cwd)?,
+                };
                 let mut items = self.files.list(&path).map_err(vfs_error)?;
                 items.sort();
                 line_output(items)
@@ -198,7 +229,7 @@ impl BashTools {
                 let options = parse_lsinfo_options(&words[1..])?;
                 let path = match options.2 {
                     Some(path) => self.vfs_path(&path)?,
-                    None => "/".into(),
+                    None => self.vfs_path(&self.cwd)?,
                 };
                 self.files.lsinfo(&path, &options.1).map_err(vfs_error)?
             }
@@ -321,10 +352,18 @@ impl BashTools {
         Ok(())
     }
 
-    /// Validate that a model path is absolute, has no traversal, and stays in
-    /// the Talk semantic VFS. Host paths are denied before any lookup.
+    /// Resolve a model path against the working directory, reject traversal,
+    /// and require that it stays in the Talk semantic VFS. Host paths are
+    /// denied before any lookup.
     fn vfs_path(&self, raw: &str) -> Result<String, String> {
-        let path = normalize_path(raw).map_err(vfs_error)?;
+        let joined = if raw.starts_with('/') {
+            raw.to_string()
+        } else if self.cwd == "/" {
+            format!("/{raw}")
+        } else {
+            format!("{}/{raw}", self.cwd.trim_end_matches('/'))
+        };
+        let path = normalize_path(&joined).map_err(vfs_error)?;
         if !is_known_vfs_path(&path) {
             return Err(format!("denied: path is outside the Talk VFS: {path}"));
         }
@@ -348,7 +387,9 @@ impl ToolsExecute for BashTools {
             Err(error) => return ToolResult::failure(format!("arguments are not JSON: {error}")),
         };
         let Some(command) = parsed.get("command").and_then(Value::as_str) else {
-            return ToolResult::failure("arguments need a string field `command`");
+            return ToolResult::failure(
+                "arguments need a string field `command`, for example {\"command\":\"ls /projects\"}",
+            );
         };
         self.run(command, deadline)
     }
@@ -668,6 +709,43 @@ mod tests {
                 "{command}: {text}"
             );
         }
+    }
+
+    #[test]
+    fn relative_paths_resolve_from_cwd_for_ls_and_lsinfo() {
+        let (_store, data, tool) = tools(8192);
+        data.apply(&[crate::DataBatchItem::Set {
+            key: "projects.language".into(),
+            value: "Rust".into(),
+        }])
+        .unwrap();
+        assert_eq!(tool.cwd(), "/");
+        let list = bash(&tool, "ls projects/");
+        assert!(list.ok, "{}", list.error);
+        assert!(list.stdout.contains("language"), "{}", list.stdout);
+        let info = bash(&tool, "lsinfo projects");
+        assert!(info.ok, "{}", info.error);
+        assert!(info.stdout.contains("language"), "{}", info.stdout);
+        let read = bash(&tool, "cat projects/language");
+        assert!(read.ok, "{}", read.error);
+        assert_eq!(read.stdout, "Rust");
+        let info_root = bash(&tool, "lsinfo");
+        assert!(info_root.ok, "{}", info_root.error);
+        assert!(info_root.stdout.contains("projects/"), "{}", info_root.stdout);
+        let escape = bash(&tool, "cat ../etc/passwd");
+        assert!(!escape.ok);
+        assert!(
+            escape.error.contains("traversal") || escape.error.contains("denied"),
+            "{}",
+            escape.error
+        );
+        let scoped = tool.with_cwd("/projects");
+        let list_scoped = bash(&scoped, "ls");
+        assert!(list_scoped.ok, "{}", list_scoped.error);
+        assert!(list_scoped.stdout.contains("language"), "{}", list_scoped.stdout);
+        let info_scoped = bash(&scoped, "lsinfo");
+        assert!(info_scoped.ok, "{}", info_scoped.error);
+        assert!(info_scoped.stdout.contains("language"), "{}", info_scoped.stdout);
     }
 
     #[test]

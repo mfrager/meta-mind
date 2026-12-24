@@ -36,6 +36,22 @@ pub fn log_current(step: &str, detail: impl AsRef<str>) {
     log_at(start, step, detail);
 }
 
+/// Collapse line breaks into spaces so a log line stays on one line.
+pub fn single_line(text: &str) -> String {
+    text.replace('\n', " ").replace('\r', " ").trim().to_string()
+}
+
+/// One-line excerpt of `text` with at most `limit` characters.
+pub fn excerpt(text: &str, limit: usize) -> String {
+    let flat = single_line(text);
+    if flat.chars().count() <= limit {
+        return flat;
+    }
+    let mut clipped: String = flat.chars().take(limit).collect();
+    clipped.push_str("...");
+    clipped
+}
+
 fn format_detail(detail: &str) -> String {
     if detail.is_empty() {
         String::new()
@@ -80,6 +96,13 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_line_and_excerpt_remove_line_breaks_and_clip() {
+        assert_eq!(single_line("a\nb\r\nc\r"), "a b  c");
+        assert_eq!(excerpt("one\ntwo", 20), "one two");
+        assert_eq!(excerpt("abcdef", 3), "abc...");
+    }
 
     #[test]
     fn formats_utc_timestamp_with_nanoseconds() {

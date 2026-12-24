@@ -20,6 +20,9 @@ use crate::runtime::{
 use crate::tasks::TaskRegistry;
 use crate::timing;
 
+/// Maximum characters of a tool result shown in the server log.
+const TOOL_LOG_EXCERPT_CHARS: usize = 300;
+
 pub struct AgentService {
     prompt: Arc<dyn PromptAssemble>,
     history: Arc<dyn ConversationHistory>,
@@ -526,6 +529,14 @@ impl AgentService {
                     return events;
                 }
 
+                timing::log_current(
+                    "tool call",
+                    format!(
+                        "turn={turn_id} step={step} name={} args={}",
+                        call.name,
+                        timing::single_line(&call.arguments)
+                    ),
+                );
                 push!(TurnEvent::ToolStarted {
                     call_id: call.id.clone(),
                     name: call.name.clone(),
@@ -591,6 +602,20 @@ impl AgentService {
                     Err(error) => ToolResult::failure(format!("tool task failed: {error}")),
                 };
                 self.clip_result(&mut result);
+                let result_text = if result.ok {
+                    &result.stdout
+                } else {
+                    &result.error
+                };
+                timing::log_current(
+                    "tool result",
+                    format!(
+                        "turn={turn_id} step={step} name={} ok={} result={}",
+                        call.name,
+                        result.ok,
+                        timing::excerpt(result_text, TOOL_LOG_EXCERPT_CHARS)
+                    ),
+                );
                 if let (Some(tasks), Some(id)) = (&self.tasks, &tool_task) {
                     if result.ok {
                         let _ = tasks.complete(id, &result.stdout);

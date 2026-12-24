@@ -3,10 +3,12 @@ bind = "0.0.0.0"
 port = 8901
 
 [llm]
-model = "ternary-bonsai-2-4b-mlx"
+#model = "ternary-bonsai-2-4b-mlx"
+#model = "ternary-bonsai-2-9b-mlx"
+model = "migtissera_tess-4-9b"
 max_tokens = 192
 temperature = 0.7
-idle_timeout_seconds = 60
+idle_timeout_seconds = 180
 
 [llm.openai]
 host = "http://zincbook.local:8000"
@@ -14,12 +16,12 @@ api_key_env = ""
 cache_ip = true
 
 [agent]
-max_steps = 6
-max_tool_calls = 8
+max_steps = 250
+max_tool_calls = 250
 # Legacy history limits apply only when [context] enabled = false.
 max_history_messages = 12
 max_history_chars = 6000
-turn_timeout_seconds = 90
+turn_timeout_seconds = 600
 tool_output_bytes = 8192
 max_tool_result_chars = 8192
 
